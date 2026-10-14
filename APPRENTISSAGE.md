@@ -10,6 +10,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [0. Le plan et les choix techniques](#0-le-plan-et-les-choix-techniques)
 - [1. Mise en place de l'environnement](#1-mise-en-place-de-lenvironnement)
 - [2. Charger un PDF : l'objet `Document`](#2-charger-un-pdf--lobjet-document)
+- [3. Découper en chunks : le *text splitter*](#3-découper-en-chunks--le-text-splitter)
 
 ---
 
@@ -120,7 +121,9 @@ LangChain est découpé en petits paquets :
 
 ## 2. Charger un PDF : l'objet `Document`
 
-**Script :** [`01_load.py`](01_load.py) — **Exécution :** `uv run python 01_load.py`
+**Scripts :** [`loader.py`](loader.py) (le loader, réutilisé par les étapes suivantes) et [`01_load.py`](01_load.py) (l'exploration) — **Exécution :** `uv run python 01_load.py`
+
+> 💡 Le loader a été extrait dans `loader.py` car un fichier dont le nom commence par un chiffre (`01_load.py`) **ne peut pas être importé** en Python (`import 01_load` est une erreur de syntaxe).
 
 ### Concept : le `Document`, brique de base de LangChain
 
@@ -181,4 +184,98 @@ Elles **suivent le texte à chaque étape** : quand on découpera une page en ch
 
 ---
 
-*Prochaine étape : découper les pages en chunks avec `RecursiveCharacterTextSplitter`.*
+## 3. Découper en chunks : le *text splitter*
+
+**Script :** [`02_split.py`](02_split.py) — **Exécution :** `uv run python 02_split.py`
+
+### Concept : pourquoi découper ?
+
+On ne vectorise pas une page entière (et encore moins le document entier), pour deux raisons :
+
+1. **Précision de la recherche.** Un embedding résume *tout* le texte en un seul vecteur. Plus le texte est long et couvre de sujets, plus ce vecteur est « moyen » et flou. Un petit chunk sur un seul sujet donne un vecteur net, facile à retrouver.
+2. **Économie de contexte.** On ne veut injecter dans le prompt du LLM que les passages utiles.
+
+Mais **trop petit, c'est pire** : « *Il est élu pour cinq ans* » ne dit pas *qui*. Le chunk doit rester compréhensible seul.
+
+### Les deux paramètres clés
+
+| Paramètre | Rôle | Trop petit | Trop grand |
+|---|---|---|---|
+| `chunk_size` | Taille max d'un chunk (en caractères) | Perte de contexte | Recherche floue, prompt chargé |
+| `chunk_overlap` | Caractères répétés entre deux chunks voisins | Une idée coupée à la frontière est perdue | Doublons, index plus gros |
+
+Règle de départ courante : `chunk_size` ≈ 500–1500, `chunk_overlap` ≈ 10–20 % de `chunk_size`.
+
+### Comment fonctionne `RecursiveCharacterTextSplitter`
+
+Il essaie de couper aux **frontières naturelles** du texte, dans cet ordre :
+
+```
+"\n\n" (paragraphe) → "\n" (ligne) → " " (mot) → "" (caractère)
+```
+
+Il ne passe au séparateur suivant que si le morceau dépasse encore `chunk_size`. Résultat : les chunks respectent au mieux la structure du texte.
+
+### Code clé
+
+```python
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=1000,
+    chunk_overlap=150,
+    add_start_index=True,   # position du chunk dans la page → metadata["start_index"]
+)
+chunks = splitter.split_documents(pages)   # list[Document] → list[Document]
+```
+
+> Le splitter prend des `Document` et rend des `Document` : **la même structure circule partout**.
+
+### Ce qu'on observe
+
+```
+40 pages → 117 chunks
+Taille des chunks : min 150, moyenne 807, max 998     ← jamais au-dessus de 1000
+
+Chunk n°30 → metadata : {'source': 'data/constitution.pdf', 'page': 11, 'start_index': 831}
+```
+
+1. **Les métadonnées sont héritées.** Chaque chunk garde `source` et `page` de sa page d'origine, et gagne `start_index`. C'est ce qui permettra de citer « page 11 ».
+2. **Le chevauchement sauve un article.** Le chunk 30 se termine par le *titre* `ARTICLE 35. La déclaration de guerre est autorisée par le Parlement.`, et le reste de l'article est dans le chunk 31. Grâce aux 150 caractères d'overlap, le chunk 31 **recommence par ce titre** : il reste compréhensible seul.
+   ```
+   ... fin du chunk 30   : "...injonctions à son égard. ARTICLE 35. La déclaration de guerre est autorisée par le Parlement."
+   début du chunk 31 ... : "son égard. ARTICLE 35. La déclaration de guerre est autorisée par le Parlement. Le Gouvernement..."
+   ```
+3. **Un chunk peut mélanger plusieurs sujets.** Le chunk 30 contient la fin de l'article 34, tout l'article 34-1 et le début de l'article 35. Le splitter compte des caractères, il ne « comprend » pas qu'un article est une unité de sens. → C'est exactement ce que le **découpage par article** (exercice prévu plus tard) cherchera à corriger.
+4. **Des chunks minuscules (150 caractères)** apparaissent en fin de page : le découpage se fait page par page, donc un chunk ne traverse jamais une frontière de page.
+5. **Des artefacts subsistent** : `c omplétées`, `Gouve rnement`. Les modèles d'embedding y sont assez robustes, mais c'est du bruit.
+
+### Pièges
+
+- **Les chunks ne traversent pas les pages.** Un article à cheval sur deux pages est coupé en deux sans overlap entre les deux morceaux. Alternative : concaténer toutes les pages avant de découper (mais on perd alors le numéro de page simple).
+- `chunk_size` se compte **en caractères**, pas en tokens (environ 1 token ≈ 4 caractères en français).
+
+### Exercices
+
+1. Passe `CHUNK_SIZE` à **200** puis à **3000**. Combien de chunks obtiens-tu ? Lis le chunk n°30 : est-il encore compréhensible seul ? Couvre-t-il un ou plusieurs sujets ?
+2. Mets `CHUNK_OVERLAP = 0` et regarde à nouveau la frontière entre les chunks 30 et 31. Que devient l'article 35 ?
+3. Question de réflexion : pour la question *« Qui autorise la déclaration de guerre ? »*, quel chunk aimerais-tu que la recherche ramène ? Et pour *« Que dit l'article 34-1 ? »* ?
+
+### Résultats des exercices
+
+| `chunk_size` | `chunk_overlap` | Nombre de chunks | Observation |
+|---|---|---|---|
+| 200 | 150 | 1006 | Incompréhensible seul. Ex. chunk 30 : *« Ils contribuent à la mise en œuvre du principe énoncé… »* → **qui** « ils » ? (les partis politiques, art. 4 — mais le chunk ne le dit pas) |
+| 1000 | 150 | 117 | Bon compromis : un ou deux articles par chunk |
+| 3000 | 150 | 41 | ≈ 1 chunk par page (seule la page 27 dépasse 3000 caractères) : on ne découpe quasiment plus, chaque chunk mélange de nombreux articles |
+| 1000 | 0 | 111 | Voir ci-dessous |
+
+**Le piège de l'exercice 2 (overlap = 0).** L'article 35 semble « absent » des chunks 30 et 31, mais il n'a pas disparu : changer un paramètre **redécoupe tout le document**, donc **les numéros de chunks changent**. L'article 35 se trouve désormais dans le chunk 29, qui se termine au milieu d'une phrase (*« …de faire intervenir les forces »*). La suite de l'article commence le chunk suivant **sans son titre** : sans overlap, ce morceau ne dit plus de quel article il parle.
+
+> **Leçons :**
+> 1. Un numéro de chunk n'est pas un identifiant stable : on repère un passage par son **contenu** ou ses **métadonnées** (`page`, `start_index`), jamais par sa position dans la liste.
+> 2. L'overlap sert à ce qu'un chunk coupé en plein milieu garde un peu du contexte qui le précède.
+
+---
+
+*Prochaine étape : transformer les chunks en vecteurs (embeddings) et explorer la similarité.*
