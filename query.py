@@ -23,7 +23,6 @@ vector_store = Chroma(
     embedding_function=OllamaEmbeddings(model=EMBEDDING_MODEL),
     persist_directory=CHROMA_DIR,
 )
-retriever = vector_store.as_retriever(search_kwargs={"k": K})
 
 
 def format_docs(docs: list[Document]) -> str:
@@ -51,12 +50,18 @@ llm = ChatOllama(model=LLM_MODEL, temperature=0, reasoning=False)
 # --- 4. La chaîne LCEL : chaque "|" passe la sortie d'une étape en entrée de la suivante ---------
 #   question ──┬─► retriever ─► format_docs ─► {context} ─┐
 #              └─────────── RunnablePassthrough ─► {question} ┴─► prompt ─► llm ─► texte
-rag_chain = (
-    {"context": retriever | format_docs, "question": RunnablePassthrough()}
-    | prompt
-    | llm
-    | StrOutputParser()  # extrait le texte du message renvoyé par le LLM
-)
+def build_rag_chain(k: int = K):
+    """Construit la chaîne RAG ; k est paramétrable pour pouvoir le comparer dans evaluate.py."""
+    retriever = vector_store.as_retriever(search_kwargs={"k": k})
+    return (
+        {"context": retriever | format_docs, "question": RunnablePassthrough()}
+        | prompt
+        | llm
+        | StrOutputParser()  # extrait le texte du message renvoyé par le LLM
+    )
+
+
+rag_chain = build_rag_chain()
 
 
 def show_retrieved(question: str) -> None:

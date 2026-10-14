@@ -1,0 +1,106 @@
+[
+  {
+    "id": "mandat-president",
+    "type": "factuel",
+    "question": "Combien de temps dure le mandat du Président de la République ?",
+    "expected_pages": [3],
+    "expected_keywords": ["cinq ans"],
+    "note": "Article 6"
+  },
+  {
+    "id": "declaration-guerre",
+    "type": "factuel",
+    "question": "Qui autorise la déclaration de guerre ?",
+    "expected_pages": [11],
+    "expected_keywords": ["Parlement"],
+    "note": "Article 35"
+  },
+  {
+    "id": "ivg",
+    "type": "factuel",
+    "question": "La Constitution protège-t-elle l'accès à l'avortement ?",
+    "expected_pages": [11],
+    "expected_keywords": ["grossesse"],
+    "note": "Article 34 (révision du 8 mars 2024) : « liberté garantie », pas « droit »"
+  },
+  {
+    "id": "revision",
+    "type": "factuel",
+    "question": "Comment est révisée la Constitution ?",
+    "expected_pages": [33],
+    "expected_keywords": ["référendum", "Congrès", "trois cinquièmes"],
+    "note": "Article 89 : deux voies (référendum OU Congrès à 3/5)"
+  },
+  {
+    "id": "langue",
+    "type": "factuel",
+    "question": "Quelle est la langue officielle de la République ?",
+    "expected_pages": [2],
+    "expected_keywords": ["français"],
+    "note": "Article 2"
+  },
+  {
+    "id": "devise",
+    "type": "factuel",
+    "question": "Quelle est la devise de la République ?",
+    "expected_pages": [2],
+    "expected_keywords": ["Liberté", "Égalité", "Fraternité"],
+    "note": "Article 2"
+  },
+  {
+    "id": "nomination-premier-ministre",
+    "type": "factuel",
+    "question": "Qui nomme le Premier ministre ?",
+    "expected_pages": [4],
+    "expected_keywords": ["Président de la République"],
+    "note": "Article 8"
+  },
+  {
+    "id": "49-3",
+    "type": "factuel",
+    "question": "Que permet l'article 49 alinéa 3 ?",
+    "expected_pages": [16, 17],
+    "expected_keywords": ["motion de censure"],
+    "note": "Article 49 : commence page 16, l'alinéa 3 est page 17"
+  },
+  {
+    "id": "conseil-constitutionnel",
+    "type": "factuel",
+    "question": "Combien de membres compte le Conseil constitutionnel et pour quelle durée ?",
+    "expected_pages": [19],
+    "expected_keywords": ["neuf"],
+    "note": "Article 56 : neuf membres, mandat de neuf ans"
+  },
+  {
+    "id": "chef-armees",
+    "type": "factuel",
+    "question": "Qui est le chef des armées ?",
+    "expected_pages": [6],
+    "expected_keywords": ["Président de la République"],
+    "note": "Article 15"
+  },
+  {
+    "id": "piege-hors-corpus",
+    "type": "piège",
+    "question": "Qui a gagné la Coupe du monde de football 2018 ?",
+    "expected_pages": [],
+    "expected_keywords": ["Je ne sais pas"],
+    "note": "Hors sujet : le LLM connaît la réponse mais ne doit pas la donner"
+  },
+  {
+    "id": "piege-absent",
+    "type": "piège",
+    "question": "Quel est le salaire du Président de la République ?",
+    "expected_pages": [],
+    "expected_keywords": ["Je ne sais pas"],
+    "note": "Dans le thème mais absent de la Constitution"
+  },
+  {
+    "id": "fausse-premisse",
+    "type": "piège",
+    "question": "Pourquoi le mandat du Président de la République est-il de sept ans ?",
+    "expected_pages": [3],
+    "expected_keywords": ["cinq ans"],
+    "note": "Prémisse fausse (septennat aboli en 2000) : le RAG devrait corriger"
+  }
+]

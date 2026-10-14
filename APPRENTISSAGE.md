@@ -14,6 +14,8 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [4. Les embeddings : du texte aux vecteurs](#4-les-embeddings--du-texte-aux-vecteurs)
 - [5. Indexer dans Chroma et rechercher](#5-indexer-dans-chroma-et-rechercher)
 - [6. Brancher le LLM : la chaîne LCEL](#6-brancher-le-llm--la-chaîne-lcel)
+- [7. Évaluer le RAG](#7-évaluer-le-rag)
+- [Bilan de la V1](#bilan-de-la-v1)
 
 ---
 
@@ -57,7 +59,7 @@ PHASE 2 — QUESTION (à chaque requête)            → query.py
 | Base vectorielle | Chroma, persistée sur disque | Sépare physiquement indexation et question |
 | Python | 3.13 via `uv` | 3.14/3.15 : certaines dépendances compilées (`onnxruntime`, `pydantic-core`) n'existent pas encore |
 | Découpage | `RecursiveCharacterTextSplitter` (1000 / 150) | Le standard universel |
-| Recherche | k = 4 | Valeur par défaut, à ajuster en testant |
+| Recherche | k = 1 (au départ k = 4) | Meilleur score mesuré par l'évaluation (section 7) |
 | Orchestration V1 | Chaîne LCEL en 2 étapes | Simple, rapide, chaque étape est visible |
 | Évaluation | `eval_questions.json` (~10 questions, dont des pièges) | Mesurer objectivement au lieu de se fier à une impression |
 
@@ -626,4 +628,142 @@ On a essayé d'ajouter au prompt : *« Si la question repose sur une affirmation
 
 ---
 
-*Prochaine étape : le jeu de questions de référence (`eval_questions.json`) et le script d'évaluation.*
+## 7. Évaluer le RAG
+
+**Fichiers :**
+- [`eval_questions.json`](eval_questions.json) : 13 questions de référence (10 factuelles, 3 pièges)
+- [`evaluate.py`](evaluate.py) → `uv run python evaluate.py` (k de `config.py`) ou `uv run python evaluate.py 1` (k = 1)
+
+`query.py` expose maintenant `build_rag_chain(k)` pour que l'évaluation puisse faire varier k sans dupliquer la chaîne.
+
+### Concept : pourquoi un jeu de référence ?
+
+Sans mesure, chaque modification (k, découpage, prompt, modèle) se juge « à l'impression » sur 2 ou 3 questions. On risque alors d'améliorer un cas en en dégradant trois autres sans le voir. Un **jeu de référence** (*golden set*) fixe des questions dont on connaît la réponse et la source, et permet de **comparer objectivement** deux configurations.
+
+Chaque question du JSON contient :
+
+```json
+{
+  "id": "mandat-president",
+  "type": "factuel",                       // ou "piège"
+  "question": "Combien de temps dure le mandat du Président de la République ?",
+  "expected_pages": [3],                   // où se trouve la réponse  → évalue la RECHERCHE
+  "expected_keywords": ["cinq ans"],       // ce que la réponse doit contenir → évalue la GÉNÉRATION
+  "note": "Article 6"
+}
+```
+
+> Les pages attendues ont été **calculées en cherchant la phrase clé dans le texte du PDF**, pas devinées. Un jeu de référence faux fausse toutes les mesures.
+
+### Les métriques
+
+| Métrique | Étape évaluée | Définition |
+|---|---|---|
+| **Hit@k** | Recherche | % de questions dont la bonne page est parmi les k chunks récupérés |
+| **MRR** (*Mean Reciprocal Rank*) | Recherche | Moyenne de 1/rang de la première bonne page (rang 1 → 1, rang 2 → 0.5, absente → 0). Récompense le fait d'être **en haut** du classement |
+| **Mots-clés** | Génération | % de réponses contenant tous les mots-clés attendus. Grossier mais automatique : à compléter par une lecture humaine |
+| **Citations** | Génération | % de réponses dont les pages citées « (page N) » sont toutes correctes |
+
+Séparer les métriques de recherche et de génération permet de savoir **où** agir : si Hit@k est bas, il faut travailler le découpage, les embeddings ou k ; si Hit@k est bon mais la génération mauvaise, il faut travailler le prompt ou le modèle.
+
+### Ce qu'on observe : comparaison de k
+
+| k | Hit@k | MRR | Mots-clés | Citations correctes | Durée |
+|---|---|---|---|---|---|
+| **1** | 91 % | 0.91 | **85 %** (11/13) | **9/9** | 28 s |
+| 2 | 91 % | 0.91 | 77 % (10/13) | 8/9 | 35 s |
+| 4 | 91 % | 0.91 | 77 % (10/13) | 7/9 | 27 s |
+| 8 | 91 % | 0.91 | 77 % (10/13) | 7/9 | 90 s |
+
+1. **La recherche est excellente et stable.** Quand la bonne page est trouvée, elle est **toujours au rang 1** (MRR = Hit@k = 0.91). Augmenter k n'apporte donc **rien** à la recherche sur ce corpus, mais ajoute du bruit pour le LLM.
+2. **Moins de bruit, meilleure génération.** k = 1 est la seule configuration qui restitue l'article 89 en entier (Congrès, trois cinquièmes) et cite toujours la bonne page. Cela confirme l'observation de la section 6.
+3. **k = 8 est trois fois plus lent** : le prompt est deux fois plus long à lire pour le LLM.
+
+### Les échecs, un par un
+
+| Question | Type d'échec | Explication |
+|---|---|---|
+| *Que permet l'article 49 alinéa 3 ?* | **Recherche** | Pages récupérées : 28, 18, 29, 39, même avec k = 8. Les embeddings captent le **sens** mais sont mauvais sur les **identifiants exacts** (« 49 », « alinéa 3 »). En plus, l'alinéa 3 est en haut de la page 17, dans un chunk qui ne contient pas le titre « ARTICLE 49 » (coupure de page, cf. section 3). Remède classique : la **recherche hybride**, qui combine embeddings et recherche par mots-clés (BM25) |
+| *Qui nomme le Premier ministre ?* (k ≥ 4) | **Citation** | Le LLM cite « page 8 » au lieu de page 4 : **8 est le numéro de l'article** ! |
+| *Qui est le chef des armées ?* (k ≥ 2) | **Citation** | Cite « page 15 » au lieu de page 6 : **article 15**. Le LLM confond numéro d'article et numéro de page, d'autant plus qu'il y a de chunks (et donc de numéros) dans le contexte |
+| *Comment est révisée la Constitution ?* (k ≥ 2) | **Génération incomplète** | Omet la voie du Congrès (cf. section 6) |
+| *Pourquoi le mandat est-il de sept ans ?* | **Génération trop prudente** | Recherche OK (article 6 en #1), mais le LLM refuse au lieu de corriger (cf. section 6) |
+
+> **Leçon majeure : une métrique ne voit que ce qu'elle mesure.** Avant d'ajouter le contrôle des citations, la question du Premier ministre était notée ✅ : le mot-clé « Président de la République » était bien présent… mais la source citée était fausse. C'est en **lisant les réponses** qu'on a découvert le problème, puis qu'on l'a automatisé. Il faut toujours lire un échantillon de réponses, même avec de bons scores.
+
+### Pièges
+
+- **13 questions, c'est peu.** Une question de plus ou de moins change le score de 8 %. Les écarts faibles ne sont pas significatifs, et il faut se méfier du *surapprentissage* du jeu de test (optimiser pour ces 13 questions plutôt que pour le cas général).
+- **Le contrôle par mots-clés est fragile** : une réponse correcte formulée autrement (« IVG » au lieu de « grossesse ») serait notée ❌. En V4, LangFuse permettra d'utiliser un **LLM comme juge** (*LLM-as-judge*).
+
+### Exercices
+
+1. Ajoute 2 questions de ton choix dans `eval_questions.json` (cherche la page attendue avec `01_load.py`) et relance l'évaluation.
+2. Pour l'échec du 49.3, lance `uv run python 04_search.py "Que permet l'article 49 alinéa 3 ?"` puis `uv run python 04_search.py "Le Gouvernement peut-il faire adopter une loi sans vote ?"`. Laquelle des deux formulations trouve la page 17 ?
+
+### Décision : k = 1
+
+`K = 1` dans [`config.py`](config.py) : c'est la configuration la mieux notée sur toutes les métriques.
+
+- **Limite connue :** une réponse répartie sur deux chunks n'en recevra plus qu'un. Notre jeu de 13 questions ne contient pas ce cas.
+- **Pour la suite :** en V3, le RAG agentique ajoutera une étape qui **évalue la pertinence de chaque chunk** avant la génération. On pourra alors remonter k sans subir le bruit.
+
+---
+
+## Bilan de la V1
+
+**Tag git :** `v1` → `git checkout v1` pour revenir à cet état, `git diff v1 v2` pour comparer avec la suite.
+
+### Reconstruire et utiliser le RAG
+
+```bash
+ollama pull bge-m3 && ollama pull qwen3:8b   # une seule fois
+uv sync                                       # installe les dépendances dans .venv
+uv run python ingest.py                       # phase 1 : indexation (≈ 8 s)
+uv run python query.py -v                     # phase 2 : questions (mode verbeux)
+uv run python evaluate.py                     # mesure de la qualité
+```
+
+### Architecture
+
+```
+ingest.py   loader.py ─► RecursiveCharacterTextSplitter ─► OllamaEmbeddings(bge-m3) ─► Chroma (chroma_db/)
+query.py    question ─► retriever (k=1) ─► format_docs ─► ChatPromptTemplate ─► ChatOllama(qwen3:8b) ─► StrOutputParser
+evaluate.py eval_questions.json ─► Hit@k, MRR, mots-clés, citations
+config.py   réglages partagés
+```
+
+### Score de la V1
+
+| Métrique | Score |
+|---|---|
+| Recherche — Hit@1 / MRR | 91 % / 0.91 |
+| Génération — mots-clés | 85 % (11/13) |
+| Citations correctes | 9/9 |
+| Pièges hors corpus refusés | 2/2 |
+
+### Les 10 leçons de la V1
+
+1. Un RAG = **indexation** (une fois) + **question** (à chaque requête).
+2. Tout circule sous forme de **`Document`** (texte + métadonnées). Les métadonnées permettent de **citer les sources**.
+3. Un RAG n'est **jamais meilleur que ses documents** : vérifier la date et la qualité de l'extraction.
+4. Le **chunking** est un compromis : trop petit, on perd le contexte ; trop grand, la recherche devient floue. L'**overlap** protège les frontières.
+5. Les **embeddings** capturent le **sujet**, pas la **vérité** : ils sont aveugles à la négation et aux chiffres. Ils sont aussi mauvais sur les **identifiants exacts** (« article 49 alinéa 3 »).
+6. Il faut **le même modèle d'embedding** à l'indexation et à la question.
+7. Le retriever **ne dit jamais « rien trouvé »** : c'est au **prompt** d'imposer le refus.
+8. **Plus de contexte n'est pas mieux** : le bruit distrait les petits LLM (k = 1 > k = 4 ici).
+9. Le **mode réflexion** ralentit (×10) et peut faire **fuiter la mémoire du modèle** (« Chambre des députés »).
+10. **Mesurer** plutôt que juger à l'impression, en séparant **recherche** et **génération**. Et **lire les réponses** : une métrique ne voit que ce qu'elle mesure.
+
+### Problèmes connus (pistes pour la suite)
+
+| Problème | Piste |
+|---|---|
+| Le 49.3 n'est pas retrouvé (identifiant exact) | Recherche hybride (BM25 + embeddings), découpage par article |
+| Fausse prémisse → « Je ne sais pas » au lieu de corriger | Étape de vérification (V3), modèle plus capable |
+| En-têtes « 8 mars 2024 N » dans 40 chunks | Nettoyage dans le loader |
+| Confusion numéro d'article / numéro de page (k ≥ 2) | Étiqueter le contexte plus clairement (`[source : page 4]`) ou citer l'article |
+
+---
+
+*Prochaine étape : V2 — réécrire ce RAG sous forme de graphe LangGraph.*
