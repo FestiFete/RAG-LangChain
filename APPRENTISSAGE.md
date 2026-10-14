@@ -13,6 +13,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [3. Découper en chunks : le *text splitter*](#3-découper-en-chunks--le-text-splitter)
 - [4. Les embeddings : du texte aux vecteurs](#4-les-embeddings--du-texte-aux-vecteurs)
 - [5. Indexer dans Chroma et rechercher](#5-indexer-dans-chroma-et-rechercher)
+- [6. Brancher le LLM : la chaîne LCEL](#6-brancher-le-llm--la-chaîne-lcel)
 
 ---
 
@@ -487,4 +488,142 @@ Le retriever renvoie quand même k = 4 chunks : il **ne sait pas dire « rien tr
 
 ---
 
-*Prochaine étape : brancher le LLM — prompt, chaîne LCEL et première réponse générée (`query.py`).*
+## 6. Brancher le LLM : la chaîne LCEL
+
+**Script :** [`query.py`](query.py) — **phase 2 du RAG**
+
+```bash
+uv run python query.py                  # boucle de questions interactive
+uv run python query.py -v               # mode verbeux : affiche les chunks récupérés et leurs scores
+uv run python query.py -v "ta question" # une question ponctuelle
+```
+
+### Concept 1 : le prompt RAG
+
+Le prompt assemble trois éléments :
+
+```
+┌─ SYSTEM ───────────────────────────────────────────────────────────┐
+│ Consigne : rôle, « réponds UNIQUEMENT à partir du contexte »,      │
+│ « sinon dis : Je ne sais pas… », « cite les pages »                 │
+│                                                                     │
+│ Contexte :                                                          │
+│ [page 11]  ...ARTICLE 35. La déclaration de guerre est autorisée... │  ← les k chunks
+│ [page 11]  ...                                                      │     récupérés
+│ [page 18]  ...                                                      │
+├─ HUMAN ────────────────────────────────────────────────────────────┤
+│ Qui autorise la déclaration de guerre ?                             │  ← la question
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+`ChatPromptTemplate` est un **gabarit** : `{context}` et `{question}` sont remplis à chaque appel. Chaque chunk est préfixé par `[page N]` : c'est ce qui permet au LLM de **citer ses sources**.
+
+### Concept 2 : LCEL (LangChain Expression Language)
+
+LCEL enchaîne des briques avec l'opérateur `|`, comme les pipes Unix : **la sortie d'une étape devient l'entrée de la suivante**. Toutes les briques (retriever, prompt, LLM, parser) sont des **Runnables** : elles ont les mêmes méthodes `.invoke()`, `.stream()` et `.batch()`.
+
+```python
+rag_chain = (
+    {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    | prompt
+    | llm
+    | StrOutputParser()
+)
+answer = rag_chain.invoke("Qui autorise la déclaration de guerre ?")
+```
+
+Ce qui se passe, étape par étape :
+
+```
+"Qui autorise... ?"
+   │
+   ├──► retriever ──► [Document, Document, Document, Document] ──► format_docs ──► "[page 11]\n..."  → context
+   └──► RunnablePassthrough ──► "Qui autorise... ?"                                                  → question
+   │
+   ▼  {"context": "...", "question": "..."}
+prompt  ──► liste de messages (system + human)
+   ▼
+llm     ──► AIMessage(content="La déclaration de guerre est autorisée par le Parlement (page 11).")
+   ▼
+StrOutputParser ──► "La déclaration de guerre est autorisée par le Parlement (page 11)."
+```
+
+| Brique | Rôle |
+|---|---|
+| Le dictionnaire `{...}` | Exécute ses branches **en parallèle** sur la même entrée et produit un dictionnaire (devient un `RunnableParallel`) |
+| `RunnablePassthrough()` | Laisse passer l'entrée telle quelle (ici, la question) |
+| `retriever` | `vector_store.as_retriever(search_kwargs={"k": 4})` : question → liste de `Document` |
+| `format_docs` | Une simple fonction Python, convertie automatiquement en Runnable |
+| `StrOutputParser()` | Extrait le texte de l'`AIMessage` renvoyé par le LLM |
+
+### Concept 3 : les réglages du LLM
+
+```python
+llm = ChatOllama(model="qwen3:8b", temperature=0, reasoning=False)
+```
+
+- **`temperature=0`** : le LLM choisit toujours le mot le plus probable, ce qui donne des réponses stables et factuelles. Une température plus haute (0.7–1) apporte de la variété, utile pour la créativité mais pas pour du factuel.
+- **`reasoning=False`** : désactive le mode « réflexion » de Qwen3. Mesure : **~6 s → ~0,5 s** pour la même réponse simple. Pour reformuler un passage déjà trouvé, la réflexion n'apporte presque rien.
+- **`.stream()`** au lieu de `.invoke()` : la réponse s'affiche mot par mot, au fil de la génération.
+
+### Ce qu'on observe
+
+| Question | Réponse | Verdict |
+|---|---|---|
+| Qui autorise la déclaration de guerre ? | « Le Parlement (page 11). » | ✅ |
+| Comment est révisée la Constitution ? | Initiative, vote des deux assemblées, référendum (page 33) | ⚠️ **Incomplet** |
+| Le droit à l'avortement est-il dans la Constitution ? | « Oui […] la liberté garantie à la femme d'avoir recours à une IVG (page 11). » | ⚠️ **Nuance** |
+| Qui a gagné la Coupe du monde 2018 ? | « Je ne sais pas : cette information n'est pas dans la Constitution. » | ✅ Le prompt fonctionne |
+
+1. **Le prompt anti-hallucination fonctionne.** `qwen3:8b` connaît la réponse (la France), mais il respecte la consigne et refuse de répondre hors contexte.
+2. **Échec de génération (révision).** Le chunk de la page 33 contenait **toute** la procédure, y compris l'alternative du **Congrès à la majorité des trois cinquièmes**. Le LLM l'a omise. La recherche a réussi, c'est la génération qui est incomplète : la consigne « concise » et un modèle de 8B ont fait couper une partie importante. C'est exactement la distinction *échec de recherche* / *échec de génération* vue au départ.
+3. **La reformulation peut trahir le texte (avortement).** La Constitution parle de **« liberté garantie »**, pas de **« droit »**. Cette différence a fait l'objet d'un vrai débat parlementaire en 2024. Le LLM a repris le mot de la question (« droit ») au lieu du terme exact. Une réponse peut avoir l'air juste tout en étant imprécise.
+4. **Temps** : ~26 s pour 4 questions, chargement du modèle compris. Le premier appel est lent (Ollama charge `qwen3:8b` en mémoire), les suivants prennent quelques secondes.
+
+### Pièges
+
+- **Le mode verbeux refait la recherche** (`similarity_search_with_score`) uniquement pour afficher les scores, car le retriever renvoie des `Document` sans score. C'est un appel d'embedding de plus, négligeable ici.
+- **Les accolades dans le prompt** : `{context}` et `{question}` sont des variables. Pour écrire une vraie accolade dans le texte du prompt, il faut la doubler : `{{` `}}`.
+- **Ne pas confondre** `retriever` (Runnable : question → documents) et `vector_store` (la base elle-même).
+
+### Exercices
+
+1. **Retirer le garde-fou.** Supprime les deux lignes « Réponds UNIQUEMENT… » et « Si le contexte ne contient pas… » du prompt, puis repose la question de la Coupe du monde. Que répond le LLM ?
+2. **Agir sur l'incomplétude.** Pour « Comment est révisée la Constitution ? », remplace « de façon concise » par « de façon complète » dans le prompt. Le Congrès apparaît-il ?
+3. **Question à fausse prémisse.** Pose : *« Pourquoi le mandat du Président de la République est-il de sept ans ? »* (il est de cinq ans depuis 2000). Le LLM corrige-t-il la prémisse ou invente-t-il une justification ?
+4. Lance le mode interactif `uv run python query.py -v` et pose 3 questions de ton choix.
+
+*(Pense à remettre le prompt d'origine après les exercices 1 et 2.)*
+
+### Résultats des exercices (et expériences complémentaires)
+
+**Exercice 2 — « de façon complète » ne suffit pas.** La bonne page (33) est citée, mais le Congrès reste absent. Pour comprendre, on a testé plusieurs variantes sur la même question :
+
+| Variante | Congrès (3/5) mentionné ? | Remarque |
+|---|---|---|
+| Prompt « concise », k = 4 (référence) | ❌ | |
+| Prompt « complète », k = 4 | ❌ | Changer un mot de la consigne ne change rien |
+| Prompt « complète », **k = 1** | ✅ | Recopie l'article 89 presque intégralement |
+| Prompt « complète », k = 4, **`reasoning=True`** | ✅ | Mais **hallucination** : *« la Chambre des députés et le Sénat »* |
+| **Question plus précise** (« toutes les étapes et les différentes voies »), k = 4 | ✅ | |
+
+> **Leçons :**
+> 1. **Le bruit distrait les petits modèles.** Avec k = 4, les 3 chunks hors sujet (articles 55, 11, Conseil constitutionnel) « diluent l'attention » du LLM, qui résume trop vite le bon chunk. Avec k = 1, il ne voit que l'article 89 et le restitue en entier. C'est le **compromis de k** : plus de chunks donnent plus de chances d'avoir la bonne info (*rappel*), mais aussi plus de bruit (*précision*). Remèdes classiques : un meilleur découpage, un **reranker** (un modèle qui re-trie les chunks récupérés), ou un modèle plus gros.
+> 2. **La réflexion peut faire fuiter les connaissances du modèle.** Avec `reasoning=True`, la réponse est complète… mais parle de « Chambre des députés », un terme qui n'existe pas dans la Constitution de 1958 (c'est l'**Assemblée nationale**). En « réfléchissant », le modèle a mélangé le contexte avec sa mémoire. Plus de réflexion ne garantit pas plus de fidélité au contexte.
+> 3. **La formulation de la question compte.** Une question qui demande explicitement « les différentes voies » obtient une réponse complète. En V3 (RAG agentique), on fera **reformuler la question** par le LLM avant la recherche.
+
+**Exercice 3 — fausse prémisse : « Je ne sais pas ».**
+
+Le retriever fait son travail : **l'article 6 (« élu pour cinq ans ») arrive en #1** (similarité 0.707). L'échec vient donc de la **génération**. Le LLM applique la règle de refus à la lettre : la Constitution ne dit pas *pourquoi* le mandat serait de sept ans, donc il refuse, au lieu de corriger la prémisse (« le mandat est de cinq ans, page 3 »).
+
+On a essayé d'ajouter au prompt : *« Si la question repose sur une affirmation fausse d'après le contexte, corrige-la »*. **Aucun effet** avec `qwen3:8b`.
+
+> **Leçons :**
+> - Une réponse « Je ne sais pas » est **sûre** (pas d'hallucination) mais pas **utile**. Un bon RAG doit trouver l'équilibre.
+> - Le *prompt engineering* a ses limites sur un modèle de 8B : certaines consignes fines ne sont pas suivies. Les solutions passent par un modèle plus capable, ou par une **architecture** qui ajoute une étape de vérification. C'est l'un des objectifs du RAG agentique (V3).
+
+**Décision :** on garde k = 4 et le prompt actuel pour l'instant. Le script d'évaluation (étape suivante) permettra de **mesurer** l'effet de k sur l'ensemble des questions, au lieu de juger sur un seul exemple.
+
+---
+
+*Prochaine étape : le jeu de questions de référence (`eval_questions.json`) et le script d'évaluation.*
