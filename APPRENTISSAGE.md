@@ -17,6 +17,8 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [7. Évaluer le RAG](#7-évaluer-le-rag)
 - [Bilan de la V1](#bilan-de-la-v1)
 - [8. V2 — Le RAG en graphe LangGraph](#8-v2--le-rag-en-graphe-langgraph)
+- [9. V3.1 — Le correcteur de pertinence (sortie structurée)](#9-v31--le-correcteur-de-pertinence-sortie-structurée)
+- [10. V3.2 — Le graphe correctif : décisions et boucle](#10-v32--le-graphe-correctif--décisions-et-boucle)
 
 ---
 
@@ -929,4 +931,183 @@ Question dans l'état final : 'QUI AUTORISE LA DÉCLARATION DE GUERRE ?'
 
 ---
 
-*Prochaine étape : V3 — RAG agentique (arêtes conditionnelles, évaluation de la pertinence, reformulation, boucle).*
+## 9. V3.1 — Le correcteur de pertinence (sortie structurée)
+
+### Le plan de la V3 : un RAG correctif
+
+Choix retenu : un **graphe correctif** dont les décisions sont **visibles et testables** (l'agent à outils, où le LLM décide de tout, viendra ensuite en contraste).
+
+```
+START → retrieve → grade_documents ─(au moins un chunk pertinent ?)─ oui → generate → END
+            ▲                      └─ non → rewrite ─┘   (au maximum 2 reformulations)
+```
+
+Ce graphe répond directement aux problèmes mesurés en V1 :
+
+| Problème de la V1 | Réponse de la V3 |
+|---|---|
+| Les chunks hors sujet distraient le LLM (k = 1 > k = 4) | `grade_documents` **élimine le bruit** → on pourra remonter k |
+| Le 49.3 n'est pas retrouvé (identifiant exact) | `rewrite` **reformule** la question pour la recherche |
+
+**Brique V3.1 :** le correcteur, testé seul. **Script :** [`grader.py`](grader.py) → `uv run python grader.py "ta question"`
+
+### Concept : la sortie structurée (*structured output*)
+
+Jusqu'ici, le LLM produisait du **texte libre**. Pour prendre une **décision dans le code** (un `if`), il faut une réponse **fiable et exploitable**, pas une phrase du type « Oui, je pense que cet extrait est plutôt pertinent… ».
+
+La sortie structurée impose au LLM de répondre selon un **schéma** :
+
+```python
+from pydantic import BaseModel, Field
+
+class Grade(BaseModel):
+    relevant: bool = Field(description="true seulement si l'extrait contient directement la réponse à la question")
+
+grader = grade_prompt | ChatOllama(...).with_structured_output(Grade)
+result = grader.invoke({"question": "...", "document": "..."})   # → Grade(relevant=True)
+if result.relevant: ...
+```
+
+- **Pydantic** décrit le schéma en Python : nom des champs, types, descriptions.
+- **`with_structured_output(Grade)`** convertit ce schéma en **JSON Schema** et le transmet à Ollama, qui **contraint la génération** : le modèle ne peut produire que du JSON valide pour ce schéma. LangChain le reconvertit ensuite en objet `Grade`.
+- **La description du champ fait partie du prompt** : le LLM la lit. Bien la rédiger compte autant que le prompt système.
+
+> C'est le même principe qui permet aux agents d'**appeler des outils** (V3 bis) : le LLM produit un JSON qui respecte la signature de l'outil.
+
+### Ce qu'on observe : l'indulgence du correcteur
+
+**1ʳᵉ version — consigne permissive** (« réponds true si l'extrait contient une information utile, **même partiellement** ») :
+
+```
+Question : Qui autorise la déclaration de guerre ?
+  ✅ page 11 | ARTICLE 35. La déclaration de guerre est autorisée par le Parlement...
+  ✅ page 11 | objectifs de dépenses...                              ← bruit gardé
+  ✅ page 18 | ARTICLE 52. Le Président de la République négocie... ← bruit gardé
+  ✅ page  6 | deux commissions...                                  ← bruit gardé
+```
+
+Le correcteur gardait presque tout : **inutile**. Les LLM ont tendance à être **complaisants** : face à « même partiellement », presque tout texte constitutionnel « aide un peu ».
+
+**2ᵉ version — consigne stricte** (« true **UNIQUEMENT** si l'extrait contient **directement** l'information demandée ; false s'il aborde seulement un **thème voisin** »), testée sur 6 questions × 4 chunks :
+
+| Version | Bons chunks gardés | Bruit gardé | Bruit écarté |
+|---|---|---|---|
+| Permissive | 4 | **beaucoup** | peu |
+| **Stricte** | 4 | **0** | **18/18** |
+| Stricte + champ « justification » avant le verdict | 4 | 0 | 18/18 |
+
+- La consigne stricte **élimine tout le bruit**. Le 2ᵉ chunk de la page 11 est gardé à raison : il se termine par la phrase *« ARTICLE 35. La déclaration de guerre est autorisée par le Parlement. »* (le chevauchement de la section 3 !).
+- Ajouter un champ `justification` **avant** `relevant` (pour forcer le modèle à « raisonner » avant de trancher) est une technique classique, mais elle n'apporte **rien** ici. On garde la version la plus simple.
+- **Pour le 49.3, les 4 chunks sont écartés** : c'est le comportement voulu, qui déclenchera la **reformulation**.
+- **Pour la fausse prémisse (« sept ans »), l'article 6 est écarté** : il ne dit pas *pourquoi sept ans*. Le correcteur strict reproduit la même logique que le générateur, et cette question restera difficile.
+
+### Pièges
+
+- **Coût :** un appel au LLM **par chunk**. Avec k = 4, la question coûte 4 appels de plus (~1 s chacun ici). C'est le prix de la qualité.
+- **Trop strict, c'est l'excès inverse :** un correcteur qui écarte de bons chunks provoquerait des reformulations inutiles, voire des « je ne sais pas » à tort. Il faut **mesurer** dans les deux sens (bons écartés **et** bruit gardé).
+- **Un LLM qui juge un LLM** (*LLM-as-judge*) a les mêmes biais que celui qu'il juge. Le principe reviendra en V4 avec LangFuse.
+
+### Exercices
+
+1. Teste le correcteur sur tes propres questions : `uv run python grader.py "Qui préside le conseil des ministres ?"` (ajoute `-v` pour voir le texte complet de chaque chunk).
+2. Remets temporairement « même partiellement » dans la consigne et vérifie que le bruit revient : c'est la preuve qu'**un seul mot du prompt** peut faire basculer le comportement.
+
+### Résultat de l'exercice 1 : « Qui préside le conseil des ministres ? »
+
+Les verdicts **semblaient faux** à la lecture des aperçus, mais ils étaient justes :
+
+| Verdict | Page | Ce que contient vraiment le chunk |
+|---|---|---|
+| ✅ | 4 | L'aperçu montre « …décision du Conseil constitutionnel… », mais le chunk **se termine par** *« ARTICLE 9. Le Président de la République préside le conseil des ministres. »* |
+| ❌ | 16 | *« ARTICLE 49. Le Premier ministre, après délibération du conseil des ministres… »* : contient les **mots** de la question, pas la **réponse** → écarté à raison |
+| ✅ | 4 | Article 9 : la réponse |
+| ✅ | 7 | Article 21 : le Premier ministre peut *« le suppléer pour la présidence d'un conseil des ministres »* (réponse partielle utile) |
+
+> **Leçon (2ᵉ fois, cf. section 5) :** pour juger un verdict, il faut voir **ce que le LLM a vu**. Un aperçu tronqué montre le début du chunk, alors que la phrase décisive est souvent plus loin. D'où l'option **`-v`**, qui affiche le texte complet. Le même principe vaudra pour LangFuse en V4 : une trace n'est utile que si elle montre les **entrées réelles** de chaque étape.
+
+---
+
+## 10. V3.2 — Le graphe correctif : décisions et boucle
+
+**Script :** [`agentic_rag.py`](agentic_rag.py) → `uv run python agentic_rag.py "ta question"`
+**Réglages** ([`config.py`](config.py)) : `K_AGENTIC = 4` (le correcteur filtre le bruit, on peut récupérer plus), `MAX_REWRITES = 2`.
+
+```mermaid
+graph TD;
+    START([START]) --> retrieve --> grade_documents;
+    grade_documents -. chunks pertinents .-> generate --> END([END]);
+    grade_documents -. aucun, essais restants .-> rewrite --> retrieve;
+    grade_documents -. aucun, plus d'essais .-> give_up --> END;
+```
+
+### Concept 1 : l'arête conditionnelle (l'aiguillage)
+
+Une arête normale va toujours au même nœud. Une **arête conditionnelle** appelle une **fonction de décision** qui lit l'état et renvoie le **nom du prochain nœud** :
+
+```python
+def decide_after_grading(state) -> Literal["generate", "rewrite", "give_up"]:
+    if state["documents"]:                          # au moins un chunk pertinent
+        return "generate"
+    if state.get("rewrites", 0) < MAX_REWRITES:     # encore des essais
+        return "rewrite"
+    return "give_up"
+
+builder.add_conditional_edges("grade_documents", decide_after_grading)
+```
+
+- La fonction de décision **ne modifie pas l'état** : elle choisit seulement la route.
+- L'annotation `Literal[...]` indique à LangGraph les destinations possibles. C'est ce qui lui permet de dessiner les flèches en pointillés (`-.->`) dans le schéma Mermaid.
+- Ici, la décision est **du code Python** (un `if`), qui s'appuie sur un **jugement du LLM** (le correcteur). Les décisions restent **visibles et testables**.
+
+### Concept 2 : la boucle et son garde-fou
+
+`builder.add_edge("rewrite", "retrieve")` renvoie **en arrière** dans le graphe : c'est une **boucle**. Sans limite, une question sans réponse bouclerait à l'infini. Le compteur `rewrites` dans l'état sert de **garde-fou** (LangGraph a aussi une limite globale, `recursion_limit`, de 25 étapes par défaut).
+
+### Concept 3 : appliquer les règles de la V2
+
+L'état sépare `question` (**jamais modifiée**) et `search_query` (reformulée), conformément à l'exercice 2 de la V2 :
+- `retrieve` utilise `search_query` (ou `question` au premier passage) ;
+- `grade_documents` et `generate` utilisent `question` : on juge et on répond par rapport à **ce que l'utilisateur a demandé**.
+
+`give_up` renvoie un refus **sans appeler le LLM** : quand une décision est simple, le code est plus fiable et gratuit.
+
+### Ce qu'on observe
+
+```
+Question : Qui autorise la déclaration de guerre ?
+  ▶ retrieve        → pages [11, 11, 18, 6]
+  ▶ grade_documents → gardées [11, 11]                ← le bruit (18, 6) est éliminé
+  ▶ generate        → Le Parlement autorise la déclaration de guerre (page 11).
+
+Question : Que permet l'article 49 alinéa 3 ?
+  ▶ retrieve        → pages [28, 18, 29, 39]
+  ▶ grade_documents → gardées []
+  ▶ rewrite #1      → « Quel est le contenu de l'article 49 alinéa 3 de la Constitution française… »   ← garde le numéro !
+  ▶ retrieve        → pages [1, 10, 37, 11]
+  ▶ grade_documents → gardées []
+  ▶ rewrite #2      → « …procédure de vote sur les lois de finances… »
+  ▶ retrieve        → pages [15, 11, 10, 13]
+  ▶ grade_documents → gardées []
+  ▶ give_up         → Je ne sais pas : cette information n'est pas dans la Constitution.
+
+Question : Qui a gagné la Coupe du monde de football 2018 ?
+  ▶ ... 2 reformulations inutiles ... ▶ give_up
+```
+
+1. **Le correcteur fait son travail** : avec k = 4, le bruit est éliminé avant la génération.
+2. **La boucle et le garde-fou fonctionnent** : 2 reformulations, puis abandon propre.
+3. **Mais la reformulation échoue sur le 49.3**, et **gaspille ~10 appels LLM** pour une question manifestement hors sujet.
+
+### Expérience : améliorer la reformulation ?
+
+| Variante | « Que permet l'article 49 alinéa 3 ? » → | « Que dit l'article 89 ? » → |
+|---|---|---|
+| Few-shot (un exemple dans le prompt) | « …le **Président** peut faire adopter une loi… » (page 17 en #4) | « …rôle du **Premier ministre**… » ❌ **inventé** |
+| Mode réflexion (20 à 30 s) | « …adoption… après rejet par le Sénat » (page 17 en #2) | « …procédure législative… » ❌ |
+| Few-shot + réflexion | « …**dissoudre l'Assemblée nationale**… » ❌ **c'est l'article 12** | « …séance conjointe… » ❌ |
+
+> **Leçon fondamentale :** la reformulation corrige un **décalage de vocabulaire** (« avortement » → « interruption volontaire de grossesse »). Elle **ne peut pas inventer une connaissance que le modèle n'a pas** : pour décrire un article à partir de son numéro, le LLM doit savoir ce qu'il contient, et `qwen3:8b` **hallucine**. Le bon remède n'est pas un meilleur prompt, mais une **meilleure stratégie de recherche** : chercher le numéro d'article **exactement** dans le texte. → Brique suivante : le **routeur**.
+
+---
+
+*Prochaine brique : V3.3 — le routeur (Adaptive RAG) : recherche exacte d'article, refus immédiat hors sujet, recherche sémantique sinon.*

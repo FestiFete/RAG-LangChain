@@ -21,3 +21,7 @@ COLLECTION_NAME = "constitution"
 # Recherche : nombre de chunks récupérés par question.
 # k = 1 : meilleur score mesuré par evaluate.py (moins de bruit pour le LLM), cf. APPRENTISSAGE.md section 7.
 K = 1
+
+# V3 (RAG correctif) : le correcteur élimine le bruit, on peut donc récupérer plus de chunks.
+K_AGENTIC = 4
+MAX_REWRITES = 2  # garde-fou : nombre maximal de reformulations avant d'abandonner
