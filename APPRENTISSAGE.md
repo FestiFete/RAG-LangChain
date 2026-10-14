@@ -11,6 +11,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [1. Mise en place de l'environnement](#1-mise-en-place-de-lenvironnement)
 - [2. Charger un PDF : l'objet `Document`](#2-charger-un-pdf--lobjet-document)
 - [3. Découper en chunks : le *text splitter*](#3-découper-en-chunks--le-text-splitter)
+- [4. Les embeddings : du texte aux vecteurs](#4-les-embeddings--du-texte-aux-vecteurs)
 
 ---
 
@@ -278,4 +279,104 @@ Chunk n°30 → metadata : {'source': 'data/constitution.pdf', 'page': 11, 'star
 
 ---
 
-*Prochaine étape : transformer les chunks en vecteurs (embeddings) et explorer la similarité.*
+## 4. Les embeddings : du texte aux vecteurs
+
+**Script :** [`03_embeddings.py`](03_embeddings.py) — **Exécution :** `uv run python 03_embeddings.py` (Ollama doit tourner)
+
+### Concept : qu'est-ce qu'un embedding ?
+
+Un **embedding** est la traduction d'un texte en **liste de nombres** (un vecteur) par un modèle entraîné pour que :
+
+> **des textes de sens proche → des vecteurs proches**, même s'ils n'ont aucun mot en commun.
+
+Chaque nombre est une coordonnée dans un espace à N dimensions. On ne peut pas interpréter une dimension isolément (« la 42ᵉ = la guerre » n'existe pas) : c'est la **position globale** du vecteur qui encode le sens.
+
+### Mesurer la proximité : la similarité cosinus
+
+On compare deux vecteurs par l'**angle** entre eux :
+
+```
+cos(a, b) = (a · b) / (‖a‖ × ‖b‖)
+```
+
+| Valeur | Signification |
+|---|---|
+| ≈ 1 | Même direction → même sens |
+| ≈ 0 | Directions indépendantes → aucun rapport |
+
+`bge-m3` produit des vecteurs **normalisés** (norme = 1), donc la similarité cosinus se réduit au simple produit scalaire `a · b`.
+
+### Code clé
+
+```python
+from langchain_ollama import OllamaEmbeddings
+
+embeddings = OllamaEmbeddings(model="bge-m3")
+q_vec  = embeddings.embed_query("Qui autorise la guerre ?")          # pour la QUESTION
+p_vecs = embeddings.embed_documents(["...", "...", "..."])            # pour les PASSAGES à indexer
+```
+
+> `embed_query` et `embed_documents` sont séparés car certains modèles encodent différemment une question et un document (préfixes du type `query:` / `passage:`). Avec `bge-m3` c'est identique, mais garder la distinction rend le code portable vers un autre modèle.
+
+### Ce qu'on observe
+
+```
+Dimension du vecteur : 1024                   ← chaque texte devient 1024 nombres
+Norme : 1.0                                   ← vecteurs normalisés
+
+Question : 'Qui autorise la guerre ?'
+  0.727  La déclaration de guerre est autorisée par le Parlement.              ← la réponse
+  0.507  Le Président de la République est le chef des armées.                 ← sujet voisin (militaire)
+  0.376  Le Président de la République est élu pour cinq ans...                ← autre sujet
+  0.285  Pour réussir une pâte à crêpes, laissez-la reposer une heure.         ← hors sujet
+
+Question : "Combien de temps dure le mandat du chef de l'État ?"
+  0.642  Le Président de la République est élu pour cinq ans...                ← la réponse, AUCUN mot commun !
+  0.532  La durée des pouvoirs de chaque assemblée est fixée par la loi...     ← piège lexical ("durée")
+  0.445  Le Premier ministre dirige l'action du Gouvernement.
+```
+
+1. **Le sens l'emporte sur les mots.** « chef de l'État » ≈ « Président de la République », « combien de temps dure le mandat » ≈ « élu pour cinq ans ». Le modèle le sait, alors qu'une recherche par mots-clés (comme `Ctrl+F`) aurait échoué, et serait même tombée dans le piège « durée » de l'article 25.
+2. **C'est un classement, pas un vrai/faux.** Même la recette de crêpes obtient 0.285, pas 0 : les scores ne valent que **relativement les uns aux autres**. On ne peut pas fixer un seuil universel du type « au-dessus de 0.5 = pertinent ».
+3. **Les écarts peuvent être faibles** (0.642 contre 0.532). Sur 117 chunks, un chunk « voisin » peut passer devant le bon : c'est pour ça qu'on récupère **k = 4** chunks et non un seul.
+
+### Pièges
+
+- **Il faut le même modèle à l'indexation et à la question.** Des vecteurs de `bge-m3` et d'un autre modèle vivent dans des espaces différents : les comparer n'a aucun sens. Changer de modèle d'embedding ⇒ **ré-indexer tout le corpus**.
+- **Ollama doit tourner** (`ollama serve`, ou l'application ouverte), sinon on obtient une erreur de connexion sur `localhost:11434`.
+
+### Exercices
+
+1. Ajoute ta propre question et 3 ou 4 passages de la Constitution (dont un « piège » qui partage des mots sans répondre). Le bon passage arrive-t-il premier ?
+2. Pose la même question **en anglais** (*« Who authorizes war? »*). `bge-m3` est multilingue : que deviennent les scores ?
+3. Compare `"Le Président est élu pour cinq ans"` avec `"Le Président n'est pas élu pour cinq ans"`. Le score est-il proche de 1 ? Qu'est-ce que ça t'apprend sur les limites des embeddings ?
+
+### Résultats des exercices
+
+**Multilingue :** les scores sont quasi identiques en français et en anglais.
+
+```
+"Qui autorise la guerre ?"  → [0.727, 0.507, 0.376, 0.285]
+"Who authorizes war?"       → [0.729, 0.520, 0.373, 0.253]
+```
+
+`bge-m3` projette les langues dans **le même espace de sens** : une question en anglais retrouve un passage en français. Notre RAG pourrait donc répondre à des questions posées en anglais sans rien changer.
+
+**Négation et chiffres :** les embeddings sont presque aveugles aux deux.
+
+```
+"Le Président est élu pour cinq ans"  vs  "...n'est PAS élu pour cinq ans"  → 0.890
+"Le Président est élu pour cinq ans"  vs  "...est élu pour SEPT ans"        → 0.915
+```
+
+Deux phrases **contradictoires** sont jugées presque identiques ! Un embedding capture **le sujet** (« la durée du mandat présidentiel »), pas **la vérité précise** de ce qui est affirmé.
+
+> **Leçon clé pour le RAG — la division du travail :**
+> - Le **retriever** (embeddings) trouve les passages qui **parlent du bon sujet**. Il est rapide mais grossier.
+> - Le **LLM** **lit** ces passages et en extrait le fait précis (cinq ans, pas sept ; autorisé, pas interdit).
+>
+> C'est pour ça qu'on ne se contente pas de renvoyer le chunk le mieux classé : il faut un LLM pour comprendre ce qu'il dit.
+
+---
+
+*Prochaine étape : indexer les 117 chunks dans Chroma (`ingest.py`) et faire nos premières recherches.*
