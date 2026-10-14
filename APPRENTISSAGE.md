@@ -16,6 +16,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [6. Brancher le LLM : la chaîne LCEL](#6-brancher-le-llm--la-chaîne-lcel)
 - [7. Évaluer le RAG](#7-évaluer-le-rag)
 - [Bilan de la V1](#bilan-de-la-v1)
+- [8. V2 — Le RAG en graphe LangGraph](#8-v2--le-rag-en-graphe-langgraph)
 
 ---
 
@@ -766,4 +767,166 @@ config.py   réglages partagés
 
 ---
 
-*Prochaine étape : V2 — réécrire ce RAG sous forme de graphe LangGraph.*
+## 8. V2 — Le RAG en graphe LangGraph
+
+**Script :** [`graph_rag.py`](graph_rag.py) → `uv run python graph_rag.py "ta question"`
+**Installation :** `uv add langgraph`
+
+### Concept : pourquoi un graphe ?
+
+La chaîne LCEL de la V1 est une **ligne droite** : `retriever | prompt | llm`. Elle ne sait pas faire :
+- des **choix** : « si les documents ne sont pas pertinents, alors reformuler la question » ;
+- des **boucles** : « chercher à nouveau, au maximum 3 fois » ;
+- garder un **état** consultable entre les étapes : la question d'origine, la question reformulée, les documents, le nombre d'essais…
+
+**LangGraph** modélise une application LLM comme un **graphe** : des **nœuds** (les étapes) reliés par des **arêtes** (les transitions), qui partagent un **état**. C'est la base de tous les **agents**.
+
+### Les 3 concepts de LangGraph
+
+| Concept | Ce que c'est | Dans notre RAG |
+|---|---|---|
+| **État** (*State*) | Un `TypedDict` : le dictionnaire partagé qui circule de nœud en nœud | `question`, `documents`, `answer` |
+| **Nœud** (*Node*) | Une fonction Python `état → dict des clés modifiées` | `retrieve`, `generate` |
+| **Arête** (*Edge*) | L'ordre d'exécution entre nœuds (fixe, ou conditionnel en V3) | `START → retrieve → generate → END` |
+
+```mermaid
+graph TD;
+    START([START]) --> retrieve --> generate --> END([END]);
+```
+
+### Code clé
+
+```python
+class RAGState(TypedDict):          # 1. l'état
+    question: str
+    documents: list[Document]
+    answer: str
+
+def retrieve(state: RAGState) -> dict:          # 2. un nœud
+    documents = vector_store.similarity_search(state["question"], k=K)
+    return {"documents": documents}             # ← seulement ce qui change
+
+builder = StateGraph(RAGState)                  # 3. le graphe
+builder.add_node("retrieve", retrieve)
+builder.add_node("generate", generate)
+builder.add_edge(START, "retrieve")
+builder.add_edge("retrieve", "generate")
+builder.add_edge("generate", END)
+graph = builder.compile()                       # → un Runnable : invoke, stream...
+
+result = graph.invoke({"question": "..."})      # renvoie l'ÉTAT FINAL complet
+result["answer"]
+```
+
+> **Règle d'or d'un nœud :** il **lit** l'état complet, mais **renvoie uniquement les clés qu'il modifie**. LangGraph **fusionne** ce dictionnaire dans l'état. Par défaut, une clé renvoyée **remplace** l'ancienne valeur.
+
+### Ce qu'on observe
+
+```
+▶ nœud 'retrieve' a mis à jour : ['documents']
+    page 11 | son égard. ARTICLE 35. La déclaration de guerre est autorisée par le Parlement...
+▶ nœud 'generate' a mis à jour : ['answer']
+    Le Parlement autorise la déclaration de guerre (page 11).
+
+État final — clés : ['question', 'documents', 'answer']
+```
+
+1. **Même comportement que la V1** : mêmes documents, même réponse. On a changé l'**architecture**, pas la logique.
+2. **`stream_mode="updates"`** montre l'exécution **nœud par nœud** : on voit ce que chaque étape a modifié. Très utile pour déboguer, et c'est exactement ce que LangFuse affichera en V4.
+3. **L'état final contient tout** (question, documents, réponse) : plus besoin de refaire la recherche pour afficher les sources, contrairement au mode verbeux de `query.py`.
+4. **`graph.get_graph().draw_mermaid()`** génère le schéma du graphe au format Mermaid (rendu automatique sur GitHub, ou dans VS Code avec une extension Mermaid).
+
+### LCEL ou LangGraph ?
+
+| | LCEL (V1) | LangGraph (V2) |
+|---|---|---|
+| Flux linéaire simple | ✅ Plus concis | Plus verbeux |
+| Conditions, boucles, retours en arrière | ❌ | ✅ |
+| État partagé et inspectable | ❌ | ✅ |
+| Persistance, mémoire de conversation, humain dans la boucle | ❌ | ✅ |
+
+**Honnêtement :** pour un RAG linéaire, LCEL suffit et LangGraph est plus verbeux. LangGraph devient indispensable dès qu'il y a des **décisions**, ce qui est l'objet de la V3. Les deux se combinent d'ailleurs : notre nœud `generate` contient une petite chaîne LCEL (`prompt | llm | StrOutputParser()`).
+
+### Exercices
+
+1. **Ajouter un nœud.** Crée un nœud `add_sources` placé entre `generate` et `END`, qui ajoute à la fin de la réponse une ligne `Sources : page X` construite à partir de `state["documents"]`. Il doit renvoyer `{"answer": ...}`. Modifie les arêtes en conséquence et regarde le schéma Mermaid.
+2. **Un nœud peut modifier n'importe quelle clé.** Dans `retrieve`, renvoie aussi `"question": state["question"].upper()`. Que voit `generate` ? Pourquoi cette possibilité sera-t-elle essentielle en V3 (indice : reformulation) ?
+
+### Solution de l'exercice 1 : le nœud `add_sources`
+
+```python
+def add_sources(state: RAGState) -> dict:
+    pages = sorted({doc.metadata["page"] for doc in state["documents"]})   # set = sans doublons
+    sources = ", ".join(f"page {page}" for page in pages)
+    return {"answer": f"{state['answer']}\n\nSources : {sources}"}         # REMPLACE "answer"
+
+builder.add_node("add_sources", add_sources)
+builder.add_edge("generate", "add_sources")    # remplace l'ancienne arête generate → END
+builder.add_edge("add_sources", END)
+```
+
+```mermaid
+graph TD;
+    START([START]) --> retrieve --> generate --> add_sources --> END([END]);
+```
+
+Exécution :
+
+```
+▶ nœud 'retrieve'    a mis à jour : ['documents']
+▶ nœud 'generate'    a mis à jour : ['answer']      → "Le Parlement autorise la déclaration de guerre (page 11)."
+▶ nœud 'add_sources' a mis à jour : ['answer']      → "... (page 11).\n\nSources : page 11"
+```
+
+**Les deux erreurs classiques (rencontrées lors du premier essai) :**
+
+1. **Déclarer un nœud sans le relier.** `add_node` ne fait qu'**enregistrer** le nœud ; ce sont les **arêtes** qui définissent le parcours. Avec l'ancienne arête `generate → END` toujours en place, `add_sources` n'était jamais atteint, **et LangGraph n'affichait aucune erreur**. Réflexe : toujours vérifier le schéma Mermaid après avoir modifié le graphe.
+2. **Utiliser une clé qui n'est pas dans l'état.** Lire `state["generation"]` alors que l'état définit `answer` provoque une `KeyError`. Beaucoup de tutoriels nomment ce champ `generation` : il faut toujours se référer à **son propre** `TypedDict`.
+
+**Ce que montre l'exercice sur l'état :**
+- Un nœud peut **lire** une clé écrite par un nœud précédent (`add_sources` lit `answer`, écrit par `generate`) : l'état est la **mémoire partagée** du graphe.
+- Deux nœuds peuvent écrire la **même clé** : la dernière écriture **remplace** la précédente (comportement par défaut, appelé *reducer* par remplacement). En V3, on verra d'autres *reducers*, par exemple pour **accumuler** des messages au lieu de les remplacer.
+
+### Solution de l'exercice 2 : un nœud qui modifie la question
+
+```python
+def retrieve(state: RAGState) -> dict:
+    documents = vector_store.similarity_search(state["question"], k=K)
+    return {"documents": documents, "question": state["question"].upper()}
+```
+
+```
+▶ retrieve    a mis à jour : ['documents', 'question']     ← 2 clés modifiées
+▶ generate    a mis à jour : ['answer']
+▶ add_sources a mis à jour : ['answer']
+Question dans l'état final : 'QUI AUTORISE LA DÉCLARATION DE GUERRE ?'
+```
+
+| Question | Réponse | Pourquoi |
+|---|---|---|
+| La recherche utilise quelle question ? | **L'originale** | `similarity_search` s'exécute avant le `return` : l'état n'est modifié **qu'à la fin** du nœud |
+| `generate` reçoit quelle question ? | **En majuscules** | LangGraph fusionne le `return` dans l'état avant de passer au nœud suivant |
+| Que contient l'état final ? | **La version en majuscules, l'originale est perdue** | *Reducer* par remplacement : l'état ne garde **pas d'historique** |
+
+> **Deux règles de conception pour la V3 (reformulation de la question) :**
+> 1. **La position du nœud compte.** Pour qu'une reformulation influence la recherche, elle doit être faite **dans un nœud placé avant** `retrieve` : `START → rewrite → retrieve → …`.
+> 2. **Ne jamais écraser l'entrée de l'utilisateur.** Utiliser **deux clés** : `question` (l'originale, que le LLM doit traiter) et `search_query` (la version reformulée, pour la recherche).
+
+---
+
+## Bilan de la V2
+
+**Tag git :** `v2` → `git diff v1 v2` montre tout ce que LangGraph a changé.
+
+| Leçon | |
+|---|---|
+| Un graphe LangGraph = **état** (`TypedDict`) + **nœuds** (fonctions) + **arêtes** (ordre) | |
+| Un nœud **lit tout l'état** et **renvoie uniquement ce qu'il modifie** | |
+| Par défaut, une clé renvoyée **remplace** l'ancienne valeur (*reducer* par remplacement), sans historique | |
+| `add_node` déclare, `add_edge` relie : **un nœud non relié est ignoré en silence** → vérifier le schéma Mermaid | |
+| `stream_mode="updates"` montre l'exécution nœud par nœud | |
+| Pour un flux linéaire, LCEL suffit ; LangGraph devient indispensable avec des **décisions** et des **boucles** | |
+
+---
+
+*Prochaine étape : V3 — RAG agentique (arêtes conditionnelles, évaluation de la pertinence, reformulation, boucle).*
