@@ -1,0 +1,22 @@
+"""Réglages partagés par ingest.py et query.py.
+
+Les deux scripts DOIVENT utiliser le même modèle d'embedding : des vecteurs
+produits par deux modèles différents ne sont pas comparables.
+"""
+
+PDF_PATH = "data/constitution.pdf"
+
+# Découpage
+CHUNK_SIZE = 1000
+CHUNK_OVERLAP = 150
+
+# Modèles Ollama (locaux)
+EMBEDDING_MODEL = "bge-m3"
+LLM_MODEL = "qwen3:8b"
+
+# Base vectorielle
+CHROMA_DIR = "chroma_db"
+COLLECTION_NAME = "constitution"
+
+# Recherche : nombre de chunks récupérés par question
+K = 4

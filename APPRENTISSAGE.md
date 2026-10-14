@@ -12,6 +12,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [2. Charger un PDF : l'objet `Document`](#2-charger-un-pdf--lobjet-document)
 - [3. Découper en chunks : le *text splitter*](#3-découper-en-chunks--le-text-splitter)
 - [4. Les embeddings : du texte aux vecteurs](#4-les-embeddings--du-texte-aux-vecteurs)
+- [5. Indexer dans Chroma et rechercher](#5-indexer-dans-chroma-et-rechercher)
 
 ---
 
@@ -379,4 +380,111 @@ Deux phrases **contradictoires** sont jugées presque identiques ! Un embedding 
 
 ---
 
-*Prochaine étape : indexer les 117 chunks dans Chroma (`ingest.py`) et faire nos premières recherches.*
+## 5. Indexer dans Chroma et rechercher
+
+**Scripts :**
+- [`config.py`](config.py) : réglages partagés (modèles, dossier Chroma, k…)
+- [`ingest.py`](ingest.py) : **phase 1, l'indexation** → `uv run python ingest.py`
+- [`04_search.py`](04_search.py) : recherche seule, sans LLM → `uv run python 04_search.py` ou `uv run python 04_search.py "ta question"`
+
+### Concept : la base vectorielle
+
+Une **base vectorielle** stocke, pour chaque chunk : **le vecteur + le texte + les métadonnées**. Sa seule opération vraiment importante :
+
+> « Voici un vecteur de question → donne-moi les **k** vecteurs stockés les plus proches. »
+
+Comparer la question aux 117 chunks un par un serait facile, mais sur des millions de chunks ce serait trop lent. Chroma utilise un index **HNSW** (*Hierarchical Navigable Small World*), un graphe qui trouve les plus proches voisins **approximativement** mais très vite. C'est la recherche **ANN** (*Approximate Nearest Neighbors*).
+
+**Chroma** est une base vectorielle « embarquée » : pas de serveur, juste un dossier (`chroma_db/`, avec un fichier SQLite et les fichiers de l'index).
+
+### Pourquoi `config.py` ?
+
+`ingest.py` et `query.py` doivent utiliser **exactement le même modèle d'embedding** (cf. section 4). Centraliser les réglages dans un seul fichier rend l'erreur impossible.
+
+### Code clé — indexer (`ingest.py`)
+
+```python
+shutil.rmtree(CHROMA_DIR, ignore_errors=True)    # repartir de zéro (sinon : doublons !)
+
+vector_store = Chroma.from_documents(
+    documents=chunks,
+    embedding=OllamaEmbeddings(model="bge-m3"),
+    collection_name="constitution",
+    persist_directory="chroma_db",                  # ← sauvegarde sur disque
+    collection_metadata={"hnsw:space": "cosine"},   # ← distance cosinus (L2 par défaut)
+)
+```
+
+`from_documents` fait tout : appeler `bge-m3` sur chaque chunk, puis écrire vecteurs, textes et métadonnées.
+
+### Code clé — rechercher (`04_search.py`)
+
+```python
+vector_store = Chroma(                              # ROUVRIR la base, sans rien re-vectoriser
+    collection_name="constitution",
+    embedding_function=OllamaEmbeddings(model="bge-m3"),   # sert uniquement à vectoriser la QUESTION
+    persist_directory="chroma_db",
+)
+results = vector_store.similarity_search_with_score(question, k=4)   # → [(Document, distance), ...]
+```
+
+⚠️ Chroma renvoie une **distance**, pas une similarité : **plus petit = plus proche**. En mode cosinus, `similarité = 1 − distance`.
+
+### Ce qu'on observe
+
+```
+40 pages → 117 chunks → 117 chunks indexés     en ~8 s, 2,5 Mo sur disque
+
+Question : Qui autorise la déclaration de guerre ?
+  #1  page 11  similarité 0.705  | ...ARTICLE 35. La déclaration de guerre est autorisée par le Parlement...   ✅
+  #2  page 11  similarité 0.570  | ...objectifs de dépenses... lois de programmation...                         (bruit)
+  #3  page 18  similarité 0.547  | ...ARTICLE 52. Le Président de la République négocie et ratifie les traités  (voisin)
+  #4  page  6  similarité 0.537  | ...ARTICLE 14...                                                              (bruit)
+
+Question : Combien de temps dure le mandat du chef de l'État ?
+  #1  page  3  similarité 0.651  | ARTICLE 6. Le Président de la République est élu pour cinq ans...           ✅
+
+Question : Le droit à l'avortement est-il dans la Constitution ?
+  #1  page 11  similarité 0.554  | ...de l'enseignement ; de la préservation de l'environnement...              ✅ (contient l'IVG)
+```
+
+1. **Les 3 questions trouvent le bon passage en #1**, avec la bonne page (11, 3, 11) : la citation de source fonctionnera.
+2. **« avortement » retrouve « interruption volontaire de grossesse »**, alors que le mot n'apparaît nulle part. Mais le score est plus faible (0.554) : l'article 34 est une **longue énumération** (enseignement, environnement, sécurité sociale, IVG…). Le chunk parle de beaucoup de sujets, donc son vecteur est « dilué ».
+3. **Les chunks #2 à #4 sont souvent du bruit.** Le retriever renvoie **toujours** k résultats, même quand un seul est utile. Le LLM devra savoir les ignorer.
+4. **Pollution par les en-têtes** : `8 mars 2024 11` (date + numéro de page) apparaît au début de **40 chunks sur 117**. Ce texte n'a aucun sens pour la recherche. Un nettoyage dans le loader l'éliminerait.
+5. **La recherche est rapide** : les chunks sont déjà vectorisés. Seule la question passe par `bge-m3`.
+
+### Pièges
+
+- **Relancer l'indexation sans vider la base crée des doublons.** `from_documents` **ajoute** à la collection existante. D'où le `shutil.rmtree` au début de `ingest.py`.
+- **Changer de `chunk_size` ou de modèle d'embedding ⇒ relancer `ingest.py`**, sinon la base contient l'ancienne version.
+- **Le retriever ne dit jamais « je n'ai rien trouvé ».** Même pour une question hors sujet, il renvoie les k chunks « les moins éloignés ».
+
+### Exercices
+
+1. Pose tes propres questions : `uv run python 04_search.py "Comment est révisée la Constitution ?"`. La bonne page arrive-t-elle en #1 ?
+2. Pose une **question piège hors corpus** : `uv run python 04_search.py "Qui a gagné la Coupe du monde de football 2018 ?"`. Que renvoie le retriever ? Quels scores ? Qu'est-ce que ça implique pour le prompt du LLM ?
+3. Commente la ligne `shutil.rmtree(...)` dans `ingest.py`, lance-le deux fois, puis regarde le nombre de chunks indexés. (Pense à décommenter et relancer après !)
+
+### Résultats des exercices
+
+**1. « Comment est révisée la Constitution ? »** → #1 : page 33, `Titre XVI DE LA REVISION — ARTICLE 89` (similarité 0.702).
+
+L'aperçu de 160 caractères ne montre que le début (*« L'initiative de la révision appartient… »*) et semble ne pas répondre. Mais le chunk complet (935 caractères) contient **toute la procédure** : vote des deux assemblées en termes identiques, puis référendum **ou** Congrès à la majorité des trois cinquièmes.
+
+> **Leçon :** le retriever renvoie des **passages**, pas des **réponses**. Lire et synthétiser le passage, c'est précisément le travail du LLM (étape suivante).
+
+**2. « Qui a gagné la Coupe du monde de football 2018 ? »** → 4 chunks sans aucun rapport (préambule de 1946, article 2 sur le drapeau…).
+
+| Type de question | Similarité du #1 |
+|---|---|
+| Questions sur la Constitution | 0.55 – 0.72 |
+| Question hors corpus | **0.387** |
+
+Le retriever renvoie quand même k = 4 chunks : il **ne sait pas dire « rien trouvé »**. Le score est nettement plus bas, mais il n'existe pas de seuil universel (cf. section 4).
+
+> **Conséquence pour le prompt :** le LLM recevra ces 4 chunks hors sujet. Or `qwen3:8b` **connaît** la réponse (la France) grâce à son entraînement : sans consigne, il répondrait « la France », une réponse juste mais **qui ne vient pas des documents**. Dans un RAG, c'est une faute : on ne peut plus distinguer ce qui est sourcé de ce qui est inventé. Le prompt devra donc exiger : *« réponds uniquement à partir du contexte ; si le contexte ne contient pas la réponse, dis que tu ne sais pas »*.
+
+---
+
+*Prochaine étape : brancher le LLM — prompt, chaîne LCEL et première réponse générée (`query.py`).*
