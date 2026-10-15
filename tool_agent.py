@@ -106,11 +106,14 @@ builder.add_edge("tools", "agent")  # la boucle : le LLM relit les résultats et
 graph = builder.compile()
 
 
-def run(question: str, verbose: bool = True) -> dict:
-    """Exécute l'agent et renvoie {"answer", "documents", "tool_calls"}."""
+def run(question: str, verbose: bool = True, config: dict | None = None) -> dict:
+    """Exécute l'agent et renvoie {"answer", "documents", "tool_calls"}.
+
+    config : configuration LangChain optionnelle (ex. le traçage LangFuse de observability.py).
+    """
     if verbose:
         print(f"\nQuestion : {question}")
-    result = graph.invoke({"messages": [("human", question)]}, {"recursion_limit": MAX_STEPS})
+    result = graph.invoke({"messages": [("human", question)]}, {**(config or {}), "recursion_limit": MAX_STEPS})
     documents, tool_calls = [], []
     for message in result["messages"]:
         if isinstance(message, AIMessage) and message.tool_calls:

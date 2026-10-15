@@ -196,12 +196,15 @@ builder.add_edge("give_up", END)
 graph = builder.compile()
 
 
-def run(question: str, verbose: bool = True) -> dict:
-    """Exécute le graphe (en affichant chaque étape si verbose) et renvoie l'état final."""
+def run(question: str, verbose: bool = True, config: dict | None = None) -> dict:
+    """Exécute le graphe (en affichant chaque étape si verbose) et renvoie l'état final.
+
+    config : configuration LangChain optionnelle (ex. le traçage LangFuse de observability.py).
+    """
     if verbose:
         print(f"\nQuestion : {question}")
     final = {"question": question}
-    for step in graph.stream({"question": question, "rewrites": 0}, stream_mode="updates"):
+    for step in graph.stream({"question": question, "rewrites": 0}, config, stream_mode="updates"):
         for node, update in step.items():
             final.update(update)
             if not verbose:

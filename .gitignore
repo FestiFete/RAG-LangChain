@@ -11,3 +11,6 @@ wheels/
 
 # Base vectorielle Chroma (régénérable avec ingest.py)
 chroma_db/
+
+# Secrets (clés LangFuse)
+.env

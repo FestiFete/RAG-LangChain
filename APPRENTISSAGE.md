@@ -23,6 +23,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [12. V3.4 — Évaluer la V3 et comparer à la V1](#12-v34--évaluer-la-v3-et-comparer-à-la-v1)
 - [Bilan de la V3](#bilan-de-la-v3)
 - [13. V3 bis — L'agent à outils (ReAct)](#13-v3-bis--lagent-à-outils-react)
+- [14. V4.1 — Tracer avec LangFuse](#14-v41--tracer-avec-langfuse)
 
 ---
 
@@ -1486,4 +1487,79 @@ Lance `uv run python tool_agent.py "Quels sont les pouvoirs du Président en cas
 
 ---
 
-*Prochaine étape : V4 — observabilité avec LangFuse.*
+## 14. V4.1 — Tracer avec LangFuse
+
+**Fichiers :**
+- [`observability.py`](observability.py) : `tracing_config()`, `flush()`, `check_connection()`
+- [`trace_demo.py`](trace_demo.py) → `uv run python trace_demo.py agentic "Que dit le 49.3 ?"` (ou `v1`, `tools`)
+- [`.env`](.env.example) : les clés LangFuse (**jamais commité**, cf. `.gitignore`)
+
+**Installation :** `uv add langfuse python-dotenv`
+
+### Le choix : LangFuse Cloud
+
+La version auto-hébergée (LangFuse v3+) lance 6 conteneurs Docker (Postgres, ClickHouse, Redis, MinIO, web, worker), soit plusieurs Go de mémoire : trop pour un Mac de 16 Go qui fait déjà tourner `qwen3:8b`. **LangFuse Cloud** (offre gratuite *Hobby*, région UE) ne consomme rien localement. Les données envoyées sont publiques (la Constitution, des questions de test). Le code est **identique** dans les deux cas : seule `LANGFUSE_BASE_URL` change.
+
+### Concept : l'observabilité et les traces
+
+En production, on ne peut pas ajouter des `print` partout ni relancer chaque question à la main. L'**observabilité** consiste à enregistrer automatiquement **ce qui s'est passé** pour chaque requête :
+
+| Terme | Définition |
+|---|---|
+| **Trace** | Une exécution complète (une question → une réponse) |
+| **Observation** (ou *span*) | Une étape dans la trace : un nœud, une chaîne, un appel d'outil… Les observations sont **imbriquées** (arbre) |
+| **Generation** | Une observation particulière : un **appel au LLM**, avec le prompt exact, la réponse, les tokens, la durée |
+| **Session** | Un groupe de traces (une conversation, une campagne d'évaluation) |
+
+### Concept : les callbacks LangChain
+
+LangChain et LangGraph émettent un **événement** au début et à la fin de chaque Runnable (nœud, chaîne, LLM, outil, parser…). Un **callback handler** écoute ces événements. Celui de LangFuse les transforme en observations et les envoie **en arrière-plan, par lots**.
+
+```python
+from langfuse.langchain import CallbackHandler
+
+config = {
+    "callbacks": [CallbackHandler()],
+    "tags": ["agentic"],
+    "metadata": {"langfuse_trace_name": "rag-agentic"},   # nom lisible de la trace
+}
+graph.invoke(inputs, config)        # ou chain.invoke(question, config)
+get_client().flush()                # attendre l'envoi avant la fin du script !
+```
+
+- **Aucune modification de la logique** : on passe juste une `config`. C'est pour ça que `run()` accepte maintenant un paramètre `config`.
+- La config se **propage automatiquement** aux appels imbriqués (le correcteur appelé *dans* le nœud `grade_documents`, par exemple).
+- **`flush()` est indispensable** dans un script court : sans lui, le programme peut se terminer avant l'envoi des derniers lots.
+- Les clés sont lues dans `.env` par `load_dotenv()` : `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`.
+
+### Ce qu'on observe : la trace de « Que dit le 49.3 ? » (V3)
+
+```
+LangGraph                       {"question": "Que dit le 49.3 ?", "rewrites": 0}
+├─ route_question               → {"route": "article", "article": "49"}
+├─ decide_route                 → lookup_article
+├─ lookup_article               → {"documents": [page 16, page 17]}
+├─ decide_after_lookup          → generate
+└─ generate
+   └─ RunnableSequence
+      ├─ ChatPromptTemplate     → messages (system + human)
+      ├─ ChatOllama   (GENERATION)  ← prompt exact envoyé au LLM + réponse
+      └─ StrOutputParser
+```
+
+1. **Une seule génération** (ChatOllama) sur 10 observations : la question cite un article, donc `route_question` a utilisé la **regex** sans appeler le LLM. La décision de conception de la V3.3 est **visible** dans la trace.
+2. **Les décisions sont tracées** : `decide_route → lookup_article`, `decide_after_lookup → generate`. On voit quelle route a été prise.
+3. **Le prompt exact** envoyé au LLM est consultable dans l'observation `ChatOllama` : contexte, consigne, question. C'est l'équivalent du mode `-v`, mais automatique et conservé.
+4. **Les durées** : ~7 s, presque entièrement dans la génération.
+
+> **Lien avec les leçons précédentes :** à deux reprises (sections 5 et 9), on a mal jugé un résultat à partir d'un **aperçu tronqué**. Une trace montre les **entrées réelles** de chaque étape : c'est l'outil qui évite ce piège à grande échelle.
+
+### Exercices
+
+1. Dans LangFuse, clique sur la ligne racine `LangGraph` pour afficher l'**arbre** de la trace. Ouvre l'observation `ChatOllama` et lis le prompt complet envoyé au LLM.
+2. Trace une question **sémantique** : `uv run python trace_demo.py agentic "Qui autorise la déclaration de guerre ?"`. Combien de générations vois-tu cette fois ? À quoi correspondent-elles ? (indice : le correcteur)
+3. Trace la fausse prémisse avec l'agent : `uv run python trace_demo.py tools "Pourquoi le mandat du Président de la République est-il de sept ans ?"`. En lisant la trace, repère à quel moment l'agent « accepte » la prémisse.
+
+---
+
+*Prochaine brique : V4.2 — le jeu de référence comme dataset LangFuse, et les expériences.*
