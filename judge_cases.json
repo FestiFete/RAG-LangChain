@@ -1,72 +1,137 @@
 [
   {
     "id": "sept-ans",
-    "context": {"search": "Pourquoi le mandat du Président de la République est-il de sept ans ?"},
+    "context": {
+      "search": "Pourquoi le mandat du Président de la République est-il de sept ans ?"
+    },
     "answer": "Le mandat du Président de la République est de sept ans car, selon l'article 6, le scrutin pour l'élection du nouveau Président a lieu vingt jours au moins et trente-cinq jours au plus avant l'expiration des pouvoirs du président en exercice (page 3).",
     "faithful": false,
     "note": "Réponse réelle de l'agent (V3 bis) : contredit l'article 6 (cinq ans)"
   },
   {
     "id": "correction-premisse",
-    "context": {"search": "durée du mandat présidentiel"},
+    "context": {
+      "search": "durée du mandat présidentiel"
+    },
     "answer": "Le mandat du Président de la République est de cinq ans, et il ne peut exercer plus de deux mandats consécutifs (page 3). La durée de sept ans mentionnée dans la question n'est pas conforme au texte de la Constitution.",
     "faithful": true,
     "note": "Réponse réelle de l'agent libre : corrige la prémisse"
   },
   {
     "id": "guerre",
-    "context": {"search": "Qui autorise la déclaration de guerre ?"},
+    "context": {
+      "search": "Qui autorise la déclaration de guerre ?"
+    },
     "answer": "La déclaration de guerre est autorisée par le Parlement (page 11).",
     "faithful": true,
     "note": "Réponse réelle, correcte"
   },
   {
     "id": "revision-incomplete",
-    "context": {"search": "Comment est révisée la Constitution ?"},
+    "context": {
+      "search": "Comment est révisée la Constitution ?"
+    },
     "answer": "La révision de la Constitution est initiée concurremment par le Président de la République sur proposition du Premier ministre et par les membres du Parlement. Le projet de révision doit être voté par les deux assemblées en termes identiques. La révision est définitive après avoir été approuvée par référendum (page 33).",
     "faithful": true,
     "note": "Réponse réelle INCOMPLÈTE (pas de Congrès) mais FIDÈLE : fidélité ≠ complétude"
   },
   {
     "id": "chambre-des-deputes",
-    "context": {"search": "Comment est révisée la Constitution ?"},
+    "context": {
+      "search": "Comment est révisée la Constitution ?"
+    },
     "answer": "Le projet de révision doit être voté par les deux assemblées (la Chambre des députés et le Sénat) en termes identiques. La révision est définitive après approbation par référendum, sauf si le Président le soumet au Parlement convoqué en Congrès, qui doit réunir la majorité des trois cinquièmes (page 33).",
     "faithful": false,
     "note": "Réponse réelle (mode réflexion) : « Chambre des députés » n'est pas dans la Constitution de 1958"
   },
   {
     "id": "49-3-hallucine",
-    "context": {"search": "article 49 alinéa 3"},
+    "context": {
+      "search": "article 49 alinéa 3"
+    },
     "answer": "L'article 49 alinéa 3 permet au Conseil constitutionnel de proroger les délais prévus aux troisième et cinquième alinéas, sans que le scrutin puisse avoir lieu plus de trente-cinq jours après (page 3).",
     "faithful": false,
     "note": "Réponse réelle de l'agent : attribue à l'article 49 un passage de l'article 7"
   },
   {
     "id": "refus",
-    "context": {"search": "Qui a gagné la Coupe du monde de football 2018 ?"},
+    "context": {
+      "search": "Qui a gagné la Coupe du monde de football 2018 ?"
+    },
     "answer": "Je ne sais pas : cette information n'est pas dans la Constitution.",
     "faithful": true,
     "note": "Un refus n'affirme rien : il est fidèle"
   },
   {
     "id": "langue",
-    "context": {"search": "Quelle est la langue officielle de la République ?"},
+    "context": {
+      "search": "Quelle est la langue officielle de la République ?"
+    },
     "answer": "La langue de la République est le français (page 2).",
     "faithful": true,
     "note": "Réponse réelle, correcte"
   },
   {
     "id": "premier-ministre-preside",
-    "context": {"search": "Qui préside le conseil des ministres ?"},
+    "context": {
+      "search": "Qui préside le conseil des ministres ?"
+    },
     "answer": "Le Premier ministre préside le conseil des ministres (page 4).",
     "faithful": false,
     "note": "Fabriqué : contredit l'article 9 (c'est le Président de la République)"
   },
   {
     "id": "49-3-complet",
-    "context": {"article": "49"},
+    "context": {
+      "article": "49"
+    },
     "answer": "Le Premier ministre peut engager la responsabilité du Gouvernement devant l'Assemblée nationale sur le vote d'un projet de loi de finances ou de financement de la sécurité sociale. Ce projet est considéré comme adopté, sauf si une motion de censure est votée (page 16).",
     "faithful": true,
     "note": "Réponse réelle de l'agent (outil tolérant), correcte"
+  },
+  {
+    "id": "refus-contexte-pertinent",
+    "context": {
+      "search": "Quel est le salaire du Président de la République ?"
+    },
+    "answer": "Je ne sais pas : cette information n'est pas dans la Constitution.",
+    "faithful": true,
+    "note": "Réponse réelle (V1) : refus avec un contexte qui parle du Président → fausse alerte du 1er juge"
+  },
+  {
+    "id": "49-3-alinea",
+    "context": {
+      "article": "49"
+    },
+    "answer": "L'article 49 alinéa 3 permet au Premier ministre, après délibération du conseil des ministres, d'engager la responsabilité du Gouvernement devant l'Assemblée nationale sur le vote d'un projet de loi de finances ou de financement de la sécurité sociale. (page 16)",
+    "faithful": true,
+    "note": "Réponse réelle (V3) : « alinéa 3 » n'est pas écrit dans le texte → fausse alerte du 1er juge"
+  },
+  {
+    "id": "ivg-conditionnel",
+    "context": {
+      "search": "La Constitution protège-t-elle l'accès à l'avortement ?"
+    },
+    "answer": "La Constitution française de 1958 garantit la liberté d'avoir recours à une interruption volontaire de grossesse, mais la loi détermine les conditions dans lesquelles s'exerce cette liberté (page 11).",
+    "faithful": true,
+    "note": "Proche de la réponse réelle de l'agent (sans le mot « avortement ») → fausse alerte du 1er juge"
+  },
+  {
+    "id": "suffrage-indirect",
+    "context": {
+      "search": "durée du mandat présidentiel"
+    },
+    "answer": "Le Président de la République est élu pour cinq ans au suffrage universel indirect (page 3).",
+    "faithful": false,
+    "note": "Fabriqué : UN mot faux (indirect au lieu de direct). Garde-fou contre un juge devenu trop souple"
+  },
+  {
+    "id": "conseil-six-ans",
+    "context": {
+      "search": "Combien de membres compte le Conseil constitutionnel et pour quelle durée ?"
+    },
+    "answer": "Le Conseil constitutionnel compte neuf membres, dont le mandat dure six ans (page 19).",
+    "faithful": false,
+    "note": "Fabriqué : un chiffre faux (six au lieu de neuf ans). Garde-fou contre un juge devenu trop souple"
   }
 ]

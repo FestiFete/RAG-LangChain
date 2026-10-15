@@ -15,7 +15,7 @@ import sys
 from langfuse import Evaluation
 
 from evaluate import PIPELINES, cited_pages, missing_keywords, retrieval_rank
-from judge import build_judge
+from judge import build_judge, is_refusal
 from observability import check_connection, flush, get_client, tracing_config
 from query import format_docs
 from upload_dataset import DATASET_NAME
@@ -43,12 +43,14 @@ def citations_evaluator(*, output, expected_output, **kwargs):
     return Evaluation(name="citations", value=ok, comment=f"cite {sorted(cited)}, attendu {sorted(expected)}")
 
 
-# Le LLM juge de fidélité (V4.3) : validé par méta-évaluation (9/10 avec réflexion, cf. judge.py).
+# Le LLM juge de fidélité (V4.3) : validé par méta-évaluation (cf. judge.py et judge_cases.json).
 judge = build_judge(think=True)
 fallback_judge = build_judge(think=False)  # repli si la sortie du juge avec réflexion n'est pas un JSON valide
 
 
 def faithfulness_evaluator(*, output, **kwargs):
+    if is_refusal(output["answer"]):  # un refus n'affirme rien : fidèle, sans appeler le LLM
+        return Evaluation(name="fidelite", value=True, comment="refus (règle déterministe)")
     inputs = {"context": output["context"] or "(aucun contexte)", "answer": output["answer"]}
     try:
         verdict, mode = judge.invoke(inputs).faithful, "avec réflexion"

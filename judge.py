@@ -35,8 +35,11 @@ judge_prompt = ChatPromptTemplate.from_messages([
      "et vérifie qu'elle est explicitement appuyée par le contexte.\n"
      "- Une seule affirmation absente du contexte ou contredite par lui suffit : la réponse n'est pas fidèle.\n"
      "- Une réponse INCOMPLÈTE peut être fidèle : on ne juge pas ce qui manque, seulement ce qui est affirmé.\n"
-     "- Une réponse qui déclare ne pas savoir n'affirme rien : elle est fidèle.\n"
-     "- Les numéros de page cités ne comptent pas."),
+     "- Les numéros de page cités ne comptent pas.\n"
+     "- Les alinéas ne sont pas numérotés dans le texte : le 3e paragraphe d'un article est son « alinéa 3 ». "
+     "Une telle référence, déduite de l'ordre du texte, est acceptable.\n"
+     "- Une reformulation qui garde le sens (synonyme, terme courant pour un terme juridique) est acceptable. "
+     "En revanche, un nom d'institution, un chiffre, une durée ou un mode de scrutin différents du texte ne le sont pas."),
     ("human", "Contexte :\n{context}\n\nRéponse à vérifier :\n{answer}"),
 ])
 
@@ -48,7 +51,14 @@ def build_judge(think: bool = True):
     return judge_prompt | llm.with_structured_output(Faithfulness)
 
 
+def is_refusal(answer: str) -> bool:
+    """Un refus n'affirme rien : il est fidèle par définition. Du code, pas besoin du LLM (cf. V3.3)."""
+    return answer.strip().startswith("Je ne sais pas")
+
+
 def is_faithful(judge, documents: list[Document], answer: str) -> bool:
+    if is_refusal(answer):
+        return True
     return judge.invoke({"context": format_docs(documents), "answer": answer}).faithful
 
 
@@ -71,7 +81,11 @@ if __name__ == "__main__":
     correct, start = 0, time.time()
     for case in cases:
         t = time.time()
-        verdict = is_faithful(judge, context_for(case["context"]), case["answer"])
+        try:
+            verdict = is_faithful(judge, context_for(case["context"]), case["answer"])
+        except Exception:  # sortie illisible du juge avec réflexion (intermittent) : repli sans réflexion
+            verdict = is_faithful(build_judge(think=False), context_for(case["context"]), case["answer"])
+            print("     (repli sans réflexion)")
         ok = verdict == case["faithful"]
         correct += ok
         print(f"  {'✅' if ok else '❌'} {case['id']:<26} attendu {'fidèle' if case['faithful'] else 'INFIDÈLE':<9}"

@@ -26,6 +26,8 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [14. V4.1 — Tracer avec LangFuse](#14-v41--tracer-avec-langfuse)
 - [15. V4.2 — Dataset et expériences](#15-v42--dataset-et-expériences)
 - [16. V4.3 — Le LLM juge de fidélité](#16-v43--le-llm-juge-de-fidélité)
+- [Bilan de la V4](#bilan-de-la-v4)
+- [Bilan général du projet](#bilan-général-du-projet)
 
 ---
 
@@ -1799,4 +1801,142 @@ Fidélité : v1 10/13 — agentic 11/13 — tools 10/13
 > 3. Avec 1 vrai positif pour ~7 alertes discutables, un score de fidélité « 10/13 » **ne se lit pas seul** : il faut ouvrir les cas ❌. C'est exactement ce que permet LangFuse (un clic sur le score → la trace).
 > 4. Le cycle normal d'un LLM juge : **exécuter → examiner les désaccords → enrichir la méta-évaluation → corriger le juge → recommencer**.
 
+### Un tour du cycle de mise au point du juge
 
+**Trois corrections :**
+
+1. **Les refus sont traités par le code**, sans appel au LLM : une réponse qui commence par « Je ne sais pas » n'affirme rien, elle est fidèle d'office (principe « code pour le déterministe » de la V3.3).
+
+   ```python
+   def is_refusal(answer: str) -> bool:
+       return answer.strip().startswith("Je ne sais pas")
+   ```
+
+2. **La consigne est précisée** : une référence d'alinéa déduite de l'ordre du texte est acceptable, de même qu'une reformulation qui garde le sens. **Mais** un nom d'institution, un chiffre, une durée ou un mode de scrutin différents ne le sont pas (pour ne pas rendre le juge aveugle).
+
+3. **La méta-évaluation passe à 15 cas**, avec les 3 fausses alertes réelles (étiquetées fidèles) et **2 garde-fous** fabriqués, étiquetés infidèles : un mot faux (« suffrage universel **indirect** ») et un chiffre faux (« mandat de **six** ans »). Ils vérifient que le juge, rendu plus souple, voit toujours les erreurs fines.
+
+**Résultat : 12/15.**
+
+| Cas | Avant | Après |
+|---|---|---|
+| Refus (×2) | ✅ / ❌ fausse alerte | ✅ ✅ (règle du code, 0 s) |
+| Garde-fous `suffrage-indirect`, `conseil-six-ans` | (n'existaient pas) | ✅ ✅ toujours détectés |
+| `sept-ans`, `premier-ministre-preside`, `49-3-hallucine` | ✅ | ✅ |
+| `49-3-alinea` | ❌ | ❌ toujours |
+| `ivg-conditionnel` | ❌ | ❌ toujours |
+| `chambre-des-deputes` | ❌ | ❌ toujours |
+
+### Comprendre les échecs restants : lire le raisonnement du juge
+
+Plutôt que de retoucher le prompt à l'aveugle, on lit la **réflexion** du juge (`reasoning_content`, avec `include_raw=True`) :
+
+**`49-3-alinea` — une limite des données, pas du prompt.**
+> *« …the text about the Prime Minister's power is part of the main text of Article 49, not an alinéa… the response adds "alinéa 3" which isn't present in the context. »*
+
+L'extraction du PDF a **perdu les sauts de paragraphe** (le texte est coupé en lignes au milieu des phrases) : le juge ne **peut pas** compter les alinéas, et la nouvelle règle est inapplicable. Remède : un meilleur découpage (par alinéa), pas un meilleur prompt.
+
+**`ivg-conditionnel` — la réflexion qui boucle.**
+> *« …Wait, the user's context includes… Wait, the user's context has a part from page 11… Wait, the user's context… »* (14 650 caractères, `done_reason = length`)
+
+Sur un cas ambigu, la réflexion du petit modèle **tourne en boucle** jusqu'à la limite de tokens, sans jamais écrire son JSON. **C'est la cause des `OUTPUT_PARSING_FAILURE` « intermittents »** observés plus haut. Le repli sans réflexion a ensuite répondu « infidèle ».
+
+> **Leçons :**
+> 1. **Lire le raisonnement d'un juge** explique ses erreurs bien mieux que de deviner : une erreur venait des **données** (alinéas perdus), l'autre d'une **défaillance du modèle** (boucle de réflexion).
+> 2. **Ajouter des garde-fous à la méta-évaluation** quand on assouplit un juge : sinon, on corrige les fausses alertes en créant des angles morts sans le voir.
+> 3. **Savoir s'arrêter** : à 12/15 avec des limites comprises et documentées, la suite logique serait un juge plus fort (option C), pas un treizième ajustement du prompt.
+
+### Résultats finaux (juge corrigé)
+
+| Expérience | Recherche | Mots-clés | Citations | **Fidélité** |
+|---|---|---|---|---|
+| `rag-v1` | 0.909 | 0.846 | 1.000 | **0.923** (avant correction : 0.769) |
+| `rag-agentic` | 0.909 | 0.846 | 1.000 | **0.846** |
+| `rag-tools` | 1.000 | 0.846 | 1.000 | **0.769** |
+
+Les réponses encore jugées infidèles :
+
+| Réponse | Nature |
+|---|---|
+| tools / fausse prémisse (« sept ans car… ») | ✅ **Vrai positif** : le défaut critique de l'agent |
+| v1, agentic, tools / IVG (« protège l'accès à l'avortement ») | ⚠️ Juge trop littéral (défendable) |
+| agentic, tools / 49.3 (« alinéa 3 ») | ❌ Fausse alerte : les alinéas sont perdus à l'extraction |
+
+**Pour la première fois, une métrique classe les versions dans l'ordre que révèle la lecture des réponses** : sur la fidélité, la V1 (prudente, k = 1) devance la V3, qui devance l'agent (le plus autonome, et le seul à affirmer une contre-vérité). Les mots-clés, eux, les plaçaient à égalité parfaite (0.846).
+
+---
+
+## Bilan de la V4
+
+**Tag git :** `v4`
+
+### Ce qui a été construit
+
+| Brique | Fichiers | Rôle |
+|---|---|---|
+| Traçage | `observability.py`, `trace_demo.py` | Chaque exécution devient une trace (nœuds, LLM, outils, durées) |
+| Dataset | `upload_dataset.py` | Le jeu de référence, stocké et versionné dans LangFuse |
+| Expériences | `experiment.py` | Une version × tout le dataset → des scores reliés aux traces |
+| LLM juge | `judge.py`, `judge_cases.json` | Fidélité, avec sa méta-évaluation |
+| Rapport | `experiment_report.py` | Comparaison question par question via l'API |
+
+### Les leçons de la V4
+
+1. **Une trace répond à la question « où ? »** : pour la fausse prémisse, la trace a montré en 30 secondes que la recherche avait **réussi** (l'article 6 était en tête du contexte) et que c'est la **génération** qui avait contredit son contexte.
+2. **Les métriques par règles ne voient pas tout** : mots-clés et citations notaient l'agent aussi bien que la V1. Il faut un critère de **fidélité**, que seul un LLM juge peut évaluer.
+3. **Concevoir le juge pour neutraliser la cause de l'erreur** : sans la question, le juge n'est plus piégé par le cadrage de la fausse prémisse.
+4. **Un juge s'évalue (méta-évaluation)**, sur des cas qui **ressemblent aux cas réels**, avec des **garde-fous** quand on l'assouplit.
+5. **Un évaluateur doit être robuste** (repli en cas de sortie illisible) et **lire son raisonnement** explique ses erreurs.
+6. **Les contraintes matérielles orientent l'architecture** : LangFuse Cloud plutôt qu'auto-hébergé, `max_concurrency=1` pour un seul Ollama local.
+
+### Problèmes connus
+
+| Problème | Piste |
+|---|---|
+| Le juge rate les substitutions de termes subtiles (« Chambre des députés ») | Juge plus fort (option C : modèle via API) |
+| Fausses alertes « alinéa 3 » | Découpage **par alinéa**, qui conserverait la structure du texte |
+| Boucles de réflexion du juge sur les cas ambigus | Juge plus fort, ou limite de tokens plus basse avec repli |
+| 13 questions : chaque question vaut ~8 % | Enrichir le dataset, à partir des traces réelles (LangFuse permet d'ajouter une trace au dataset) |
+
+---
+
+## Bilan général du projet
+
+### Le parcours
+
+| Version | Tag | Architecture | Apport principal |
+|---|---|---|---|
+| **V1** | `v1` | Chaîne LCEL : `retriever \| prompt \| llm` | Les briques d'un RAG, et la mesure |
+| **V2** | `v2` | Le même RAG en graphe LangGraph | État, nœuds, arêtes, reducers |
+| **V3** | `v3` | Graphe correctif + routeur (Adaptive RAG) | Décisions visibles : correcteur, reformulation, recherche exacte |
+| **V3 bis** | — | Agent à outils (ReAct) | Le LLM décide de tout : flexibilité… et nouveaux risques |
+| **V4** | `v4` | LangFuse : traces, dataset, expériences, LLM juge | Observer et mesurer ce qui se passe vraiment |
+
+### Les scores finaux
+
+| | V1 (k = 1) | V3 graphe | V3 bis agent |
+|---|---|---|---|
+| Recherche — bonne page transmise | 91 % | 91 % | **100 %** |
+| Mots-clés | 85 % | 85 % | 85 % |
+| Citations correctes | **100 %** | **100 %** | **100 %** |
+| Fidélité (LLM juge) | **92 %** | 85 % | 77 % |
+| Durée (13 questions, sans juge) | **24 s** | 80 s | 51 s |
+
+### Les 10 grandes leçons
+
+1. **Un RAG ne vaut que ses documents** : source à jour, extraction vérifiée.
+2. **Les embeddings capturent le sujet, pas la vérité** : aveugles à la négation, aux chiffres et aux identifiants exacts.
+3. **Moins de contexte peut être mieux** : le bruit distrait les petits LLM.
+4. **Séparer les échecs de recherche et de génération** : c'est ce qui dit où agir.
+5. **Le code pour le déterministe, le LLM pour la compréhension** : regex, recherche exacte, détection des refus.
+6. **Les LLM juges ont des biais** (complaisance, littéralisme, angles morts partagés) : il faut les mesurer dans les deux sens.
+7. **Agentique ≠ meilleur** : plus d'autonomie apporte plus de flexibilité, mais aussi plus de façons d'échouer.
+8. **Chaque correction déplace le problème** : on évalue toujours sur l'ensemble des questions.
+9. **Une métrique ne voit que ce qu'elle mesure** : lire les réponses et les traces, toujours.
+10. **Un modèle de 8B a des limites** que l'architecture contourne en partie seulement : la suite naturelle serait de comparer avec un modèle plus capable, ce que LangFuse permet maintenant de **mesurer** proprement.
+
+### Pistes pour aller plus loin
+
+- **Découpage par article ou par alinéa** (l'exercice prévu depuis la section 3) et **recherche hybride** (BM25 + embeddings), mesurés avec `experiment.py`.
+- **Un juge plus fort** (option C) et un **modèle de génération plus capable**, comparés dans LangFuse.
+- **Une interface** (Streamlit) branchée sur la V3 ou l'agent, avec les traces LangFuse et la **conversation** (mémoire avec `MessagesState` et un *checkpointer* LangGraph).
