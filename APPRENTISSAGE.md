@@ -19,6 +19,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [8. V2 — Le RAG en graphe LangGraph](#8-v2--le-rag-en-graphe-langgraph)
 - [9. V3.1 — Le correcteur de pertinence (sortie structurée)](#9-v31--le-correcteur-de-pertinence-sortie-structurée)
 - [10. V3.2 — Le graphe correctif : décisions et boucle](#10-v32--le-graphe-correctif--décisions-et-boucle)
+- [11. V3.3 — Le routeur (Adaptive RAG)](#11-v33--le-routeur-adaptive-rag)
 
 ---
 
@@ -1110,4 +1111,110 @@ Question : Qui a gagné la Coupe du monde de football 2018 ?
 
 ---
 
-*Prochaine brique : V3.3 — le routeur (Adaptive RAG) : recherche exacte d'article, refus immédiat hors sujet, recherche sémantique sinon.*
+## 11. V3.3 — Le routeur (Adaptive RAG)
+
+**Script :** [`agentic_rag.py`](agentic_rag.py) (même fichier, graphe enrichi)
+
+```mermaid
+graph TD;
+    START([START]) --> route_question;
+    route_question -. article .-> lookup_article;
+    route_question -. hors_sujet .-> give_up;
+    route_question -. constitution .-> retrieve;
+    lookup_article -. trouvé .-> generate;
+    lookup_article -. introuvable .-> retrieve;
+    retrieve --> grade_documents;
+    grade_documents -. pertinents .-> generate --> END([END]);
+    grade_documents -. aucun, essais restants .-> rewrite --> retrieve;
+    grade_documents -. aucun, fin .-> give_up --> END;
+```
+
+### Concept : le routage
+
+Un **routeur** choisit la **stratégie** adaptée à la question, *avant* de chercher. C'est le principe de l'**Adaptive RAG** :
+
+| Route | Déclencheur | Stratégie |
+|---|---|---|
+| `article` | La question cite un article (« article 49 », « le 49.3 ») | **Recherche exacte** du titre `ARTICLE 49.` dans le texte |
+| `hors_sujet` | Aucun rapport avec la Constitution | **Refus immédiat**, aucune recherche |
+| `constitution` | Tout le reste | Le chemin sémantique de la V3.2 (retrieve → grade → rewrite ↺) |
+
+### Le chemin qui a mené à la bonne conception (3 essais)
+
+**Essai 1 — un seul LLM qui fait tout** : sortie structurée `route ∈ {article, constitution, hors_sujet}` + `article: str`.
+- ❌ Les questions sur l'article 49 sont classées `constitution`, parce que **les catégories se chevauchent** : une question sur l'article 49 parle *aussi* de la Constitution.
+- ❌ Le champ `article` est rempli avec « constitution ».
+
+**Essai 2 — catégories séparées** : `article: str | None` + `topic ∈ {constitution, hors_sujet}`.
+- ✅ Les numéros sont bien extraits quand ils existent.
+- ❌ **Le LLM invente des numéros** pour les questions qui n'en citent aucun : « 16-17 » pour la guerre ; pour le salaire, un **paragraphe halluciné entier** (« article 53… 18 500 euros par mois… ») dans un champ censé contenir un numéro.
+- ❌ Certains appels prennent **plusieurs minutes** : un champ texte libre laisse le modèle générer sans fin.
+
+**Essai 3 — conception hybride : le code pour le déterministe, le LLM pour la compréhension** ✅
+
+```python
+# 1) Une référence d'article est un MOTIF → une regex suffit (fiable, gratuit, instantané)
+ARTICLE_REFERENCE = re.compile(r"\barticle\s+(premier|1er|\d+(?:\s*-\s*\d+)?)|\ble\s+(\d{1,2})[.\-]\d\b", re.I)
+
+# 2) « Est-ce en rapport avec le sujet ? » demande de COMPRENDRE → LLM, choix FERMÉ (booléen)
+class OnTopic(BaseModel):
+    on_topic: bool = Field(description="true si la question porte sur la Constitution, les institutions...")
+
+def route_question(state):
+    match = ARTICLE_REFERENCE.search(state["question"])
+    if match:
+        return {"route": "article", "article": match.group(1) or match.group(2)}
+    on_topic = topic_classifier.invoke({"question": state["question"]}).on_topic
+    return {"route": "constitution" if on_topic else "hors_sujet", "article": None}
+```
+
+Classification testée sur 9 questions : **8/9** correctes en ~0,7 s (seule erreur : « Qui est le maire de Lyon ? » classée hors sujet, ce qui reste défendable puisque la Constitution n'en parle pas).
+
+> **Leçons de conception :**
+> 1. **N'utilise pas un LLM pour ce qu'une ligne de code fait de façon fiable.** Détecter « article 49 » est un motif : la regex est exacte, instantanée et gratuite. Le LLM est réservé à ce qui demande de **comprendre** le langage.
+> 2. **Préfère les choix fermés** (`bool`, `Literal`) aux champs texte libres dans une sortie structurée : moins de place pour l'hallucination et les générations sans fin.
+> 3. **Des catégories de routage doivent être mutuellement exclusives**, sinon le LLM choisit la plus générale.
+> 4. **Garde-fous techniques :** `num_predict=50` limite la longueur de la réponse d'un classifieur.
+
+### La recherche exacte d'article (`lookup_article`)
+
+Du code pur, sans LLM ni embeddings :
+1. Récupérer **tous les chunks** de Chroma (`vector_store.get()`), triés dans l'ordre de lecture (`page`, `start_index`).
+2. Trouver le **premier** chunk contenant `ARTICLE 49.` : les articles 2 à 10 existent aussi dans la **Charte de l'environnement** (pages 34-35), d'où « le premier dans l'ordre de lecture ».
+3. Ajouter les chunks suivants **jusqu'au début de l'article suivant** (ou d'une nouvelle section : Titre, Charte, Préambule), au maximum 4 chunks.
+
+```
+article 49      → pages [16, 17]    ← l'alinéa 3 (page 17) est enfin inclus !
+article premier → pages [1, 2]
+article 89      → pages [33, 33]    ← s'arrête avant la Charte de l'environnement
+article 120     → pages []          → repli sur la recherche sémantique
+```
+
+### Ce qu'on observe
+
+```
+Question : Que permet l'article 49 alinéa 3 ?
+  ▶ route_question  → article (article 49)
+  ▶ lookup_article  → pages [16, 17]
+  ▶ generate        → L'article 49 alinéa 3 permet au Premier ministre […] d'engager la responsabilité
+                      du Gouvernement devant l'Assemblée nationale sur le vote d'un projet de loi de finances
+                      ou de financement de la sécurité sociale. (page 16)
+
+Question : Qui a gagné la Coupe du monde de football 2018 ?
+  ▶ route_question  → hors_sujet
+  ▶ give_up         → Je ne sais pas : cette information n'est pas dans la Constitution.      ← 1 appel LLM au lieu de ~10
+```
+
+1. **Le 49.3 est trouvé** (V1 et V3.2 : échec). La **recherche** est réglée, mais la réponse est **incomplète** : il manque « le projet est considéré comme adopté, sauf si une motion de censure est votée ». C'est un **échec de génération**, sur un contexte long (tout l'article 49, 4 alinéas).
+2. **Le hors-sujet est refusé immédiatement** : fini les reformulations inutiles.
+3. **Les questions « dans le thème mais sans réponse »** (le salaire) suivent toujours le chemin sémantique complet (2 reformulations) : c'est voulu, on ne peut pas savoir qu'une information est absente sans chercher.
+
+### Incident technique : des appels bloqués plusieurs minutes
+
+Pendant les tests, certains appels ont pris **de 5 à 17 minutes**, alors que les journaux d'Ollama (`~/.ollama/logs/server.log`) montraient des réponses servies en **< 1 s**. L'attente se produisait donc **avant** l'arrivée à Ollama. Diagnostic : **mémoire saturée** (126 Mo libres, 5,6 Go de swap utilisés, ~8 Go réservés notamment par la machine virtuelle de Docker Desktop) ; macOS met alors des processus en pause.
+- **Remède :** quitter Docker Desktop quand il ne sert pas (il ne sera utile qu'en V4 pour LangFuse), ou fermer des applications.
+- **Outils de diagnostic utiles :** `ollama ps` (modèles chargés), `ollama stop <modèle>` (décharger un modèle bloqué), `sysctl vm.swapusage` (swap), et le journal du serveur Ollama.
+
+---
+
+*Prochaine brique : V3.4 — évaluer la V3 avec `evaluate.py` et comparer à la V1.*
