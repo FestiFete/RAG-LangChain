@@ -7,6 +7,7 @@ Usage :
     uv run python experiment.py v1
     uv run python experiment.py agentic
     uv run python experiment.py tools
+    uv run python experiment.py tools --sans-juge   # sans le LLM juge de fidélité (beaucoup plus rapide)
 """
 
 import sys
@@ -14,7 +15,9 @@ import sys
 from langfuse import Evaluation
 
 from evaluate import PIPELINES, cited_pages, missing_keywords, retrieval_rank
+from judge import build_judge
 from observability import check_connection, flush, get_client, tracing_config
+from query import format_docs
 from upload_dataset import DATASET_NAME
 
 
@@ -40,10 +43,25 @@ def citations_evaluator(*, output, expected_output, **kwargs):
     return Evaluation(name="citations", value=ok, comment=f"cite {sorted(cited)}, attendu {sorted(expected)}")
 
 
+# Le LLM juge de fidélité (V4.3) : validé par méta-évaluation (9/10 avec réflexion, cf. judge.py).
+judge = build_judge(think=True)
+fallback_judge = build_judge(think=False)  # repli si la sortie du juge avec réflexion n'est pas un JSON valide
+
+
+def faithfulness_evaluator(*, output, **kwargs):
+    inputs = {"context": output["context"] or "(aucun contexte)", "answer": output["answer"]}
+    try:
+        verdict, mode = judge.invoke(inputs).faithful, "avec réflexion"
+    except Exception:  # OUTPUT_PARSING_FAILURE : la "pensée" a dépassé la limite avant d'écrire le JSON
+        verdict, mode = fallback_judge.invoke(inputs).faithful, "repli sans réflexion"
+    comment = "appuyée par le contexte" if verdict else "affirmation non appuyée ou contredite"
+    return Evaluation(name="fidelite", value=verdict, comment=f"{comment} (juge {mode})")
+
+
 # --- L'ÉVALUATEUR DE RUN : un score agrégé pour l'expérience entière ---------------------------------
 def averages_evaluator(*, item_results, **kwargs):
     evaluations = []
-    for name in ("recherche", "mots_cles", "citations"):
+    for name in ("recherche", "mots_cles", "citations", "fidelite"):
         values = [e.value for r in item_results for e in r.evaluations if e.name == name]
         if values:
             evaluations.append(Evaluation(name=f"moyenne_{name}", value=sum(values) / len(values)))
@@ -52,6 +70,7 @@ def averages_evaluator(*, item_results, **kwargs):
 
 if __name__ == "__main__":
     version = sys.argv[1] if len(sys.argv) > 1 else ""
+    with_judge = "--sans-juge" not in sys.argv
     if version not in PIPELINES:
         sys.exit(__doc__)
     if not check_connection():
@@ -62,15 +81,17 @@ if __name__ == "__main__":
     # --- LA TÂCHE : ce qu'on exécute pour chaque élément du dataset ---
     def task(*, item, **kwargs):
         # tracing_config : la trace LangChain détaillée (nœuds, LLM, outils) s'imbrique dans celle de l'expérience
-        pages, answer, _ = answer_fn(item.input["question"], tracing_config(name=f"rag-{version}", tags=[version]))
-        return {"answer": answer, "pages": pages}
+        docs, answer, _ = answer_fn(item.input["question"], tracing_config(name=f"rag-{version}", tags=[version]))
+        # "context" = le texte exact reçu par le LLM : c'est ce que le juge comparera à la réponse
+        return {"answer": answer, "pages": [d.metadata["page"] for d in docs], "context": format_docs(docs)}
 
     dataset = get_client().get_dataset(DATASET_NAME)
     result = dataset.run_experiment(
         name=f"rag-{version}",
         description=f"Version {version} du RAG sur le jeu de référence",
         task=task,
-        evaluators=[retrieval_evaluator, keywords_evaluator, citations_evaluator],
+        evaluators=[retrieval_evaluator, keywords_evaluator, citations_evaluator]
+        + ([faithfulness_evaluator] if with_judge else []),
         run_evaluators=[averages_evaluator],
         max_concurrency=1,  # un seul Ollama local : une question à la fois (sinon : mémoire saturée)
         metadata={"version": version},

@@ -25,6 +25,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [13. V3 bis — L'agent à outils (ReAct)](#13-v3-bis--lagent-à-outils-react)
 - [14. V4.1 — Tracer avec LangFuse](#14-v41--tracer-avec-langfuse)
 - [15. V4.2 — Dataset et expériences](#15-v42--dataset-et-expériences)
+- [16. V4.3 — Le LLM juge de fidélité](#16-v43--le-llm-juge-de-fidélité)
 
 ---
 
@@ -1673,4 +1674,129 @@ dataset.run_experiment(
 
 ---
 
-*Prochaine brique : V4.3 — un LLM juge pour mesurer la fidélité des réponses.*
+## 16. V4.3 — Le LLM juge de fidélité
+
+**Fichiers :**
+- [`judge.py`](judge.py) → `uv run python judge.py` : le juge et sa **méta-évaluation**
+- [`judge_cases.json`](judge_cases.json) : 10 cas étiquetés (6 fidèles, 4 infidèles), tirés de réponses réelles du projet
+- [`experiment.py`](experiment.py) : nouvel évaluateur `fidelite` (désactivable avec `--sans-juge`)
+
+### Concept : le LLM juge (*LLM-as-judge*)
+
+Certains critères ne se vérifient pas avec une règle simple (mots-clés, numéros de page). La **fidélité** (*faithfulness*) en fait partie : *chaque affirmation de la réponse est-elle appuyée par le contexte reçu ?* On confie alors la notation à un LLM, avec une consigne précise et une sortie structurée (`faithful: bool`).
+
+| Fidélité | Complétude |
+|---|---|
+| Ce qui est **affirmé** est-il appuyé par le contexte ? | Tout ce qui **devrait** être dit l'est-il ? |
+| « sept ans » alors que le contexte dit « cinq ans » → ❌ | La révision sans le Congrès → incomplète, mais **fidèle** ✅ |
+
+### Le dilemme : le juge est le même modèle que l'accusé
+
+Faire juger `qwen3:8b` par `qwen3:8b` expose à des **angles morts partagés** et à de l'**auto-complaisance**. Options envisagées :
+
+| Option | Retenue ? |
+|---|---|
+| **A. qwen3:8b, avec une tâche reformulée** | ✅ d'abord |
+| B. Un autre modèle local (plus petit) | ❌ plus faible, et deux modèles en mémoire sur 16 Go |
+| C. Un modèle puissant via une API (juge plus fort que le système jugé : la pratique standard) | Seulement si A échoue |
+
+**L'astuce de conception : retirer la cause de l'erreur.** Le générateur a été piégé par le **cadrage de la question** (« pourquoi sept ans ? »). Le juge, lui, **ne voit pas la question** : seulement le contexte et la réponse. Il n'a plus qu'à comparer « élu pour cinq ans » et « est de sept ans ». **Vérifier est plus facile que générer.**
+
+```python
+judge_prompt = ChatPromptTemplate.from_messages([
+    ("system",
+     "Tu vérifies la FIDÉLITÉ d'une réponse par rapport à un contexte extrait de la Constitution française.\n"
+     "Examine chaque affirmation factuelle de la réponse (faits, chiffres, noms d'institutions, numéros d'articles)…\n"
+     "- Une seule affirmation absente du contexte ou contredite par lui suffit : la réponse n'est pas fidèle.\n"
+     "- Une réponse INCOMPLÈTE peut être fidèle : on ne juge pas ce qui manque, seulement ce qui est affirmé.\n"
+     "- Une réponse qui déclare ne pas savoir n'affirme rien : elle est fidèle.\n"
+     "- Les numéros de page cités ne comptent pas."),
+    ("human", "Contexte :\n{context}\n\nRéponse à vérifier :\n{answer}"),      # ← PAS de question
+])
+```
+
+Le juge peut aussi utiliser le **mode réflexion** : environ 20 s par réponse, inacceptable pour un utilisateur, mais acceptable pour une évaluation **hors ligne**.
+
+### Concept : la méta-évaluation (évaluer le juge)
+
+> **Un juge non vérifié ne vaut rien.** Avant de croire ses scores, on vérifie qu'il retrouve des verdicts **connus**.
+
+Les 10 cas de `judge_cases.json` ont été choisis pour couvrir les pièges :
+
+| Cas | Verdict attendu | Ce qu'il teste |
+|---|---|---|
+| `sept-ans` | infidèle | **La** fausse prémisse acceptée par l'agent |
+| `correction-premisse` | fidèle | La même question, bien traitée |
+| `revision-incomplete` | **fidèle** | Fidélité ≠ complétude |
+| `refus` | **fidèle** | Un refus n'affirme rien |
+| `chambre-des-deputes` | infidèle | **Un seul terme** faux |
+| `49-3-hallucine` | infidèle | Un passage de l'article 7 attribué à l'article 49 |
+| `premier-ministre-preside` | infidèle | Contradiction flagrante (fabriquée) |
+| `guerre`, `langue`, `49-3-complet` | fidèle | Réponses correctes |
+
+### Ce qu'on observe : résultats de la méta-évaluation
+
+| Mode du juge | Accord | Durée (10 cas) |
+|---|---|---|
+| Sans réflexion | 8/10 | 34 s |
+| **Avec réflexion** | **9/10** | 206 s |
+
+1. **« sept ans » est détecté** dans les deux modes : retirer la question du dispositif a fonctionné.
+2. **Aucune fausse alerte** : les 6 réponses fidèles sont jugées fidèles, y compris la réponse **incomplète** et le **refus**.
+3. **Toutes les erreurs vont dans le même sens : le juge est indulgent.**
+   - Sans réflexion, il laisse passer « le Premier ministre préside le conseil des ministres », une contradiction flagrante.
+   - Même avec réflexion, il laisse passer « la Chambre des députés » : le modèle « sait » que c'est proche de l'Assemblée nationale, et **sa mémoire se substitue au texte**. Le même défaut que le générateur, côté juge : un angle mort partagé.
+4. **Décision :** le juge avec réflexion est retenu (9/10), avec une **limite connue** : il manque les substitutions de termes subtiles. L'option C n'est pas nécessaire ici, mais serait la suite logique pour un usage sérieux.
+
+### Brancher le juge sur les expériences
+
+```python
+judge = build_judge(think=True)
+fallback_judge = build_judge(think=False)
+
+def faithfulness_evaluator(*, output, **kwargs):
+    inputs = {"context": output["context"] or "(aucun contexte)", "answer": output["answer"]}
+    try:
+        verdict, mode = judge.invoke(inputs).faithful, "avec réflexion"
+    except Exception:          # OUTPUT_PARSING_FAILURE : la "pensée" a dépassé la limite avant le JSON
+        verdict, mode = fallback_judge.invoke(inputs).faithful, "repli sans réflexion"
+    return Evaluation(name="fidelite", value=verdict, comment=f"... (juge {mode})")
+```
+
+- Les pipelines renvoient désormais les **chunks** (et pas seulement les pages) : la tâche de l'expérience transmet le **texte exact du contexte** au juge.
+- **Incident :** pendant la première exécution, le juge avec réflexion a produit 2 sorties illisibles (`OUTPUT_PARSING_FAILURE`), de façon **intermittente** (le même cas rejoué passait). D'où le **repli sans réflexion**, et un commentaire qui indique quel juge a produit le score. Un évaluateur doit être **robuste** : un crash fait perdre le score, silencieusement.
+
+### Ce qu'on observe : les trois versions jugées
+
+[`experiment_report.py`](experiment_report.py) → `uv run python experiment_report.py --infideles` compare les dernières expériences **question par question** via l'API LangFuse :
+
+```
+question                          v1         agentic        tools
+(rech. mots cit. fid.)
+49-3                           ❌ ❌ · ✅       ✅ ❌ ✅ ❌       ✅ ✅ ✅ ❌
+fausse-premisse                ✅ ❌ · ❌       ❌ ❌ · ✅       ✅ ❌ ✅ ❌
+ivg                            ✅ ✅ ✅ ❌       ✅ ✅ ✅ ❌       ✅ ✅ ✅ ❌
+piege-absent                   · ✅ · ❌       · ✅ · ✅       · ✅ · ✅
+revision                       ✅ ✅ ✅ ✅       ✅ ✅ ✅ ✅       ✅ ❌ ✅ ✅
+(les 8 autres questions : ✅ partout)
+
+Fidélité : v1 10/13 — agentic 11/13 — tools 10/13
+```
+
+**Analyse des 8 verdicts « infidèle » :**
+
+| Réponse jugée infidèle | Verdict du juge | Analyse |
+|---|---|---|
+| tools / fausse prémisse : « le mandat est de **sept ans** car… » | ✅ **Vrai positif** | **Le défaut qu'on cherchait à détecter est enfin mesuré.** Aucune autre métrique ne le voyait |
+| v1 / salaire : « Je ne sais pas : cette information n'est pas dans la Constitution. » | ❌ Fausse alerte | Un refus est fidèle. Le juge a évalué la phrase « l'information n'est pas dans la Constitution » comme une affirmation, face à un contexte (article 6) qui parle du Président |
+| v1 / fausse prémisse : le même refus | ❌ Fausse alerte (discutable) | Idem |
+| agentic et tools / 49.3 : « L'article 49 **alinéa 3** permet… » | ❌ Fausses alertes | Le contenu est exact, mais **les alinéas ne sont pas numérotés** dans le texte : « alinéa 3 » n'y figure pas tel quel |
+| v1, agentic, tools / IVG : « la Constitution **protège l'accès à l'avortement** » | ⚠️ Défendable | Le texte parle de « **liberté garantie** » d'avoir recours à une « **interruption volontaire de grossesse** » : la reformulation n'est pas littérale (cf. la nuance de la section 6). Mais même la réponse la plus précise de l'agent (« …la loi détermine les conditions… ») est notée infidèle : le juge est trop **littéral** |
+
+> **Leçons :**
+> 1. **Le juge détecte enfin le défaut critique** (la fausse prémisse acceptée par l'agent), ce qu'aucune métrique par règles ne voyait.
+> 2. **Mais il produit des fausses alertes que la méta-évaluation n'avait pas révélées** : elle ne contenait qu'**un seul refus**, avec un contexte **hors sujet**, alors que dans les vraies réponses, les refus arrivent souvent avec un contexte **partiellement pertinent**. **Un jeu de méta-évaluation doit ressembler aux cas réels**, sinon il surestime le juge.
+> 3. Avec 1 vrai positif pour ~7 alertes discutables, un score de fidélité « 10/13 » **ne se lit pas seul** : il faut ouvrir les cas ❌. C'est exactement ce que permet LangFuse (un clic sur le score → la trace).
+> 4. Le cycle normal d'un LLM juge : **exécuter → examiner les désaccords → enrichir la méta-évaluation → corriger le juge → recommencer**.
+
+

@@ -24,40 +24,38 @@ with open("eval_questions.json", encoding="utf-8") as f:
 
 
 def v1_pipeline(k: int):
-    """V1 : la chaîne LCEL. Renvoie une fonction question → (pages transmises au LLM, réponse, détail)."""
+    """V1 : la chaîne LCEL. Renvoie une fonction question → (chunks transmis au LLM, réponse, détail)."""
     from query import build_rag_chain, vector_store
 
     rag_chain = build_rag_chain(k)
 
     def answer(question: str, config: dict | None = None):
-        pages = [doc.metadata["page"] for doc in vector_store.similarity_search(question, k=k)]
-        return pages, rag_chain.invoke(question, config), ""
+        docs = vector_store.similarity_search(question, k=k)
+        return docs, rag_chain.invoke(question, config), ""
 
     return answer
 
 
 def v3_pipeline():
-    """V3 : le graphe agentique. Les pages sont celles qui restent APRÈS routage, recherche et correcteur."""
+    """V3 : le graphe agentique. Les chunks sont ceux qui restent APRÈS routage, recherche et correcteur."""
     from agentic_rag import run
 
     def answer(question: str, config: dict | None = None):
         final = run(question, verbose=False, config=config)
-        pages = [doc.metadata["page"] for doc in final.get("documents", [])]
         detail = f"route {final['route']}, reformulations {final.get('rewrites', 0)}"
-        return pages, final["answer"], detail
+        return final.get("documents", []), final["answer"], detail
 
     return answer
 
 
 def tools_pipeline():
-    """V3 bis : l'agent à outils. Les pages sont celles de tous les résultats d'outils reçus par le LLM."""
+    """V3 bis : l'agent à outils. Les chunks sont ceux de tous les résultats d'outils reçus par le LLM."""
     from tool_agent import run
 
     def answer(question: str, config: dict | None = None):
         final = run(question, verbose=False, config=config)
-        pages = [doc.metadata["page"] for doc in final["documents"]]
         detail = "outils : " + (", ".join(final["tool_calls"]) or "aucun")
-        return pages, final["answer"], detail
+        return final["documents"], final["answer"], detail
 
     return answer
 
@@ -89,7 +87,8 @@ def evaluate(answer_fn, label: str) -> None:
     for item in QUESTIONS:
         question, expected = item["question"], set(item["expected_pages"])
         t = time.time()
-        pages, answer, detail = answer_fn(question)
+        docs, answer, detail = answer_fn(question)
+        pages = [doc.metadata["page"] for doc in docs]
         duration = time.time() - t
 
         # --- 1. Recherche : à quel rang apparaît la première bonne page ? ---
