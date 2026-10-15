@@ -9,6 +9,7 @@ Usage :
     uv run python evaluate.py              # V1 (chaîne LCEL) avec k = K (config.py)
     uv run python evaluate.py 4            # V1 avec k = 4
     uv run python evaluate.py agentic      # V3 (graphe agentique)
+    uv run python evaluate.py tools        # V3 bis (agent à outils)
 """
 
 import json
@@ -43,6 +44,19 @@ def v3_pipeline():
         final = run(question, verbose=False)
         pages = [doc.metadata["page"] for doc in final.get("documents", [])]
         detail = f"route {final['route']}, reformulations {final.get('rewrites', 0)}"
+        return pages, final["answer"], detail
+
+    return answer
+
+
+def tools_pipeline():
+    """V3 bis : l'agent à outils. Les pages sont celles de tous les résultats d'outils reçus par le LLM."""
+    from tool_agent import run
+
+    def answer(question: str):
+        final = run(question, verbose=False)
+        pages = [doc.metadata["page"] for doc in final["documents"]]
+        detail = "outils : " + (", ".join(final["tool_calls"]) or "aucun")
         return pages, final["answer"], detail
 
     return answer
@@ -102,5 +116,7 @@ if __name__ == "__main__":
     arg = sys.argv[1] if len(sys.argv) > 1 else str(K)
     if arg == "agentic":
         evaluate(v3_pipeline(), "V3 agentique")
+    elif arg == "tools":
+        evaluate(tools_pipeline(), "V3 bis agent à outils")
     else:
         evaluate(v1_pipeline(int(arg)), f"V1 LCEL, k = {arg}")

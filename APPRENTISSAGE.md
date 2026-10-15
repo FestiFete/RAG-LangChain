@@ -22,6 +22,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [11. V3.3 — Le routeur (Adaptive RAG)](#11-v33--le-routeur-adaptive-rag)
 - [12. V3.4 — Évaluer la V3 et comparer à la V1](#12-v34--évaluer-la-v3-et-comparer-à-la-v1)
 - [Bilan de la V3](#bilan-de-la-v3)
+- [13. V3 bis — L'agent à outils (ReAct)](#13-v3-bis--lagent-à-outils-react)
 
 ---
 
@@ -1311,4 +1312,119 @@ route_question ─┬─ regex « article N » ──► lookup_article (code, e
 
 ---
 
-*Prochaine étape : V3 bis — l'agent à outils (le LLM décide de tout), en contraste avec ce graphe.*
+## 13. V3 bis — L'agent à outils (ReAct)
+
+**Script :** [`tool_agent.py`](tool_agent.py) → `uv run python tool_agent.py "ta question"`
+**Évaluation :** `uv run python evaluate.py tools`
+
+```mermaid
+graph TD;
+    START([START]) --> agent;
+    agent -. demande un outil .-> tools --> agent;
+    agent -. répond .-> END([END]);
+```
+
+### Concept : l'agent ReAct
+
+**ReAct** = *Reason + Act* : le LLM **raisonne**, **agit** (appelle un outil), **observe** le résultat, et recommence jusqu'à pouvoir répondre. Le graphe est **minimal** (2 nœuds) : toute l'intelligence est dans le LLM.
+
+| | V3 — graphe correctif | V3 bis — agent à outils |
+|---|---|---|
+| Qui décide de chercher ? | Le **code** (toujours, sauf hors sujet) | Le **LLM** |
+| Qui choisit la stratégie ? | Le routeur (regex + LLM) | Le **LLM**, en choisissant l'outil |
+| Qui écrit la requête ? | La question, ou `rewrite` | Le **LLM**, librement |
+| Qui filtre le contexte ? | Le correcteur | **Personne** |
+| Nombre de recherches | 1 à 3, fixé par le graphe | 0 à N, décidé par le LLM |
+
+### Concept 1 : les outils
+
+```python
+@tool(response_format="content_and_artifact")
+def get_article(number: str) -> tuple[str, list[Document]]:
+    """Renvoie le texte exact d'un article de la Constitution à partir de son numéro.
+    À utiliser quand la question cite un article précis. Exemples de numéro : '49', '34-1', '1'."""
+    ...
+    return format_docs(docs), docs        # (ce que lit le LLM, ce que garde le code)
+```
+
+- **Le LLM ne voit que le nom, la docstring et les paramètres** : c'est son **mode d'emploi**. Une docstring vague donne de mauvais appels.
+- `bind_tools(tools)` envoie la description des outils (en JSON Schema) au LLM, qui répond soit par du texte, soit par des **`tool_calls`** (nom + arguments en JSON) : c'est la **sortie structurée** de la V3.1, appliquée aux outils.
+- `response_format="content_and_artifact"` : le LLM reçoit le texte, le code récupère les `Document` (utile pour l'évaluation et les citations).
+
+### Concept 2 : l'état « messages » et le reducer `add_messages`
+
+```python
+builder = StateGraph(MessagesState)      # état = {"messages": [...]}
+
+def agent(state):
+    return {"messages": [response]}      # AJOUTÉ à la liste, pas remplacé
+```
+
+Contrairement à nos états précédents (*reducer* par remplacement), `MessagesState` **accumule** : question → appel d'outil → résultat → appel d'outil → … → réponse. C'est l'**historique de conversation** que le LLM relit à chaque tour. C'est l'« autre reducer » annoncé en V2.
+
+### Concept 3 : `ToolNode` et `tools_condition`
+
+Deux briques prêtes à l'emploi de LangGraph :
+- **`ToolNode(tools)`** exécute les `tool_calls` du dernier message et ajoute les résultats (`ToolMessage`) à l'historique ;
+- **`tools_condition`** est une fonction de décision : s'il y a des `tool_calls`, elle renvoie `"tools"`, sinon `END`.
+
+Garde-fou : `recursion_limit=10` sur `graph.invoke(...)` empêche une boucle infinie d'appels d'outils.
+
+### Ce qu'on observe : ce que l'agent sait faire que le graphe ne savait pas
+
+```
+Question : Le Président peut-il dissoudre l'Assemblée nationale, et combien de temps dure son mandat ?
+  🧠 agent  → appelle search_constitution({'query': "dissoudre l'Assemblée nationale"})
+  🧠 agent  → appelle search_constitution({'query': 'durée du mandat présidentiel'})     ← 2 recherches en parallèle
+  💬 réponse → …peut dissoudre l'Assemblée nationale… (page 5). Le mandat du Président dure cinq ans… (page 3).
+```
+
+- **Décomposition** d'une question composée en deux recherches (appels d'outils **en parallèle**).
+- **Requêtes reformulées** librement : « Pourquoi le mandat est-il de sept ans ? » devient la recherche neutre « durée du mandat présidentiel » → l'agent **corrige la fausse prémisse** : *« Le mandat est de cinq ans (page 3). La durée de sept ans mentionnée dans la question n'est pas conforme au texte. »* Une première !
+- **Le 49.3 complet**, avec la motion de censure (voir plus bas).
+
+### Le 49.3 : trois tentatives pour concevoir un bon outil
+
+| Tentative | Comportement de l'agent |
+|---|---|
+| Outil brut | Appelle `get_article("49-3")` → « aucun article » → **abandonne** (« Je ne sais pas ») |
+| + message d'erreur explicatif + consigne « essaie une autre approche » | Réessaie… avec `search_constitution("article 49 alinéa 3")` → passages hors sujet → **hallucine** : *« L'article 49 alinéa 3 permet au Conseil constitutionnel de proroger les délais… »* (c'est l'article 7) |
+| **Outil tolérant** : si « 49-3 » ou « 49.3 » n'existe pas, essayer « 49 » | Trouve les pages 16-17 → **réponse complète**, avec la motion de censure ✅ |
+
+> **Leçons de conception d'outils :**
+> 1. **Rends l'outil tolérant plutôt que d'espérer que le LLM se corrige.** Absorber les variantes d'entrée dans le code est plus fiable que n'importe quelle consigne.
+> 2. **Une réponse fausse et assurée est pire qu'un « je ne sais pas ».** Sans correcteur, l'agent a pris des passages hors sujet pour la réponse.
+> 3. Les consignes du prompt peuvent **entrer en conflit** (« dis je ne sais pas » contre « réessaie ») : le modèle arbitre de façon imprévisible.
+
+### Ce qu'on observe : l'évaluation
+
+| | V1 (k = 1) | V3 graphe | V3 bis agent |
+|---|---|---|---|
+| Recherche — bonne page transmise | 91 % | 91 % | 82 % |
+| Génération — mots-clés | 85 % | 85 % | **92 %** |
+| Citations correctes | 9/9 | 10/10 | **9/11** ⚠️ |
+| Durée | 24 s | 80 s | 54 s |
+
+**Le meilleur score de mots-clés cache le pire défaut :**
+
+```
+[factuel] Quelle est la langue officielle de la République ?  (outils : aucun)
+  réponse : La langue officielle de la République est le français. Cette information est mentionnée
+            dans la Constitution française de 1958 (page 3).
+```
+
+Pour la langue et la devise, **l'agent n'a appelé aucun outil** : il a répondu avec **sa propre mémoire**, et a **inventé une citation** (« page 3 » au lieu de page 2). La réponse est juste, mais elle **n'est pas sourcée** et la citation est **fabriquée** : exactement ce qu'un RAG doit empêcher. Le prompt disait pourtant « utilise d'abord tes outils » : pour une question « facile », le LLM a jugé que c'était inutile.
+
+- Le contrôle des **citations** a détecté le problème. Le contrôle des **mots-clés**, lui, l'a noté ✅. (Leçon de la section 7 : une métrique ne voit que ce qu'elle mesure.)
+- **Révision** : sans correcteur, la réponse omet le Congrès (le bruit de k = 4 est revenu).
+
+### Interprétation
+
+1. **L'autonomie est à double tranchant.** L'agent fait des choses brillantes (décomposer, corriger une prémisse), et des erreurs qu'un flux fixe rendait impossibles (sauter la recherche, citer une page inventée).
+2. **Le graphe V3 est prévisible, l'agent est flexible.** En production, on combine souvent les deux : un agent, mais avec des **contraintes dans le graphe** (par exemple, forcer au moins une recherche au premier tour avec `tool_choice`, ou ajouter un correcteur après chaque outil).
+3. **Un agent à outils exige de bons outils** : docstrings claires, entrées tolérantes, messages d'erreur utiles.
+
+### Exercices
+
+1. Forcer la recherche au premier tour : crée un second LLM `agent_llm.bind_tools(tools, tool_choice="any")` (le LLM est **obligé** d'appeler un outil) utilisé seulement quand l'historique ne contient encore aucun résultat d'outil. Les citations de la langue et de la devise deviennent-elles correctes ?
+2. Lance `uv run python tool_agent.py "Quels sont les pouvoirs du Président en cas de crise grave, et qui peut saisir le Conseil constitutionnel ?"` et observe combien d'outils l'agent appelle.
