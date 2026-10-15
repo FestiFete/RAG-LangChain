@@ -29,6 +29,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [Bilan de la V4](#bilan-de-la-v4)
 - [Bilan général du projet](#bilan-général-du-projet)
 - [17. Piste 1.1 — Découpage structurel par article](#17-piste-11--découpage-structurel-par-article)
+- [18. Piste 1.2 — La recherche hybride (un résultat négatif)](#18-piste-12--la-recherche-hybride-un-résultat-négatif)
 
 ---
 
@@ -2029,4 +2030,78 @@ par texte : Constitution 115, Charte de l'environnement 11, Préambule de 1946 2
 
 ---
 
-*Prochaine brique : 1.2 — la recherche hybride (BM25 + embeddings).*
+## 18. Piste 1.2 — La recherche hybride (un résultat négatif)
+
+**Fichier :** [`hybrid_search.py`](hybrid_search.py) → `uv run python hybrid_search.py "ta question"`
+**Installation :** `uv add rank-bm25`
+
+### Concept : deux recherches complémentaires
+
+| | Embeddings (sémantique) | BM25 (mots-clés) |
+|---|---|---|
+| Principe | Proximité de **sens** entre vecteurs | Présence des **mots exacts** de la question, pondérée par leur rareté |
+| Fort sur | Paraphrases, synonymes (« avortement » ≈ « IVG ») | Termes rares et exacts (codes, noms, « 49 ») |
+| Faible sur | Identifiants exacts | Paraphrases : un mot absent du texte ne peut pas être trouvé |
+
+**BM25** (*Best Matching 25*) est l'algorithme des moteurs de recherche classiques. Un mot rare (présent dans peu de chunks) pèse lourd, un mot fréquent pèse peu, et un mot répété dans un chunk compte de moins en moins (saturation).
+
+**La fusion RRF** (*Reciprocal Rank Fusion*) combine les classements **sans comparer les scores** (un score BM25 et une similarité cosinus n'ont pas la même échelle) :
+
+```python
+def rrf_fusion(rankings, k):
+    scores = {}
+    for ranking in rankings:
+        for rank, doc in enumerate(ranking, start=1):
+            scores[doc] = scores.get(doc, 0) + 1 / (60 + rank)    # 60 : constante classique
+    return sorted(scores, key=scores.get, reverse=True)[:k]
+```
+
+Un chunk bien classé par **les deux** recherches l'emporte.
+
+**La tokenisation BM25** : minuscules, sans accents, sans **mots vides** (le, la, de, qui…) : « Que permet l'article 49 alinéa 3 ? » → `['permet', 'article', '49', 'alinea', '3']`.
+
+### Ce qu'on observe
+
+```
+Question : Que permet l'article 49 alinéa 3 ?
+  sémantique → ['art. 73', 'art. 34', 'art. 53-1', 'art. 3']
+  BM25       → ['art. 20', 'art. 51', 'art. 7', 'art. 49']        ← l'article 49 seulement 4e !
+  hybride    → ['art. 20', 'art. 51', 'art. 46', 'art. 3']
+
+Question : La Constitution protège-t-elle l'accès à l'avortement ?
+  sémantique → ['art. 34', 'art. Préambule', ...]                 ← le bon article en #1
+  BM25       → ['art. 31', 'art. 1', 'art. VI', 'art. 74']        ← du bruit : « avortement » n'est pas dans le texte
+  hybride    → ['art. Préambule', 'art. 1', 'art. 61-1', 'art. 5'] ← l'article 34 a disparu !
+```
+
+**Diagnostic :**
+1. Les articles 20, 51 et 7 **mentionnent** « l'article 49 » (des renvois). BM25 ne sait pas qu'un **titre** « ARTICLE 49 » compte plus qu'un renvoi.
+2. Quand la question **paraphrase** le texte, BM25 ne trouve rien de pertinent, et son **bruit** fait chuter le bon résultat sémantique lors de la fusion.
+
+### Deux corrections testées
+
+- **Renforcer le titre** (*field boosting*) : un jeton spécial `article49`, répété 3 fois, ajouté à chaque chunk de l'article 49 ; la question « article 49 » ou « le 49.3 » est convertie en ce même jeton.
+- **Pondérer la fusion** : `1 / (60 + rang)` multiplié par 1 pour la sémantique, et par 0,5 pour BM25.
+
+### Mesure sur les 11 questions factuelles
+
+| Méthode | Hit@1 | Hit@4 | Questions pas en #1 |
+|---|---|---|---|
+| **Sémantique seule** | **10/11** | **10/11** | 49.3 |
+| BM25 brut | 6/11 | 8/11 | mandat, IVG, révision, 49.3, fausse prémisse |
+| Hybride brut (1:1) | 7/11 | 9/11 | mandat, IVG, révision, 49.3 |
+| BM25 titre renforcé | 7/11 | 8/11 | mandat, IVG, révision, fausse prémisse (**49.3 enfin en #1**) |
+| Hybride renforcé (1:1) | 7/11 | 9/11 | mandat, IVG, révision, 49.3 |
+| Hybride renforcé (1:0,5) | 7/11 | 9/11 | mandat, IVG, révision, 49.3 |
+
+> **Leçons :**
+> 1. **Une technique populaire n'est pas une amélioration garantie.** La recherche hybride est souvent recommandée ; ici, elle **fait passer la recherche de 10/11 à 7/11**. Sans mesure, on l'aurait adoptée.
+> 2. **Elle dépend du rapport entre les mots des questions et ceux des documents.** Elle brille quand les questions contiennent des **termes rares et exacts présents tels quels** dans les documents (références, noms propres, codes d'erreur). Nos questions **paraphrasent** un texte juridique : c'est le terrain des embeddings.
+> 3. **Même renforcé, BM25 ne gagne pas la fusion pour le 49.3** : l'article 49 est absent du classement sémantique, donc la fusion le pénalise. Le besoin réel (« retrouver un article par son numéro ») est mieux servi par une **recherche exacte**, ce que le découpage structurel rend maintenant trivial grâce à la métadonnée `article`.
+> 4. **Un résultat négatif bien mesuré est un vrai résultat** : on sait *pourquoi* ça ne marche pas, et dans quels cas ça marcherait.
+
+**Décision :** on conserve la recherche sémantique sur le découpage par article. `hybrid_search.py` reste dans le projet comme référence.
+
+---
+
+*Prochaine brique : 1.3 — remplacer la recherche exacte par regex (V3) par un filtre de métadonnées, et mesurer la V3 sur le découpage par article.*
