@@ -1421,10 +1421,69 @@ Pour la langue et la devise, **l'agent n'a appelé aucun outil** : il a répondu
 ### Interprétation
 
 1. **L'autonomie est à double tranchant.** L'agent fait des choses brillantes (décomposer, corriger une prémisse), et des erreurs qu'un flux fixe rendait impossibles (sauter la recherche, citer une page inventée).
-2. **Le graphe V3 est prévisible, l'agent est flexible.** En production, on combine souvent les deux : un agent, mais avec des **contraintes dans le graphe** (par exemple, forcer au moins une recherche au premier tour avec `tool_choice`, ou ajouter un correcteur après chaque outil).
+2. **Le graphe V3 est prévisible, l'agent est flexible.** En production, on combine souvent les deux : un agent, mais avec des **contraintes dans le graphe** (par exemple, imposer le premier appel d'outil, ou ajouter un correcteur après chaque outil).
 3. **Un agent à outils exige de bons outils** : docstrings claires, entrées tolérantes, messages d'erreur utiles.
 
-### Exercices
+### Forcer un premier appel d'outil (exercice fait ensemble)
 
-1. Forcer la recherche au premier tour : crée un second LLM `agent_llm.bind_tools(tools, tool_choice="any")` (le LLM est **obligé** d'appeler un outil) utilisé seulement quand l'historique ne contient encore aucun résultat d'outil. Les citations de la langue et de la devise deviennent-elles correctes ?
-2. Lance `uv run python tool_agent.py "Quels sont les pouvoirs du Président en cas de crise grave, et qui peut saisir le Conseil constitutionnel ?"` et observe combien d'outils l'agent appelle.
+**Fausse piste :** `bind_tools(tools, tool_choice="any")` devait obliger le LLM à appeler un outil. Mais la documentation de `langchain-ollama` indique : *« This parameter is currently ignored as it is not supported by Ollama »*. Le paramètre existe dans la signature… **et ne fait rien**, sans avertissement.
+→ **Leçon :** vérifier qu'un paramètre a un effet réel (lire la doc ou le code source avec `inspect.getsource`), surtout quand on change de fournisseur de modèle.
+
+**Solution : imposer le premier tour par le graphe.**
+
+```
+START → force_search → tools → agent ⇄ tools
+```
+
+```python
+def force_search(state: MessagesState) -> dict:
+    """Premier tour imposé par le graphe : le bon outil selon la question (routeur de la V3)."""
+    question = state["messages"][-1].content
+    match = ARTICLE_REFERENCE.search(question)
+    if match:   # la question cite un article → texte exact de l'article
+        forced_call = {"name": "get_article", "args": {"number": match.group(1) or match.group(2)}, "id": "recherche-imposee"}
+    else:       # sinon → recherche sémantique avec la question telle quelle
+        forced_call = {"name": "search_constitution", "args": {"query": question}, "id": "recherche-imposee"}
+    return {"messages": [AIMessage(content="", tool_calls=[forced_call])]}
+```
+
+- `force_search` **n'appelle pas le LLM** : il **fabrique** un `AIMessage` contenant un `tool_call`, comme si l'agent l'avait demandé. `ToolNode` l'exécute, puis l'agent reprend la main librement.
+- Pourquoi fabriquer un message ? Dans l'historique, un `ToolMessage` doit toujours **répondre à un `tool_call`** (même `id`). Un résultat d'outil « orphelin » serait incohérent pour le LLM.
+
+**Étape intermédiaire — toujours `search_constitution` :** la langue et la devise sont réglées (page 2 ✅), mais **le 49.3 régresse** : la recherche sémantique renvoie des passages hors sujet, et l'agent, **ancré** sur ce premier contexte, présente l'article 5 de la Déclaration de 1789 comme « l'article 49.3 ». D'où la réutilisation du **routeur de la V3** (regex `ARTICLE_REFERENCE`).
+
+**Bugs rencontrés en écrivant `force_search` (ordre d'exécution) :**
+1. `question` utilisée **avant** d'être définie (`UnboundLocalError`) : Python exécute de haut en bas.
+2. Un `...` laissé dans le code : c'est un objet Python valide (`Ellipsis`), **aucune erreur**, mais pas d'appel d'outil.
+3. L'ancienne affectation `forced_call = {...search_constitution...}` laissée **après** le `if/else` : elle écrasait le résultat dans tous les cas.
+
+### Évaluation finale
+
+| | V1 (k = 1) | V3 graphe | V3 bis libre | **V3 bis + premier tour imposé** |
+|---|---|---|---|---|
+| Recherche — bonne page transmise | 91 % | 91 % | 82 % | **100 %** |
+| Génération — mots-clés | 85 % | 85 % | 92 % | 85 % |
+| Citations correctes | 9/9 | 10/10 | 9/11 ⚠️ | **11/11** |
+| Durée | 24 s | 80 s | 54 s | 51 s |
+
+**La meilleure version sur les métriques… avec un nouveau défaut grave :**
+
+| Fausse prémisse : « Pourquoi le mandat est-il de sept ans ? » | Réponse |
+|---|---|
+| V3 bis libre | L'agent cherche « durée du mandat présidentiel » (requête **neutre**) → ✅ *« Le mandat est de cinq ans… la durée de sept ans n'est pas conforme au texte. »* |
+| V3 bis + premier tour imposé | Recherche avec la question **telle quelle** → ❌ *« Le mandat est de sept ans car, selon l'article 6, le scrutin a lieu vingt jours au moins… (page 3) »* |
+
+L'agent **accepte la prémisse fausse et fabrique une justification sourcée**. C'est le pire type d'erreur : fausse, assurée, et citée. Le LLM « va dans le sens » de la question (on parle de **complaisance**, *sycophancy* en anglais), et la recherche imposée avec la formulation de l'utilisateur renforce ce cadrage, alors que l'agent libre l'avait neutralisé en reformulant.
+
+> **Leçons :**
+> 1. **Chaque correction déplace le problème.** Imposer la recherche règle les réponses non sourcées, mais supprime la reformulation neutre qui protégeait des fausses prémisses.
+> 2. **Les métriques agrégées ne suffisent pas** : 85 % de mots-clés dans les deux cas, mais une réponse est passée de « correcte » à « fausse et dangereuse ». Lire les réponses, toujours.
+> 3. Le jeu de test (13 questions) est trop petit pour arbitrer finement : en V4, LangFuse permettra de suivre ces cas dans le temps.
+
+### Exercice
+
+Lance `uv run python tool_agent.py "Quels sont les pouvoirs du Président en cas de crise grave, et qui peut saisir le Conseil constitutionnel ?"` et observe combien d'outils l'agent appelle après la recherche imposée.
+
+---
+
+*Prochaine étape : V4 — observabilité avec LangFuse.*

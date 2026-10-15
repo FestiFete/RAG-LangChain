@@ -1,7 +1,10 @@
 """V3 bis — Agent à outils (ReAct) : c'est le LLM qui décide de tout.
 
-    START → agent ─┬─ le LLM demande un outil → tools → agent (boucle)
-                   └─ le LLM répond            → END
+    START → force_search → tools → agent ─┬─ le LLM demande un outil → tools → agent (boucle)
+                                          └─ le LLM répond            → END
+
+    force_search impose un premier appel d'outil (Ollama ignore tool_choice="any") : get_article si la
+    question cite un article, search_constitution sinon. Ensuite, le LLM décide librement.
 
 Contraste avec agentic_rag.py : là-bas, NOUS avions dessiné chaque décision (routeur, correcteur...).
 Ici, le graphe est minimal : le LLM choisit s'il cherche, quel outil, avec quelle requête, et quand s'arrêter.
@@ -20,7 +23,7 @@ from langchain_ollama import ChatOllama
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from agentic_rag import lookup_article
+from agentic_rag import ARTICLE_REFERENCE, lookup_article
 from config import K_AGENTIC, LLM_MODEL
 from query import format_docs, vector_store
 
@@ -80,10 +83,23 @@ def agent(state: MessagesState) -> dict:
     return {"messages": [response]}  # AJOUTÉ à l'historique (reducer add_messages), pas remplacé
 
 
+def force_search(state: MessagesState) -> dict:
+    """Premier tour imposé par le graphe : le bon outil selon la question (routeur de la V3)."""
+    question = state["messages"][-1].content
+    match = ARTICLE_REFERENCE.search(question)
+    if match:  # la question cite un article → texte exact de l'article
+        forced_call = {"name": "get_article", "args": {"number": match.group(1) or match.group(2)}, "id": "recherche-imposee"}
+    else:  # sinon → recherche sémantique avec la question telle quelle
+        forced_call = {"name": "search_constitution", "args": {"query": question}, "id": "recherche-imposee"}
+    return {"messages": [AIMessage(content="", tool_calls=[forced_call])]}
+
+
 builder = StateGraph(MessagesState)  # état prédéfini : {"messages": [...]} avec le reducer add_messages
 builder.add_node("agent", agent)
 builder.add_node("tools", ToolNode(tools))  # exécute les appels d'outils demandés par le LLM
-builder.add_edge(START, "agent")
+builder.add_node("force_search", force_search)
+builder.add_edge(START, "force_search")  # 1er tour imposé : on cherche toujours au moins une fois
+builder.add_edge("force_search", "tools")
 builder.add_conditional_edges("agent", tools_condition)  # tool_calls ? → "tools", sinon → END
 builder.add_edge("tools", "agent")  # la boucle : le LLM relit les résultats et décide de la suite
 
