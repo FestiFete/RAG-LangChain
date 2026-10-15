@@ -5,6 +5,7 @@ Dans LangFuse (Datasets → constitution-reference → Runs), on compare les ver
 
 Usage :
     uv run python experiment.py v1
+    uv run python experiment.py v1-articles
     uv run python experiment.py agentic
     uv run python experiment.py tools
     uv run python experiment.py tools --sans-juge   # sans le LLM juge de fidélité (beaucoup plus rapide)
@@ -14,6 +15,7 @@ import sys
 
 from langfuse import Evaluation
 
+from config import AGENTIC_COLLECTION
 from evaluate import PIPELINES, cited_pages, missing_keywords, retrieval_rank
 from judge import build_judge, is_refusal
 from observability import check_connection, flush, get_client, tracing_config
@@ -96,7 +98,7 @@ if __name__ == "__main__":
         + ([faithfulness_evaluator] if with_judge else []),
         run_evaluators=[averages_evaluator],
         max_concurrency=1,  # un seul Ollama local : une question à la fois (sinon : mémoire saturée)
-        metadata={"version": version},
+        metadata={"version": version, "collection": AGENTIC_COLLECTION if version in ("agentic", "tools") else ("articles" if version == "v1-articles" else "1000 caractères")},
     )
     flush()
     print(result.format())

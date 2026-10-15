@@ -23,12 +23,18 @@ from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
-from config import K_AGENTIC, LLM_MODEL, MAX_REWRITES
+from langchain_chroma import Chroma
+
+from config import AGENTIC_COLLECTION, CHROMA_DIR, K_AGENTIC, LLM_MODEL, MAX_REWRITES
 from grader import is_relevant
 from query import format_docs, llm, prompt, vector_store
 
+# Piste 1.3 : la V3 utilise le découpage par article (un chunk = un article, alinéas numérotés)
+articles_store = Chroma(
+    collection_name=AGENTIC_COLLECTION, embedding_function=vector_store.embeddings, persist_directory=CHROMA_DIR
+)
+
 REFUSAL = "Je ne sais pas : cette information n'est pas dans la Constitution."
-MAX_ARTICLE_CHUNKS = 4  # un article long peut s'étendre sur plusieurs chunks
 
 
 # --- L'ÉTAT ----------------------------------------------------------------------------------------
@@ -76,42 +82,25 @@ def route_question(state: AgenticState) -> dict:
     return {"route": "constitution" if on_topic else "hors_sujet", "article": None}
 
 
-# --- LA RECHERCHE EXACTE D'ARTICLE : du code, pas du LLM ---------------------------------------------
-def _all_chunks_in_reading_order() -> list[Document]:
-    data = vector_store.get(include=["documents", "metadatas"])
-    docs = [Document(page_content=text, metadata=meta) for text, meta in zip(data["documents"], data["metadatas"])]
-    return sorted(docs, key=lambda d: (d.metadata["page"], d.metadata["start_index"]))
-
-
-ARTICLE_HEADER = re.compile(r"ARTICLE\s+(PREMIER|\d+(?:\s*-\s*\d+)?)\s*\.")
-SECTION_START = re.compile(r"Titre\s+[IVXL]+|CHARTE DE L|PR[EÉ]AMBULE|D[EÉ]CLARATION DES DROITS")
-
-
+# --- LA RECHERCHE EXACTE D'ARTICLE : un FILTRE DE MÉTADONNÉE (piste 1.3) ---------------------------
+# Grâce au découpage structurel, chaque chunk porte sa métadonnée « article » : plus besoin de regex
+# sur les titres ni de parcours dans l'ordre de lecture (l'ancienne version faisait ~30 lignes).
 def lookup_article(state: AgenticState) -> dict:
-    """Renvoie le chunk qui contient le titre « ARTICLE N. », puis les suivants jusqu'au titre suivant."""
-    number = (state.get("article") or "").strip()
-    wanted = "PREMIER" if number.lower() in {"1", "1er", "premier"} else number.replace(" ", "")
-    chunks = _all_chunks_in_reading_order()
-    for i, doc in enumerate(chunks):
-        headers = [h.replace(" ", "") for h in ARTICLE_HEADER.findall(" ".join(doc.page_content.split()))]
-        if wanted and wanted in headers:  # 1re occurrence = la Constitution (pas la Charte de l'environnement)
-            selected = [doc]
-            for following in chunks[i + 1 : i + MAX_ARTICLE_CHUNKS]:
-                text = " ".join(following.page_content.split())
-                section = SECTION_START.search(text)
-                if section and section.start() < 100:
-                    break  # le chunk commence une nouvelle section (Titre, Charte...) : on ne le prend pas
-                selected.append(following)
-                if section or any(h.replace(" ", "") != wanted for h in ARTICLE_HEADER.findall(text)):
-                    break  # l'article suivant commence dans ce chunk : on s'arrête après lui
-            return {"documents": selected}
-    return {"documents": []}
+    number = (state.get("article") or "").strip().lower().replace(" ", "")
+    number = "1" if number in {"premier", "1er"} else number
+    found = articles_store.get(
+        where={"$and": [{"article": number}, {"texte": "Constitution de 1958"}]},  # pas la Charte !
+        include=["documents", "metadatas"],
+    )
+    docs = [Document(page_content=t, metadata=m) for t, m in zip(found["documents"], found["metadatas"])]
+    # un article long est découpé en plusieurs chunks : on les remet dans l'ordre des alinéas
+    return {"documents": sorted(docs, key=lambda d: int(d.metadata["alineas"].split("-")[0]))}
 
 
 # --- LE CHEMIN SÉMANTIQUE (V3.2) ---------------------------------------------------------------------
 def retrieve(state: AgenticState) -> dict:
     query = state.get("search_query") or state["question"]  # 1er passage : la question d'origine
-    return {"documents": vector_store.similarity_search(query, k=K_AGENTIC)}
+    return {"documents": articles_store.similarity_search(query, k=K_AGENTIC)}
 
 
 def grade_documents(state: AgenticState) -> dict:

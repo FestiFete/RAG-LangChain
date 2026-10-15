@@ -23,9 +23,9 @@ from langchain_ollama import ChatOllama
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from agentic_rag import ARTICLE_REFERENCE, lookup_article
+from agentic_rag import ARTICLE_REFERENCE, articles_store, lookup_article
 from config import K_AGENTIC, LLM_MODEL
-from query import format_docs, vector_store
+from query import format_docs
 
 MAX_STEPS = 10  # garde-fou : nombre maximal d'étapes du graphe (≈ 4 allers-retours agent ↔ outils)
 
@@ -37,7 +37,7 @@ MAX_STEPS = 10  # garde-fou : nombre maximal d'étapes du graphe (≈ 4 allers-r
 def search_constitution(query: str) -> tuple[str, list[Document]]:
     """Recherche dans la Constitution française de 1958 les passages dont le SENS est proche de la requête.
     À utiliser pour une question sur un thème (ex. « qui vote les lois », « durée du mandat présidentiel »)."""
-    docs = vector_store.similarity_search(query, k=K_AGENTIC)
+    docs = articles_store.similarity_search(query, k=K_AGENTIC)
     return format_docs(docs), docs
 
 

@@ -30,6 +30,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [Bilan général du projet](#bilan-général-du-projet)
 - [17. Piste 1.1 — Découpage structurel par article](#17-piste-11--découpage-structurel-par-article)
 - [18. Piste 1.2 — La recherche hybride (un résultat négatif)](#18-piste-12--la-recherche-hybride-un-résultat-négatif)
+- [19. Piste 1.3 — Filtre de métadonnée et bilan de la piste 1](#19-piste-13--filtre-de-métadonnée-et-bilan-de-la-piste-1)
 
 ---
 
@@ -2104,4 +2105,81 @@ Question : La Constitution protège-t-elle l'accès à l'avortement ?
 
 ---
 
-*Prochaine brique : 1.3 — remplacer la recherche exacte par regex (V3) par un filtre de métadonnées, et mesurer la V3 sur le découpage par article.*
+## 19. Piste 1.3 — Filtre de métadonnée et bilan de la piste 1
+
+**Fichiers modifiés :** [`agentic_rag.py`](agentic_rag.py), [`tool_agent.py`](tool_agent.py) (la V3 et l'agent utilisent désormais la collection `constitution_articles`, cf. `AGENTIC_COLLECTION` dans [`config.py`](config.py)).
+
+### Concept : le filtre de métadonnée
+
+Une base vectorielle ne fait pas que de la recherche par similarité : elle sait aussi **filtrer sur les métadonnées**, comme une base de données classique. Grâce au découpage structurel, chaque chunk porte `article` et `texte` : retrouver un article par son numéro devient une **requête exacte**.
+
+**Avant** (V3.3, ancien découpage) : ~30 lignes. Regex sur les titres `ARTICLE N.`, parcours de tous les chunks dans l'ordre de lecture, règles d'arrêt au début de l'article suivant ou d'une nouvelle section (Charte, Titre…).
+
+**Après** :
+
+```python
+def lookup_article(state):
+    number = (state.get("article") or "").strip().lower().replace(" ", "")
+    number = "1" if number in {"premier", "1er"} else number
+    found = articles_store.get(
+        where={"$and": [{"article": number}, {"texte": "Constitution de 1958"}]},   # pas la Charte !
+        include=["documents", "metadatas"],
+    )
+    docs = [Document(page_content=t, metadata=m) for t, m in zip(found["documents"], found["metadatas"])]
+    return {"documents": sorted(docs, key=lambda d: int(d.metadata["alineas"].split("-")[0]))}
+```
+
+```
+49      → [art. 49, pages 16-17, alinéas 1-4]
+7       → [art. 7, alinéas 1-7], [art. 7, alinéas 8-11]      ← article long : 2 chunks, remis dans l'ordre
+120     → []                                                  ← n'existe pas → repli sur la recherche sémantique
+```
+
+> **Leçon :** **bien structurer les données à l'indexation simplifie tout le code en aval.** Le travail fait une fois dans `article_loader.py` remplace une logique fragile à chaque requête.
+
+### Ce qu'on observe : les expériences sur le découpage par article
+
+| Expérience | Découpage | Recherche | Mots-clés | Citations | **Fidélité** |
+|---|---|---|---|---|---|
+| `rag-v1` | 1000 caractères | 0.909 | 0.846 | 1.000 | 0.923 |
+| `rag-v1-articles` | par article | 0.909 | 0.846 | 0.900 | 0.923 |
+| `rag-agentic` (avant) | 1000 caractères | 0.909 | 0.846 | 1.000 | 0.846 |
+| **`rag-agentic`** | **par article** | 0.909 | 0.846 | 1.000 | **0.923** |
+| `rag-tools` (avant) | 1000 caractères | 1.000 | 0.846 | 1.000 | 0.769 |
+| **`rag-tools`** | **par article** | **1.000** | **0.923** | **1.000** | **1.000** |
+
+**Ce qui a changé, question par question :**
+
+1. **Le 49.3 est enfin entièrement réussi** pour la V3 et l'agent (recherche, mots-clés, citations, fidélité) :
+   > « L'article 49 alinéa 3 permet au Premier ministre […] d'engager la responsabilité du Gouvernement […]. Dans ce cas, ce projet est considéré comme adopté, sauf si une motion de censure […] est votée… »
+
+   Le juge le note désormais **fidèle** : les alinéas étant numérotés dans le contexte (`[alinéa 3]`), « alinéa 3 » est vérifiable. **La fausse alerte de la V4.3 a disparu à la source**, par les données et non par le prompt.
+
+2. **L'agent corrige maintenant la fausse prémisse**, alors qu'il l'acceptait et la justifiait par une citation fabriquée :
+   > « Le mandat du Président de la République est de cinq ans, et non sept, conformément à l'article 6, alinéa 1, de la Constitution de 1958 (page 3). La durée de sept ans mentionnée dans la question n'est pas conforme au texte. »
+
+   Hypothèse : avec l'ancien découpage, le contexte mélangeait les articles 6 et 7 et commençait par « 8 mars 2024 3 » ; le LLM a puisé dans l'article 7 (« vingt jours au moins… ») pour justifier « sept ans ». Avec un chunk **propre**, consacré au seul article 6 et précédé de son en-tête, la contradiction saute aux yeux.
+
+3. **La V1 ne change pas** (même fidélité, une citation de moins) : avec k = 1, elle profitait déjà d'un contexte peu bruité.
+
+4. **Restent** : la révision **incomplète** (le Congrès omis, mais la réponse est fidèle) et l'IVG, que le juge trouve trop libre (« protège l'accès à l'avortement »).
+
+> **Leçons :**
+> 1. **Le découpage structurel n'améliorait pas la recherche** (91 % dans les deux cas)… **mais il améliore nettement la génération et l'évaluation** : contexte propre, unités de sens complètes, alinéas vérifiables. Mesurer seulement la recherche aurait fait conclure à tort qu'il était inutile.
+> 2. **Les versions les plus autonomes profitent le plus d'un contexte propre** : l'agent passe de la pire fidélité (0.769) à la meilleure (1.000).
+
+---
+
+## Bilan de la piste 1
+
+| Brique | Résultat |
+|---|---|
+| 1.1 Découpage structurel | Recherche inchangée, mais contexte propre, alinéas explicites, citations à l'alinéa |
+| 1.2 Recherche hybride | **Résultat négatif** : 10/11 → 7/11 ; inadaptée à des questions qui paraphrasent le texte |
+| 1.3 Filtre de métadonnée | ~30 lignes → une requête ; **meilleure configuration du projet** : l'agent sur le découpage par article (fidélité 1.000, mots-clés 0.923) |
+
+**La meilleure configuration :** l'agent à outils (premier tour imposé) sur le découpage par article.
+
+---
+
+*Prochaine piste : 2 — un modèle plus capable (génération et/ou juge), comparé à qwen3:8b.*

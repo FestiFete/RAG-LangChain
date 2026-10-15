@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from observability import get_client
 
-VERSIONS = ["rag-v1", "rag-agentic", "rag-tools"]
+VERSIONS = ["rag-v1", "rag-v1-articles", "rag-agentic", "rag-tools"]
 SCORES = ["recherche", "mots_cles", "citations", "fidelite"]
 SYMBOL = {1: "✅", 0: "❌", None: "·"}
 
