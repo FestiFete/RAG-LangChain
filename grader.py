@@ -21,19 +21,22 @@ from query import vector_store
 
 # Le schéma de la réponse attendue. La description du champ fait partie du prompt envoyé au LLM.
 class Grade(BaseModel):
-    relevant: bool = Field(description="true seulement si l'extrait contient directement la réponse à la question")
+    relevant: bool = Field(description="true si au moins une phrase de l'extrait contient directement la réponse à la question")
 
 
 grade_prompt = ChatPromptTemplate.from_messages([
     ("system",
      "Tu évalues si un extrait de la Constitution française permet de répondre à une question.\n"
-     "Réponds true UNIQUEMENT si l'extrait contient directement l'information demandée par la question.\n"
-     "Réponds false si l'extrait aborde seulement un thème voisin, ou un autre sujet."),
+     "Lis l'extrait EN ENTIER : il peut traiter de plusieurs sujets à la suite (par exemple une énumération).\n"
+     "Réponds true si AU MOINS UNE phrase de l'extrait contient directement l'information demandée, "
+     "même si le reste de l'extrait parle d'autre chose.\n"
+     "Réponds false si aucune phrase ne répond : un extrait qui aborde seulement un thème voisin ne compte pas."),
     ("human", "Question : {question}\n\nExtrait :\n{document}"),
 ])
 
 # with_structured_output : Ollama contraint la génération pour qu'elle respecte le schéma JSON de Grade.
-grader_llm = ChatOllama(model=LLM_MODEL, temperature=0, reasoning=False).with_structured_output(Grade)
+# num_predict : garde-fou contre les générations sans fin (un booléen tient en quelques tokens).
+grader_llm = ChatOllama(model=LLM_MODEL, temperature=0, reasoning=False, num_predict=50).with_structured_output(Grade)
 grader = grade_prompt | grader_llm  # renvoie un objet Grade, pas du texte
 
 

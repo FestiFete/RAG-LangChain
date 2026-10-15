@@ -1,13 +1,14 @@
 """Évaluation du RAG sur le jeu de questions de référence (eval_questions.json).
 
 Mesure séparément les deux étapes où un RAG peut échouer :
-  - la RECHERCHE  : la bonne page est-elle parmi les k chunks récupérés ?   (automatique)
-  - la GÉNÉRATION : la réponse contient-elle les mots-clés attendus ?       (indicatif, à vérifier à l'œil)
+  - la RECHERCHE  : la bonne page est-elle parmi les chunks transmis au LLM ?   (automatique)
+  - la GÉNÉRATION : la réponse contient-elle les mots-clés attendus ?           (indicatif, à vérifier à l'œil)
                     les pages citées par le LLM sont-elles les bonnes ?
 
 Usage :
-    uv run python evaluate.py          # avec k = K (config.py)
-    uv run python evaluate.py 1        # avec k = 1
+    uv run python evaluate.py              # V1 (chaîne LCEL) avec k = K (config.py)
+    uv run python evaluate.py 4            # V1 avec k = 4
+    uv run python evaluate.py agentic      # V3 (graphe agentique)
 """
 
 import json
@@ -16,14 +17,38 @@ import sys
 import time
 
 from config import K
-from query import build_rag_chain, vector_store
 
 with open("eval_questions.json", encoding="utf-8") as f:
     QUESTIONS = json.load(f)
 
 
-def evaluate(k: int) -> None:
+def v1_pipeline(k: int):
+    """V1 : la chaîne LCEL. Renvoie une fonction question → (pages transmises au LLM, réponse, détail)."""
+    from query import build_rag_chain, vector_store
+
     rag_chain = build_rag_chain(k)
+
+    def answer(question: str):
+        pages = [doc.metadata["page"] for doc in vector_store.similarity_search(question, k=k)]
+        return pages, rag_chain.invoke(question), ""
+
+    return answer
+
+
+def v3_pipeline():
+    """V3 : le graphe agentique. Les pages sont celles qui restent APRÈS routage, recherche et correcteur."""
+    from agentic_rag import run
+
+    def answer(question: str):
+        final = run(question, verbose=False)
+        pages = [doc.metadata["page"] for doc in final.get("documents", [])]
+        detail = f"route {final['route']}, reformulations {final.get('rewrites', 0)}"
+        return pages, final["answer"], detail
+
+    return answer
+
+
+def evaluate(answer_fn, label: str) -> None:
     reciprocal_ranks = []  # pour le MRR (questions ayant une page attendue)
     keyword_passes = 0
     citation_checks = []  # True si toutes les pages citées sont attendues
@@ -31,10 +56,12 @@ def evaluate(k: int) -> None:
 
     for item in QUESTIONS:
         question, expected = item["question"], set(item["expected_pages"])
+        t = time.time()
+        pages, answer, detail = answer_fn(question)
+        duration = time.time() - t
 
         # --- 1. Recherche : à quel rang apparaît la première bonne page ? ---
-        retrieved = [doc.metadata["page"] for doc in vector_store.similarity_search(question, k=k)]
-        rank = next((i for i, page in enumerate(retrieved, start=1) if page in expected), None)
+        rank = next((i for i, page in enumerate(pages, start=1) if page in expected), None)
         if expected:
             reciprocal_ranks.append(1 / rank if rank else 0)
             retrieval = f"✅ rang {rank}" if rank else "❌ absente"
@@ -42,7 +69,6 @@ def evaluate(k: int) -> None:
             retrieval = "— (piège)"
 
         # --- 2. Génération : les mots-clés attendus sont-ils dans la réponse ? ---
-        answer = rag_chain.invoke(question)
         missing = [kw for kw in item["expected_keywords"] if kw.lower() not in answer.lower()]
         keyword_passes += not missing
         generation = "✅" if not missing else f"❌ manque {missing}"
@@ -55,8 +81,8 @@ def evaluate(k: int) -> None:
         else:
             citation = "—"
 
-        print(f"\n[{item['type']}] {question}")
-        print(f"  pages récupérées : {retrieved}  (attendues : {sorted(expected) or 'aucune'})")
+        print(f"\n[{item['type']}] {question}  ({duration:.0f} s{', ' + detail if detail else ''})")
+        print(f"  pages transmises : {pages}  (attendues : {sorted(expected) or 'aucune'})")
         print(f"  recherche  : {retrieval}")
         print(f"  génération : {generation}")
         print(f"  citation   : {citation}")
@@ -65,12 +91,16 @@ def evaluate(k: int) -> None:
     # --- Synthèse ---
     n_retrieval = len(reciprocal_ranks)
     hits = sum(rr > 0 for rr in reciprocal_ranks)
-    print(f"\n{'=' * 80}\nRÉSULTATS avec k = {k}  ({time.time() - start:.0f} s)")
-    print(f"  Recherche  — Hit@{k} : {hits}/{n_retrieval} ({hits / n_retrieval:.0%})"
+    print(f"\n{'=' * 80}\nRÉSULTATS — {label}  ({time.time() - start:.0f} s)")
+    print(f"  Recherche  — bonne page transmise : {hits}/{n_retrieval} ({hits / n_retrieval:.0%})"
           f"   MRR : {sum(reciprocal_ranks) / n_retrieval:.2f}")
     print(f"  Génération — mots-clés présents : {keyword_passes}/{len(QUESTIONS)} ({keyword_passes / len(QUESTIONS):.0%})")
     print(f"  Citations  — pages correctes : {sum(citation_checks)}/{len(citation_checks)}")
 
 
 if __name__ == "__main__":
-    evaluate(int(sys.argv[1]) if len(sys.argv) > 1 else K)
+    arg = sys.argv[1] if len(sys.argv) > 1 else str(K)
+    if arg == "agentic":
+        evaluate(v3_pipeline(), "V3 agentique")
+    else:
+        evaluate(v1_pipeline(int(arg)), f"V1 LCEL, k = {arg}")

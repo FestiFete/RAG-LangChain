@@ -20,6 +20,8 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [9. V3.1 — Le correcteur de pertinence (sortie structurée)](#9-v31--le-correcteur-de-pertinence-sortie-structurée)
 - [10. V3.2 — Le graphe correctif : décisions et boucle](#10-v32--le-graphe-correctif--décisions-et-boucle)
 - [11. V3.3 — Le routeur (Adaptive RAG)](#11-v33--le-routeur-adaptive-rag)
+- [12. V3.4 — Évaluer la V3 et comparer à la V1](#12-v34--évaluer-la-v3-et-comparer-à-la-v1)
+- [Bilan de la V3](#bilan-de-la-v3)
 
 ---
 
@@ -1217,4 +1219,96 @@ Pendant les tests, certains appels ont pris **de 5 à 17 minutes**, alors que le
 
 ---
 
-*Prochaine brique : V3.4 — évaluer la V3 avec `evaluate.py` et comparer à la V1.*
+## 12. V3.4 — Évaluer la V3 et comparer à la V1
+
+```bash
+uv run python evaluate.py            # V1 (chaîne LCEL), k = 1
+uv run python evaluate.py agentic    # V3 (graphe agentique)
+```
+
+`evaluate.py` accepte maintenant deux « pipelines » qui renvoient chacun `(pages transmises au LLM, réponse)`. Pour la V3, les pages sont celles qui restent **après** routage, recherche et correcteur. On mesure donc ce que le LLM a **réellement** reçu.
+
+### 1ʳᵉ évaluation : une régression inattendue
+
+| | Recherche | Mots-clés | Citations |
+|---|---|---|---|
+| V3, correcteur strict | 82 % | 77 % | 9/9 |
+
+La question sur l'avortement, réussie en V1, **échoue en V3** : le correcteur **rejette le chunk de l'article 34**… même quand la question reprend mot pour mot le texte (« liberté de recourir à l'interruption volontaire de grossesse »).
+
+**Diagnostic :** l'article 34 est une **longue énumération** (enseignement, environnement, sécurité sociale…), et la phrase sur l'IVG n'en est qu'une ligne. Le correcteur juge le **sujet principal** du chunk au lieu de vérifier s'il **contient** la réponse. C'est l'excès inverse annoncé en V3.1 : **un correcteur trop strict écarte de bons chunks**.
+
+**Correction de la consigne :**
+
+> « Lis l'extrait **EN ENTIER** : il peut traiter de plusieurs sujets à la suite (par exemple une énumération). Réponds true si **AU MOINS UNE phrase** de l'extrait contient directement l'information demandée, même si le reste de l'extrait parle d'autre chose. »
+
+| Consigne du correcteur (8 questions × 4 chunks) | Bons chunks gardés | Bons écartés | Bruit gardé |
+|---|---|---|---|
+| Stricte (V3.1) | — | **IVG écarté** | 0 |
+| **« Au moins une phrase »** | **8** | **0** | 1 sur 24 |
+
+### 2ᵉ évaluation : V1 contre V3
+
+| | V1 (k = 1) | V3 agentique |
+|---|---|---|
+| Recherche — bonne page transmise | 91 % | 91 % |
+| Génération — mots-clés | 85 % (11/13) | 85 % (11/13) |
+| Citations correctes | 9/9 | **10/10** |
+| Durée (13 questions) | **24 s** | 80 s |
+
+**Les scores globaux sont identiques, mais les échecs ne sont pas les mêmes :**
+
+| Question | V1 (k = 1) | V3 |
+|---|---|---|
+| 49.3 | ❌ **recherche** ratée (pages 28, 18…) | ✅ recherche (pages 16-17) — ❌ réponse incomplète (pas de « motion de censure ») |
+| Révision (Congrès) | ✅ grâce à k = 1 | ✅ avec **k = 4**, grâce au correcteur |
+| Coupe du monde | ✅ refus après recherche + génération | ✅ refus **immédiat** (0 s, 1 appel LLM) |
+| Fausse prémisse (« sept ans ») | ❌ | ❌ (le correcteur écarte l'article 6, qui ne dit pas *pourquoi sept ans*) |
+
+### Interprétation honnête
+
+1. **Agentique ≠ automatiquement meilleur.** Sur ce petit jeu de test, la V3 fait **jeu égal** avec une V1 bien réglée, pour **3× plus de temps** (un appel LLM par chunk pour le correcteur).
+2. **Ce que la V3 apporte vraiment, c'est la robustesse** :
+   - elle peut récupérer **k = 4** sans subir le bruit (la V1 devait se limiter à k = 1, qui échouerait sur une réponse répartie sur plusieurs chunks) ;
+   - elle **trouve les articles cités par leur numéro**, ce qu'aucune recherche sémantique ne fait de façon fiable ;
+   - elle **refuse le hors-sujet sans rien chercher**.
+3. **Le maillon faible est désormais la génération** sur contexte long (l'article 49 complet) et sur les prémisses fausses. Ce sont des limites du **modèle de 8B**, pas de l'architecture.
+4. **Chaque nouveau composant LLM est une nouvelle source d'erreurs** (le correcteur trop strict a d'abord fait *régresser* la V3). Sans `evaluate.py`, cette régression serait passée inaperçue.
+
+---
+
+## Bilan de la V3
+
+**Tag git :** `v3` → `git diff v2 v3` pour voir tout ce que l'agentique a ajouté.
+
+### Architecture finale
+
+```
+route_question ─┬─ regex « article N » ──► lookup_article (code, exact) ─► generate
+                ├─ LLM : hors sujet ─────► give_up (code)
+                └─ LLM : constitution ───► retrieve (k=4) ─► grade_documents (LLM, par chunk)
+                                              ▲                 ├─ pertinents ─► generate
+                                              └── rewrite (LLM) ┤
+                                                                └─ 2 échecs ───► give_up
+```
+
+### Les leçons de la V3
+
+1. **Sortie structurée** (`with_structured_output` + Pydantic) : transforme un jugement du LLM en valeur exploitable par un `if`. Préférer les **choix fermés** (`bool`, `Literal`).
+2. **Arête conditionnelle** = une fonction qui lit l'état et renvoie le **nom** du prochain nœud. **Boucle** = une arête vers l'arrière, toujours avec un **garde-fou**.
+3. **Les LLM-juges ont des biais** : complaisants avec une consigne permissive, aveugles aux énumérations avec une consigne stricte. Il faut mesurer **dans les deux sens** (bruit gardé ET bons écartés).
+4. **La reformulation corrige le vocabulaire, pas l'ignorance** : un petit modèle hallucine le contenu d'un article à partir de son numéro.
+5. **Code pour le déterministe, LLM pour la compréhension** : la regex et la recherche exacte battent le LLM pour détecter et retrouver « article 49 ».
+6. **Agentique = robustesse et coût**, pas un gain magique : à mesurer, toujours.
+
+### Problèmes connus
+
+| Problème | Piste |
+|---|---|
+| 49.3 : réponse incomplète sur l'article entier | Modèle plus capable, ou découper par **alinéa** |
+| Fausse prémisse → refus au lieu de correction | Modèle plus capable, ou nœud dédié de vérification des prémisses |
+| ×3 plus lent que la V1 | Correcteur en parallèle (`batch`), ou un seul appel qui juge tous les chunks |
+
+---
+
+*Prochaine étape : V3 bis — l'agent à outils (le LLM décide de tout), en contraste avec ce graphe.*
