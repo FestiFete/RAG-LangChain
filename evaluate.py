@@ -8,6 +8,7 @@ Mesure séparément les deux étapes où un RAG peut échouer :
 Usage :
     uv run python evaluate.py              # V1 (chaîne LCEL) avec k = K (config.py)
     uv run python evaluate.py 4            # V1 avec k = 4
+    uv run python evaluate.py v1-articles  # V1 sur le découpage par article (piste 1)
     uv run python evaluate.py agentic      # V3 (graphe agentique)
     uv run python evaluate.py tools        # V3 bis (agent à outils)
 """
@@ -17,17 +18,25 @@ import re
 import sys
 import time
 
-from config import K
+from config import COLLECTION_ARTICLES, K
 
 with open("eval_questions.json", encoding="utf-8") as f:
     QUESTIONS = json.load(f)
 
 
-def v1_pipeline(k: int):
-    """V1 : la chaîne LCEL. Renvoie une fonction question → (chunks transmis au LLM, réponse, détail)."""
+def v1_pipeline(k: int, collection: str | None = None):
+    """V1 : la chaîne LCEL. Renvoie une fonction question → (chunks transmis au LLM, réponse, détail).
+
+    collection : une autre collection Chroma (ex. le découpage par article), sinon la collection d'origine.
+    """
+    from langchain_chroma import Chroma
+
+    from config import CHROMA_DIR
     from query import build_rag_chain, vector_store
 
-    rag_chain = build_rag_chain(k)
+    if collection:
+        vector_store = Chroma(collection_name=collection, embedding_function=vector_store.embeddings, persist_directory=CHROMA_DIR)
+    rag_chain = build_rag_chain(k, vector_store)
 
     def answer(question: str, config: dict | None = None):
         docs = vector_store.similarity_search(question, k=k)
@@ -75,7 +84,12 @@ def cited_pages(answer: str) -> set[int]:
     return {int(n) for n in re.findall(r"page\s+(\d+)", answer)}
 
 
-PIPELINES = {"v1": lambda: v1_pipeline(K), "agentic": v3_pipeline, "tools": tools_pipeline}
+PIPELINES = {
+    "v1": lambda: v1_pipeline(K),
+    "v1-articles": lambda: v1_pipeline(K, COLLECTION_ARTICLES),  # piste 1 : découpage par article
+    "agentic": v3_pipeline,
+    "tools": tools_pipeline,
+}
 
 
 def evaluate(answer_fn, label: str) -> None:
@@ -135,5 +149,7 @@ if __name__ == "__main__":
         evaluate(v3_pipeline(), "V3 agentique")
     elif arg == "tools":
         evaluate(tools_pipeline(), "V3 bis agent à outils")
+    elif arg == "v1-articles":
+        evaluate(PIPELINES[arg](), f"V1 LCEL, découpage par article, k = {K}")
     else:
         evaluate(v1_pipeline(int(arg)), f"V1 LCEL, k = {arg}")

@@ -17,6 +17,7 @@ LLM_MODEL = "qwen3:8b"
 # Base vectorielle
 CHROMA_DIR = "chroma_db"
 COLLECTION_NAME = "constitution"
+COLLECTION_ARTICLES = "constitution_articles"  # piste 1 : découpage structurel (article_loader.py)
 
 # Recherche : nombre de chunks récupérés par question.
 # k = 1 : meilleur score mesuré par evaluate.py (moins de bruit pour le LLM), cf. APPRENTISSAGE.md section 7.

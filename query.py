@@ -50,9 +50,9 @@ llm = ChatOllama(model=LLM_MODEL, temperature=0, reasoning=False)
 # --- 4. La chaîne LCEL : chaque "|" passe la sortie d'une étape en entrée de la suivante ---------
 #   question ──┬─► retriever ─► format_docs ─► {context} ─┐
 #              └─────────── RunnablePassthrough ─► {question} ┴─► prompt ─► llm ─► texte
-def build_rag_chain(k: int = K):
-    """Construit la chaîne RAG ; k est paramétrable pour pouvoir le comparer dans evaluate.py."""
-    retriever = vector_store.as_retriever(search_kwargs={"k": k})
+def build_rag_chain(k: int = K, store: Chroma | None = None):
+    """Construit la chaîne RAG ; k et la base (store) sont paramétrables pour pouvoir les comparer."""
+    retriever = (store or vector_store).as_retriever(search_kwargs={"k": k})
     return (
         {"context": retriever | format_docs, "question": RunnablePassthrough()}
         | prompt

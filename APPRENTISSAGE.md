@@ -28,6 +28,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [16. V4.3 — Le LLM juge de fidélité](#16-v43--le-llm-juge-de-fidélité)
 - [Bilan de la V4](#bilan-de-la-v4)
 - [Bilan général du projet](#bilan-général-du-projet)
+- [17. Piste 1.1 — Découpage structurel par article](#17-piste-11--découpage-structurel-par-article)
 
 ---
 
@@ -1940,3 +1941,92 @@ Les réponses encore jugées infidèles :
 - **Découpage par article ou par alinéa** (l'exercice prévu depuis la section 3) et **recherche hybride** (BM25 + embeddings), mesurés avec `experiment.py`.
 - **Un juge plus fort** (option C) et un **modèle de génération plus capable**, comparés dans LangFuse.
 - **Une interface** (Streamlit) branchée sur la V3 ou l'agent, avec les traces LangFuse et la **conversation** (mémoire avec `MessagesState` et un *checkpointer* LangGraph).
+
+---
+
+# Pour aller plus loin
+
+## 17. Piste 1.1 — Découpage structurel par article
+
+**Fichiers :**
+- [`article_loader.py`](article_loader.py) → `uv run python article_loader.py 49` : le loader structurel (aperçu d'un article)
+- [`ingest_articles.py`](ingest_articles.py) → `uv run python ingest_articles.py` : indexation dans la collection `constitution_articles`
+- [`compare_chunking.py`](compare_chunking.py) → comparaison des deux découpages sur la recherche seule
+- `uv run python evaluate.py v1-articles` : la V1 sur le nouveau découpage
+
+**Installation :** `uv add pymupdf4llm`
+
+### Concept : le découpage structurel
+
+Jusqu'ici, on découpait **à l'aveugle** (tous les 1000 caractères). Un **découpage structurel** suit l'organisation du document : pour un texte de loi, **texte → titre → article → alinéas**. C'est souvent l'amélioration la plus rentable d'un RAG sur un document structuré (loi, contrat, documentation).
+
+### Pourquoi changer d'extracteur ?
+
+| Extracteur | Article 49, tel qu'extrait |
+|---|---|
+| `pypdf` | `engage devant l'Assemblée nationale la res ponsabilité du Gouvernement sur son \nprogramme ou…` : **une coupure à chaque ligne**, les paragraphes (donc les alinéas) sont perdus |
+| `pymupdf4llm` | Du **Markdown** avec de vrais paragraphes : alinéa 1, alinéa 2, alinéa 3… |
+
+C'est la limite identifiée en V4.3 : le juge ne pouvait pas compter les alinéas parce que l'extraction les avait perdus. **La qualité de l'extraction conditionne tout ce qui suit.**
+
+### Les choix de conception
+
+| Option | Retenue ? |
+|---|---|
+| Un chunk par article, avec pypdf | ❌ alinéas invisibles |
+| Un chunk par alinéa | ❌ chunks d'une ligne, sans contexte (« Il est élu pour cinq ans » : qui ?) |
+| **Un chunk par article, alinéas numérotés `[alinéa N]`, en-tête répété si l'article est découpé** | ✅ |
+
+Exemple de chunk produit :
+
+```
+Constitution de 1958 — Titre V : Des rapports entre le parlement et le gouvernement — ARTICLE 49
+[alinéa 1] Le Premier ministre, après délibération du conseil des ministres, engage devant l'Assemblée nationale…
+[alinéa 2] L'Assemblée nationale met en cause la responsabilité du Gouvernement par le vote d'une motion de censure…
+[alinéa 3] Le Premier ministre peut, après délibération du conseil des ministres, engager la responsabilité…
+[alinéa 4] Le Premier ministre a la faculté de demander au Sénat l'approbation d'une déclaration de politique générale.
+
+metadata : {'texte': 'Constitution de 1958', 'titre': 'Titre V : …', 'article': '49', 'page': 16, 'pages': '16-17', 'alineas': '1-4'}
+```
+
+- **L'en-tête** (texte, titre, article) fait partie du texte du chunk : il **enrichit l'embedding** (« Titre V : rapports entre le Parlement et le Gouvernement ») et aucun morceau d'article ne se retrouve sans son titre.
+- **La métadonnée `texte`** distingue les articles homonymes : les articles 1 à 10 existent dans la Constitution **et** dans la Charte de l'environnement.
+- Un article de plus de `MAX_CHARS = 2000` caractères (34, 65, 7, 73, 74) est découpé **entre deux alinéas** (jamais au milieu), avec l'en-tête répété « (suite) ».
+
+### Les étapes du loader
+
+1. **Extraire** le Markdown page par page (`pymupdf4llm.to_markdown(path, page_chunks=True)`).
+2. **Nettoyer** : balises Markdown (`_`, `**`, `#`, `<sup>`), pieds de page (« 8 mars 2024 », numéros de page), titres espacés (« P R É A M B U L E »).
+3. **Recoller** les paragraphes coupés par un changement de page : le précédent ne finit pas par une ponctuation finale, et le suivant commence par une minuscule.
+4. **Parcourir la structure** (une petite *machine à états*) : un en-tête de texte annexe change le `texte`, « Titre II » change le `titre` (le paragraphe suivant est son nom), « ARTICLE 49 » commence un nouvel article, et tout le reste est un alinéa.
+
+### Ce qu'on observe
+
+```
+146 chunks — taille : min 132, moyenne 665, max 2088
+par texte : Constitution 115, Charte de l'environnement 11, Préambule de 1946 2, Déclaration de 1789 18
+```
+
+- **Couverture complète** : 110 articles de la Constitution (dont 28 de la forme « N-M »). Les articles 78 à 86 « manquent »… parce qu'ils ont été **abrogés** et ne figurent plus dans le texte. L'article 1 n'a pas de titre, car il **précède** le Titre premier. On a vérifié avant de conclure à un bug.
+- **L'alinéa 2 de l'article 49**, coupé par le changement de page 16 → 17, est bien recollé.
+- **Les en-têtes parasites** (« 8 mars 2024 N »), présents dans 40 chunks sur 117 avec l'ancien découpage, ont disparu.
+
+**Recherche seule** (`compare_chunking.py`) :
+
+| Découpage | Hit@1 | Hit@4 | MRR |
+|---|---|---|---|
+| 1000 caractères | 10/11 | 10/11 | 0.91 |
+| Par article | 10/11 | 10/11 | 0.91 |
+
+**V1 complète** (`evaluate.py v1-articles`, k = 1) : recherche 91 %, mots-clés 85 %, citations 9/10, **les mêmes scores** qu'avec l'ancien découpage. Mais :
+- **les citations s'affinent** : « (page 11, **alinéa 18**) » pour l'IVG ;
+- **le 49.3 échoue différemment** : la recherche ramène l'**article 73**, qui contient lui aussi les mots « alinéa 3 ». Le LLM répond alors « L'article 73 alinéa 3 permet… » (citation fausse, détectée).
+
+> **Leçons :**
+> 1. **Un meilleur découpage ne se voit pas forcément dans les scores** : sur ce jeu de test, la recherche était déjà à 91 %, et son seul échec (le 49.3) vient des **embeddings**, qui gèrent mal les identifiants. Le découpage n'y pouvait rien.
+> 2. **Mais il prépare la suite** : chaque chunk commence par « ARTICLE 49 » et contient « [alinéa 3] », exactement les mots qu'une recherche **par mots-clés** saura repérer. → Brique 1.2 : la recherche hybride.
+> 3. **Vérifier avant de conclure à un bug** : les « articles manquants » étaient abrogés.
+
+---
+
+*Prochaine brique : 1.2 — la recherche hybride (BM25 + embeddings).*
