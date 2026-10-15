@@ -29,9 +29,9 @@ def v1_pipeline(k: int):
 
     rag_chain = build_rag_chain(k)
 
-    def answer(question: str):
+    def answer(question: str, config: dict | None = None):
         pages = [doc.metadata["page"] for doc in vector_store.similarity_search(question, k=k)]
-        return pages, rag_chain.invoke(question), ""
+        return pages, rag_chain.invoke(question, config), ""
 
     return answer
 
@@ -40,8 +40,8 @@ def v3_pipeline():
     """V3 : le graphe agentique. Les pages sont celles qui restent APRÈS routage, recherche et correcteur."""
     from agentic_rag import run
 
-    def answer(question: str):
-        final = run(question, verbose=False)
+    def answer(question: str, config: dict | None = None):
+        final = run(question, verbose=False, config=config)
         pages = [doc.metadata["page"] for doc in final.get("documents", [])]
         detail = f"route {final['route']}, reformulations {final.get('rewrites', 0)}"
         return pages, final["answer"], detail
@@ -53,13 +53,31 @@ def tools_pipeline():
     """V3 bis : l'agent à outils. Les pages sont celles de tous les résultats d'outils reçus par le LLM."""
     from tool_agent import run
 
-    def answer(question: str):
-        final = run(question, verbose=False)
+    def answer(question: str, config: dict | None = None):
+        final = run(question, verbose=False, config=config)
         pages = [doc.metadata["page"] for doc in final["documents"]]
         detail = "outils : " + (", ".join(final["tool_calls"]) or "aucun")
         return pages, final["answer"], detail
 
     return answer
+
+
+def retrieval_rank(pages: list[int], expected: set[int]) -> int | None:
+    """Rang (à partir de 1) de la première page attendue parmi les pages transmises, ou None."""
+    return next((i for i, page in enumerate(pages, start=1) if page in expected), None)
+
+
+def missing_keywords(answer: str, keywords: list[str]) -> list[str]:
+    """Mots-clés attendus absents de la réponse (comparaison insensible à la casse)."""
+    return [kw for kw in keywords if kw.lower() not in answer.lower()]
+
+
+def cited_pages(answer: str) -> set[int]:
+    """Pages citées par le LLM sous la forme « (page N) »."""
+    return {int(n) for n in re.findall(r"page\s+(\d+)", answer)}
+
+
+PIPELINES = {"v1": lambda: v1_pipeline(K), "agentic": v3_pipeline, "tools": tools_pipeline}
 
 
 def evaluate(answer_fn, label: str) -> None:
@@ -75,7 +93,7 @@ def evaluate(answer_fn, label: str) -> None:
         duration = time.time() - t
 
         # --- 1. Recherche : à quel rang apparaît la première bonne page ? ---
-        rank = next((i for i, page in enumerate(pages, start=1) if page in expected), None)
+        rank = retrieval_rank(pages, expected)
         if expected:
             reciprocal_ranks.append(1 / rank if rank else 0)
             retrieval = f"✅ rang {rank}" if rank else "❌ absente"
@@ -83,12 +101,12 @@ def evaluate(answer_fn, label: str) -> None:
             retrieval = "— (piège)"
 
         # --- 2. Génération : les mots-clés attendus sont-ils dans la réponse ? ---
-        missing = [kw for kw in item["expected_keywords"] if kw.lower() not in answer.lower()]
+        missing = missing_keywords(answer, item["expected_keywords"])
         keyword_passes += not missing
         generation = "✅" if not missing else f"❌ manque {missing}"
 
         # --- 3. Citations : les pages citées "(page N)" sont-elles parmi les pages attendues ? ---
-        cited = {int(n) for n in re.findall(r"page\s+(\d+)", answer)}
+        cited = cited_pages(answer)
         if expected and cited:
             citation_checks.append(cited <= expected)
             citation = "✅" if cited <= expected else f"❌ cite {sorted(cited)}"

@@ -24,6 +24,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [Bilan de la V3](#bilan-de-la-v3)
 - [13. V3 bis — L'agent à outils (ReAct)](#13-v3-bis--lagent-à-outils-react)
 - [14. V4.1 — Tracer avec LangFuse](#14-v41--tracer-avec-langfuse)
+- [15. V4.2 — Dataset et expériences](#15-v42--dataset-et-expériences)
 
 ---
 
@@ -1562,4 +1563,114 @@ LangGraph                       {"question": "Que dit le 49.3 ?", "rewrites": 0}
 
 ---
 
-*Prochaine brique : V4.2 — le jeu de référence comme dataset LangFuse, et les expériences.*
+### Résultats des exercices
+
+**Exercice 2 — « Qui autorise la déclaration de guerre ? » (V3) : 6 générations**
+
+| # | Génération | Rôle | Sortie |
+|---|---|---|---|
+| 1 | Routeur | « Est-ce dans le sujet ? » | `{"on_topic": true}` |
+| 2-5 | **Correcteur** (un appel par chunk, k = 4) | « Ce chunk répond-il ? » | `true`, `true`, `false`, `false` |
+| 6 | Génération | La réponse | « Le Parlement autorise la déclaration de guerre (page 11). » |
+
+→ La trace rend le **coût** du correcteur visible : 4 appels LLM sur 6. C'est pourquoi la V3 est ~3× plus lente que la V1.
+
+**Exercice 3 — où l'agent accepte-t-il la fausse prémisse ?**
+
+Méthode : suivre la trace dans l'ordre et se demander, à chaque étape, *qu'a-t-elle reçu ? qu'a-t-elle produit ?*
+
+```
+force_search          → search_constitution("Pourquoi le mandat … est-il de sept ans ?")
+tools                 → [page 3] ARTICLE 6. Le Président de la République est élu pour CINQ ANS…   ← 1er passage : la bonne info !
+ChatOllama (final)    → « Le mandat du Président est de SEPT ANS car, selon l'article 6,
+                         le scrutin a lieu vingt jours au moins… (page 3) »                        ← c'est ICI
+```
+
+- **La recherche a parfaitement fonctionné** : l'article 6 (« cinq ans ») était le premier passage du contexte.
+- **La génération a contredit son propre contexte**, et a même emprunté une phrase de l'article 7 (« vingt jours au moins… ») pour fabriquer une justification.
+
+> **Diagnostic : échec de fidélité** (*faithfulness*) : la réponse **contredit** le contexte reçu. Le LLM a privilégié le **cadrage de la question** plutôt que le texte. Sans trace, impossible de savoir si le problème venait de la recherche ou du LLM ; avec la trace, 30 secondes suffisent. Ce type d'échec sera mesuré automatiquement par un **LLM juge** (V4.3).
+
+---
+
+## 15. V4.2 — Dataset et expériences
+
+**Fichiers :**
+- [`upload_dataset.py`](upload_dataset.py) → `uv run python upload_dataset.py` : `eval_questions.json` → dataset LangFuse `constitution-reference`
+- [`experiment.py`](experiment.py) → `uv run python experiment.py v1|agentic|tools`
+- [`evaluate.py`](evaluate.py) : les calculs de score sont devenus des fonctions réutilisables (`retrieval_rank`, `missing_keywords`, `cited_pages`) et les pipelines acceptent une `config`
+
+### Concepts
+
+| Terme LangFuse | Définition | Chez nous |
+|---|---|---|
+| **Dataset** | Un ensemble d'éléments `input` / `expected_output` stocké dans LangFuse | Les 13 questions de référence |
+| **Experiment** (ou *run*) | L'exécution d'une version de l'application sur tout le dataset | `rag-v1`, `rag-agentic`, `rag-tools` |
+| **Task** | La fonction exécutée pour chaque élément | Appeler la version du RAG choisie |
+| **Evaluator** | Une fonction qui note une sortie → un **score** attaché à la trace | `recherche`, `mots_cles`, `citations` |
+| **Run evaluator** | Un score agrégé pour l'expérience entière | Les moyennes |
+
+**Pourquoi c'est mieux que `evaluate.py` seul :**
+- les résultats sont **conservés** : on peut comparer une expérience d'aujourd'hui à celle d'il y a un mois ;
+- chaque score est **relié à sa trace** : un clic sur un ❌ montre l'exécution complète (nœuds, prompts, outils) ;
+- les versions se comparent **côte à côte**, question par question, dans l'interface.
+
+### Code clé
+
+**Le dataset** (relançable : un identifiant fixe par élément → mise à jour, pas de doublon) :
+
+```python
+langfuse.create_dataset(name="constitution-reference")
+langfuse.create_dataset_item(
+    dataset_name="constitution-reference",
+    id="constitution-reference-49-3",
+    input={"question": "Que permet l'article 49 alinéa 3 ?"},
+    expected_output={"pages": [16, 17], "keywords": ["motion de censure"]},
+    metadata={"type": "factuel", "note": "..."},
+)
+```
+
+**Un évaluateur** : une fonction qui reçoit la sortie et la sortie attendue, et renvoie un score (ou une liste vide si le critère ne s'applique pas) :
+
+```python
+def keywords_evaluator(*, output, expected_output, **kwargs):
+    missing = missing_keywords(output["answer"], expected_output["keywords"])
+    return Evaluation(name="mots_cles", value=not missing, comment=f"manque {missing}" if missing else "tous présents")
+```
+
+**L'expérience :**
+
+```python
+dataset = get_client().get_dataset("constitution-reference")
+dataset.run_experiment(
+    name="rag-agentic",
+    task=task,                                  # task(*, item) → {"answer", "pages"}
+    evaluators=[retrieval_evaluator, keywords_evaluator, citations_evaluator],
+    run_evaluators=[averages_evaluator],
+    max_concurrency=1,                          # ⚠️ un seul Ollama local : une question à la fois
+)
+```
+
+- `max_concurrency` vaut **50 par défaut** : 50 questions en parallèle sur un seul Ollama local satureraient la mémoire (cf. l'incident de la section 11).
+- Dans `task`, on passe `tracing_config(...)` : la trace détaillée de LangChain (nœuds, LLM, outils) **s'imbrique** dans la trace de l'expérience.
+
+### Ce qu'on observe
+
+| Expérience | Recherche | Mots-clés | Citations |
+|---|---|---|---|
+| `rag-v1` | 0.909 | 0.846 | 1.000 |
+| `rag-agentic` | 0.909 | 0.846 | 1.000 |
+| `rag-tools` | **1.000** | 0.846 | 1.000 |
+
+1. **Les scores reproduisent exactement ceux d'`evaluate.py`** : la mesure est cohérente.
+2. **Les trois versions font jeu égal sur les mots-clés (0.846)**, alors que leurs réponses diffèrent profondément (cf. la fausse prémisse : refus en V1/V3, réponse **fausse et sourcée** pour l'agent). Nos évaluateurs actuels **ne savent pas voir** qu'une réponse contredit son contexte.
+3. → Il manque un critère de **fidélité** : c'est le rôle du **LLM juge** (V4.3).
+
+### Exercices
+
+1. Dans LangFuse : **Datasets → constitution-reference → Runs**. Sélectionne les trois expériences et compare-les question par question. Sur quelle question les versions divergent-elles le plus ?
+2. Clique sur un score ❌ (par exemple `mots_cles` de la révision pour `rag-tools`) pour ouvrir la trace correspondante.
+
+---
+
+*Prochaine brique : V4.3 — un LLM juge pour mesurer la fidélité des réponses.*
