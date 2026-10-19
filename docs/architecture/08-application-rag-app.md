@@ -1,0 +1,54 @@
+# Application de production — le paquet `rag_app`
+
+ADR : [0034](../adr/0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md), [0036](../adr/0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md)
+
+## Dépendances entre modules
+
+```mermaid
+flowchart TD
+    ENV(["Variables d'environnement RAG_*"]) --> CONFIG["config<br/>Settings (pydantic-settings)"]
+    CONFIG --> PROV["providers<br/>build_chat_model · build_embeddings"]
+    CONFIG --> STORE["store<br/>ArticleStore : search · get_article"]
+    PROV --> STORE
+    CONFIG --> AGENT["agent<br/>build_agent · ask · validate_question"]
+    PROV --> AGENT
+    STORE --> AGENT
+    CHUNK["chunking<br/>extract · merge · chunk_paragraphs"] --> INGEST["ingest"]
+    CONFIG --> INGEST
+    PROV --> INGEST
+    AGENT --> ENTRY["Point d'entrée Lambda (P1.4)"]
+```
+
+## Fournisseurs et bases interchangeables
+
+```mermaid
+classDiagram
+    class ArticleStore {
+        <<interface>>
+        search(query, k) list~Document~
+        get_article(number) list~Document~
+    }
+    class ChromaArticleStore {
+        développement local
+    }
+    class S3VectorsArticleStore {
+        production (P2)
+    }
+    ArticleStore <|.. ChromaArticleStore
+    ArticleStore <|.. S3VectorsArticleStore
+
+    class Providers {
+        ollama : ChatOllama, OllamaEmbeddings
+        bedrock : ChatBedrockConverse, BedrockEmbeddings
+    }
+```
+
+## Tests
+
+```mermaid
+flowchart LR
+    T["tests/ (pytest)"] --> F1["FakeStore<br/>base en mémoire"]
+    T --> F2["FakeChatModel<br/>LLM sans réseau"]
+    F1 & F2 --> G["Graphe réel de l'agent"]
+    G --> A["Vérifie : bon outil imposé, sources, réponse"]
+```

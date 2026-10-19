@@ -7,7 +7,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Phase | Statut |
 |---|---|
 | P0. Prérequis | ⏳ En cours (appels Bedrock en attente de la vérification du compte) |
-| P1. Application prête pour la production | À faire |
+| P1. Application prête pour la production | ⏳ En cours (P1.1 ✅) |
 | P2. Socle Terraform et données | À faire |
 | P3. API | À faire |
 | P4. Façade web et sécurité | À faire |
@@ -55,6 +55,13 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 - Tests unitaires (loader, routeur, refus, fusion d'outils).
 
 **Critère de fin** : la même base de code tourne en local (Ollama) et sur Bedrock ; scores Bedrock ≥ scores qwen3:8b.
+
+| Brique | Statut |
+|---|---|
+| P1.1 Paquet `src/rag_app`, configuration `RAG_*`, fournisseurs, tests | ✅ 19 tests ; `evaluate.py app` : recherche 100 %, mots-clés 92 %, citations 11/11 (ADR-0036) |
+| P1.2 Choix de l'embedding Bedrock par la mesure | À faire (vérification du compte) |
+| P1.3 Évaluation de Claude Haiku / Sonnet 5.5 face à qwen3:8b | À faire (vérification du compte) |
+| P1.4 Point d'entrée Lambda et limites | À faire |
 
 ## P2 — Socle Terraform et données
 

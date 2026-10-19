@@ -11,6 +11,7 @@ Usage :
     uv run python evaluate.py v1-articles  # V1 sur le découpage par article (piste 1)
     uv run python evaluate.py agentic      # V3 (graphe agentique)
     uv run python evaluate.py tools        # V3 bis (agent à outils)
+    uv run python evaluate.py app          # paquet de production rag_app (variables RAG_*)
 """
 
 import json
@@ -89,7 +90,25 @@ PIPELINES = {
     "v1-articles": lambda: v1_pipeline(K, COLLECTION_ARTICLES),  # piste 1 : découpage par article
     "agentic": v3_pipeline,
     "tools": tools_pipeline,
+    "app": lambda: app_pipeline(),  # paquet de production (src/rag_app), configuré par RAG_*
 }
+
+
+def app_pipeline():
+    """Paquet de production rag_app (agent à outils), configuré par les variables d'environnement RAG_*."""
+    from rag_app.agent import ask, build_agent
+    from rag_app.config import get_settings
+    from rag_app.providers import build_chat_model
+    from rag_app.store import build_store
+
+    settings = get_settings()
+    graph = build_agent(build_chat_model(settings), build_store(settings), settings)
+
+    def answer(question: str, config: dict | None = None):
+        result = ask(graph, question, settings, config)
+        return result.documents, result.answer, "outils : " + (", ".join(result.tool_calls) or "aucun")
+
+    return answer
 
 
 def evaluate(answer_fn, label: str) -> None:
@@ -149,6 +168,8 @@ if __name__ == "__main__":
         evaluate(v3_pipeline(), "V3 agentique")
     elif arg == "tools":
         evaluate(tools_pipeline(), "V3 bis agent à outils")
+    elif arg == "app":
+        evaluate(PIPELINES[arg](), "paquet rag_app (agent à outils)")
     elif arg == "v1-articles":
         evaluate(PIPELINES[arg](), f"V1 LCEL, découpage par article, k = {K}")
     else:

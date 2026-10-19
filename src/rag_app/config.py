@@ -1,0 +1,55 @@
+"""Réglages de l'application, lus dans les variables d'environnement (préfixe RAG_).
+
+Aucun nom de modèle, de région ou de ressource n'est codé ailleurs : changer d'environnement
+(local, dev, prod) revient à changer des variables, jamais le code (principe « 12-factor »).
+
+Exemples :
+    RAG_MODEL_PROVIDER=bedrock RAG_LLM_MODEL=eu.anthropic.claude-haiku-5-5 \\
+    RAG_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 python -m rag_app.ingest
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="RAG_",
+        env_file=".env",
+        extra="ignore",  # le fichier .env contient aussi les clés LangFuse
+        protected_namespaces=(),  # autorise les champs nommés « model_… »
+    )
+
+    # --- Modèles (ADR-0022, ADR-0034) ---
+    model_provider: Literal["ollama", "bedrock"] = "ollama"
+    llm_model: str = "qwen3:8b"
+    embedding_model: str = "bge-m3"
+    temperature: float = 0.0
+    max_output_tokens: int = 800  # toujours explicite : sur Bedrock, une valeur absente réserve le maximum du modèle
+
+    # --- AWS ---
+    aws_region: str = "eu-west-3"
+    aws_profile: str | None = None  # en local seulement ; sur Lambda, ce sont les droits du rôle
+
+    # --- Base vectorielle (ADR-0023) ---
+    vector_store: Literal["chroma", "s3vectors"] = "chroma"
+    chroma_dir: str = "chroma_db"
+    collection: str = "constitution_articles"
+    s3_vector_bucket: str | None = None
+    s3_vector_index: str = "constitution-articles"
+
+    # --- Corpus ---
+    pdf_path: str = "data/constitution.pdf"
+
+    # --- Comportement et limites (défense en profondeur, couche 4 — ADR-0026) ---
+    retrieval_k: int = 4
+    max_question_chars: int = 500
+    max_graph_steps: int = 10  # garde-fou de LangGraph (recursion_limit) : borne les allers-retours agent ↔ outils
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Réglages chargés une seule fois par processus (une fois par démarrage à froid sur Lambda)."""
+    return Settings()

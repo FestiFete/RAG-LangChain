@@ -42,6 +42,8 @@ Traçage et expériences LangFuse : copier `.env.example` en `.env` et y renseig
 | `evaluate.py`, `eval_questions.json` | Évaluation locale |
 | `observability.py`, `experiment.py`, `judge.py`, `experiment_report.py` | V4 : LangFuse, expériences, LLM juge |
 | `01_load.py` … `04_search.py`, `compare_chunking.py`, `hybrid_search.py` | Scripts d'exploration pédagogiques |
+| [`src/rag_app/`](src/rag_app/__init__.py) | **Code de production** : configuration `RAG_*`, fournisseurs Ollama/Bedrock, découpage, base d'articles, agent, ingestion |
+| [`tests/`](tests/) | Tests unitaires (`uv run pytest`), sans réseau ni modèle |
 | [`docs/`](docs/README.md) | Historique, feuille de route, architecture (Mermaid), ADR |
 | [`APPRENTISSAGE.md`](APPRENTISSAGE.md) | Journal d'apprentissage détaillé |
 

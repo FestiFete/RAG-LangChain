@@ -33,6 +33,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [19. Piste 1.3 — Filtre de métadonnée et bilan de la piste 1](#19-piste-13--filtre-de-métadonnée-et-bilan-de-la-piste-1)
 - [20. Production — Cadrage et documentation d'architecture](#20-production--cadrage-et-documentation-darchitecture)
 - [21. P0 — Prérequis : outils, identité AWS, vérifications](#21-p0--prérequis--outils-identité-aws-vérifications)
+- [22. P1.1 — Le paquet de production `rag_app`](#22-p11--le-paquet-de-production-rag_app)
 
 ---
 
@@ -2323,4 +2324,65 @@ Test manuel (requête MCP `initialize` puis `tools/list`) : **6 outils** en lect
 
 ---
 
-*Prochaine étape : P1 — application prête pour la production (test des appels Bedrock dès la vérification du compte).*
+## 22. P1.1 — Le paquet de production `rag_app`
+
+**Code :** [`src/rag_app/`](src/rag_app/__init__.py) · **Tests :** [`tests/`](tests/) · **ADR :** [0036](docs/adr/0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md) · **Schéma :** [08-application-rag-app](docs/architecture/08-application-rag-app.md)
+
+```bash
+uv run pytest -q                                              # 19 tests, sans réseau
+RAG_COLLECTION=constitution_app uv run python -m rag_app.ingest
+RAG_COLLECTION=constitution_app uv run python evaluate.py app
+```
+
+### Concept : laboratoire et production
+
+Les scripts à la racine restent le **laboratoire** (exploration, tags `v1` à `v4`). Le code de production est **réorganisé** dans un paquet installable (`src/` layout, backend `uv_build`), avec trois exigences que les scripts n'avaient pas :
+
+| Exigence | Mise en œuvre |
+|---|---|
+| **Configurable** sans toucher au code | `config.Settings` (`pydantic-settings`) : tout vient des variables `RAG_*` (fournisseur, modèles, région, base, limites) — principe *12-factor* |
+| **Interchangeable** | `providers` (Ollama ou Bedrock) et `store` (interface `ArticleStore` : Chroma, puis S3 Vectors) ; l'agent ne connaît que des abstractions |
+| **Testable** | Dépendances **injectées** (`build_agent(llm, store, settings)`) et logique pure séparée des entrées/sorties (`chunk_paragraphs` ne lit pas de PDF) |
+
+### Concept : l'injection de dépendances
+
+```python
+graph = build_agent(build_chat_model(settings), build_store(settings), settings)   # production
+graph = build_agent(FakeChatModel(), FakeStore({...}), settings)                  # test
+```
+
+L'agent **reçoit** ses dépendances au lieu de les créer : en test, on lui passe des **doublures** (un LLM qui répond une phrase fixe, une base en mémoire qui enregistre les appels). Le graphe testé est le **vrai** graphe.
+
+### Les tests (19, en < 1 s)
+
+| Fichier | Ce qui est vérifié |
+|---|---|
+| `test_chunking.py` | Nettoyage, pieds de page, recollage entre pages, structure titre/article/alinéas, articles homonymes de la Charte, découpe d'un article long avec en-tête répété |
+| `test_store.py` | « Premier »/« 1er » → « 1 » ; « 49-3 » → essai de « 49 » ; tri des chunks par alinéa |
+| `test_agent.py` | Routage du premier appel (6 cas, dont « 5.5 ans » qui ne doit pas être pris pour un article) ; limites de la question ; **agent complet** avec doublures |
+| `test_config.py` | Valeurs par défaut locales ; surcharge par variables d'environnement |
+
+### Ce qu'on observe : l'équivalence
+
+```
+146 chunks indexés — fournisseur ollama, embeddings bge-m3, collection constitution_app
+RÉSULTATS — paquet rag_app (agent à outils)
+  Recherche  — bonne page transmise : 11/11 (100%)   MRR : 1.00
+  Génération — mots-clés présents : 12/13 (92%)
+  Citations  — pages correctes : 11/11
+```
+
+**Exactement les scores** de la meilleure configuration du laboratoire : la réorganisation n'a rien cassé. `evaluate.py` reste le banc d'essai commun (nouveau pipeline `app`).
+
+### Améliorations au passage
+
+- `max_output_tokens` **toujours explicite** : sur Bedrock, une valeur absente réserve le maximum du modèle et provoque des `ThrottlingException` inattendues.
+- L'ingestion **ne vide que sa collection** (jamais tout `chroma_db/`).
+- Le calcul des numéros d'alinéas ne dépend plus de `list.index()` (qui se trompait si deux alinéas avaient le même texte).
+- Bedrock renvoie parfois le contenu sous forme de **liste de blocs** : `ask()` le normalise en texte.
+
+**Piège rencontré :** `PIPELINES` (dans `evaluate.py`) référençait `app_pipeline` **avant** sa définition → `NameError`. Corrigé par une `lambda` qui diffère la référence.
+
+---
+
+*Prochaine étape : P1.2 et P1.3 (Bedrock, dès la vérification du compte), ou P1.4 (point d'entrée Lambda) en attendant.*
