@@ -21,3 +21,10 @@ chroma_db/
 
 # LangGraph
 .langgraph_api/
+
+# Terraform : cache local et états (l'état vit dans S3 ; .terraform.lock.hcl, lui, est commité)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log

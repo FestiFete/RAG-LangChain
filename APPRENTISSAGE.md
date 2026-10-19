@@ -38,6 +38,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [24. P1.3 — Choisir le modèle de génération : qualité, fidélité, latence, coût](#24-p13--choisir-le-modèle-de-génération--qualité-fidélité-latence-coût)
 - [25. P1.4 — Le point d'entrée Lambda](#25-p14--le-point-dentrée-lambda)
 - [26. P2.1 — Outillage IaC et contrôles automatiques](#26-p21--outillage-iac-et-contrôles-automatiques)
+- [27. P2.2 — Le bootstrap de l'état Terraform](#27-p22--le-bootstrap-de-létat-terraform)
 
 ---
 
@@ -2613,4 +2614,64 @@ Configuration (`.mcp.json`) : `terraform-mcp-server stdio --toolsets registry`, 
 
 ---
 
-*Prochaine étape : P2.2 — le bootstrap de l'état Terraform.*
+## 27. P2.2 — Le bootstrap de l'état Terraform
+
+**Code :** [`infra/bootstrap/`](infra/bootstrap/README.md) · **ADR :** [0041](docs/adr/0041-etat-terraform-bucket-s3-amorce-sse-s3-verrouillage-natif.md)
+
+### Concepts Terraform
+
+| Concept | Définition |
+|---|---|
+| **Provider** | Le plugin qui parle à une API (ici `hashicorp/aws`), version figée (`~> 6.69` : ≥ 6.69, < 7.0) |
+| **Resource** | Un objet géré par Terraform (`aws_s3_bucket`, `aws_s3_bucket_versioning`…) |
+| **Data source** | Une donnée **lue** sans être gérée (`aws_caller_identity` : le numéro de compte) |
+| **State** | Le fichier où Terraform consigne ce qu'il gère : c'est lui qui permet à `plan` de calculer la différence |
+| **Backend** | L'endroit où l'état est stocké (local, ou S3) |
+| **plan / apply** | `plan` calcule les changements **sans rien faire** ; `apply` exécute **exactement** un plan enregistré |
+
+Organisation des fichiers (convention) : `versions.tf` (versions), `providers.tf` (fournisseur, étiquettes par défaut), `variables.tf`, `main.tf`, `outputs.tf`, `backend.tf`.
+
+### Le problème de l'œuf et de la poule
+
+L'état doit vivre dans un bucket S3… que Terraform doit créer. Solution :
+1. créer le bucket avec un **état local** ;
+2. déclarer le bucket comme **backend** (`backend.tf`) ;
+3. `terraform init -migrate-state` : Terraform **copie l'état local dans le bucket**.
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap plan -out=bootstrap.tfplan     # 7 to add
+terraform -chdir=infra/bootstrap apply bootstrap.tfplan          # exécute EXACTEMENT ce plan
+# ajout de backend.tf, puis :
+terraform -chdir=infra/bootstrap init -migrate-state -force-copy
+terraform -chdir=infra/bootstrap plan                           # → No changes
+```
+
+### Pourquoi 7 ressources pour un bucket ?
+
+Depuis la version 4 du fournisseur AWS, chaque réglage est une **ressource distincte** (`_versioning`, `_server_side_encryption_configuration`, `_public_access_block`, `_ownership_controls`, `_lifecycle_configuration`, `_policy`) : on modifie un réglage sans toucher aux autres.
+
+### Contrôles
+
+- `terraform fmt`, `validate` : OK ; **tflint** : aucun problème ; **checkov** : 18 contrôles réussis, 0 échec.
+- **Piège :** quatre exceptions `#checkov:skip` déclarées n'étaient **pas évaluées** par cette version de checkov. Une exception inutile est trompeuse (elle laisse croire à une dérogation) : remplacées par des commentaires « risques acceptés ».
+
+### Vérification auprès d'AWS (pas seulement dans le code)
+
+| Contrôle | Résultat |
+|---|---|
+| `get-bucket-versioning` | `Enabled` |
+| `get-bucket-encryption` | `AES256` |
+| `get-public-access-block` | `True` ×4 |
+| Requête réelle en **HTTP** | **403** |
+
+> **Leçons :**
+> 1. **`plan` puis `apply` du plan enregistré** : on valide exactement ce qui sera fait.
+> 2. **« No changes » après `apply`** est la preuve que le code décrit fidèlement l'infrastructure.
+> 3. **Aucun secret dans l'état** : c'est ce qui rend le chiffrement SSE-S3 suffisant.
+> 4. **Vérifier dans le service réel**, pas seulement dans le code.
+
+---
+
+*Prochaine étape : P2.3 — conventions communes et module `vector-store` (S3 Vectors).*
