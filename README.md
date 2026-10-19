@@ -43,6 +43,8 @@ Traçage et expériences LangFuse : copier `.env.example` en `.env` et y renseig
 | `observability.py`, `experiment.py`, `judge.py`, `experiment_report.py` | V4 : LangFuse, expériences, LLM juge |
 | `01_load.py` … `04_search.py`, `compare_chunking.py`, `hybrid_search.py` | Scripts d'exploration pédagogiques |
 | [`src/rag_app/`](src/rag_app/__init__.py) | **Code de production** : configuration `RAG_*`, fournisseurs Ollama/Bedrock, découpage, base d'articles, agent, ingestion |
+| [`Dockerfile`](Dockerfile), [`scripts/push-image.sh`](scripts/push-image.sh) | Image ARM64 de la Lambda (dépendances de production seulement) et envoi dans ECR |
+| [`infra/`](infra/) | Terraform : `bootstrap` (état), `modules/`, `shared` (ECR), `envs/dev/*` |
 | [`tests/`](tests/) | Tests unitaires (`uv run pytest`), sans réseau ni modèle |
 | [`docs/`](docs/README.md) | Historique, feuille de route, architecture (Mermaid), ADR |
 | [`APPRENTISSAGE.md`](APPRENTISSAGE.md) | Journal d'apprentissage détaillé |

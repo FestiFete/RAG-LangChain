@@ -2923,4 +2923,85 @@ Le numéro de compte n'est écrit nulle part dans le code : il est lu par `data 
 
 ---
 
-*Prochaine étape : P3.3 — le `Dockerfile` (image Lambda Python 3.13, ARM) et le premier envoi dans ECR.*
+## 32. P3.3 — L'image de conteneur de la Lambda
+
+**Fichiers :** [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), [`pyproject.toml`](pyproject.toml), [`scripts/push-image.sh`](scripts/push-image.sh) · **ADR :** [0045](docs/adr/0045-image-lambda-arm64-dependances-de-production-separees.md)
+
+```bash
+docker buildx build --platform linux/arm64 --provenance=false --load -t rag-api:local .   # ~20 s
+AWS_PROFILE=rag-dev scripts/push-image.sh                                                 # envoi dans ECR
+```
+
+### Étape 1 : séparer les dépendances de production
+
+Avant, `pyproject.toml` mettait **tout** en dépendances : la Lambda aurait embarqué Chroma, Ollama, PyMuPDF et LangFuse, qu'elle n'utilise jamais. Les **groupes de dépendances** d'uv séparent les usages :
+
+| Ensemble | Contenu | Où il est installé |
+|---|---|---|
+| `dependencies` | `langchain-aws`, `langchain-core`, `langgraph`, `pydantic-settings` | partout, **dont l'image** |
+| groupe `local` | Chroma, Ollama, PyMuPDF (exécution locale, ingestion) | en local |
+| groupe `lab` | LangFuse, BM25, pypdf… (scripts du laboratoire) | en local |
+| groupe `dev` | pytest | en local |
+
+`[tool.uv] default-groups = ["dev", "local", "lab"]` : en local, `uv run` installe tout, rien ne change pour le laboratoire. Pour l'image : `uv export --no-default-groups` → **49 paquets au lieu de 128**.
+
+### Étape 2 : le Dockerfile, ligne à ligne
+
+| Choix | Pourquoi |
+|---|---|
+| `FROM public.ecr.aws/lambda/python:3.13@sha256:…` | Image **officielle** Lambda (contient l'émulateur pour tester en local), **figée par empreinte** : l'étiquette `3.13` bouge à chaque correctif, l'empreinte jamais |
+| **Deux étapes** (`builder`, puis image finale) | L'étape 1 a besoin d'uv ; l'image finale ne garde que le résultat (sans uv ni fichiers de construction) |
+| `uv export --frozen` puis `uv pip install --target /var/task` | Versions **exactes** de `uv.lock` (`--frozen` : échoue si le verrou n'est pas à jour) installées là où Lambda cherche le code |
+| `--mount=type=cache` | Le cache d'uv est réutilisé d'une construction à l'autre, **sans** entrer dans l'image |
+| `COPY src/rag_app` | Seul le paquet de production ; ni le laboratoire, ni les tests |
+| `python -m compileall` | `/var/task` est en **lecture seule** dans Lambda : Python ne pourrait pas y écrire ses `.pyc` à chaque démarrage |
+| `CMD ["rag_app.handler.handler"]` | Le point d'entrée : module `rag_app.handler`, fonction `handler` |
+
+**ARM64 (Graviton) :** environ 20 % moins cher à durée égale et plus sobre ; sur un Mac Apple Silicon, la construction est **native** (pas d'émulation).
+
+**`.dockerignore` en liste d'autorisation** (`*` puis `!pyproject.toml`, `!uv.lock`, `!src/rag_app/`) : on exclut tout par défaut. Un nouveau fichier sensible (un `.env`, une base locale) ne peut pas entrer dans l'image par oubli.
+
+### Ce qu'on observe : l'image
+
+- **256 Mo** compressés ; 174 Mo de dépendances (numpy 68 Mo avec ses bibliothèques, botocore 31 Mo) ;
+- aucun paquet interdit (Chroma, Ollama, PyMuPDF, LangFuse, pytest), aucun `.env`, PDF ni base Chroma ;
+- Python 3.13.16, architecture `aarch64`.
+
+### Ce qu'on observe : l'image dans l'émulateur Lambda
+
+L'image de base contient le **Runtime Interface Emulator** : `docker run -p 9000:8080 …` expose la même interface que le service Lambda. Les identifiants SSO temporaires sont passés en variables d'environnement (`aws configure export-credentials`), jamais écrits.
+
+| Test | Résultat |
+|---|---|
+| `GET /api/health` | 200 en 0,3 s |
+| « Que dit le 49.3 ? » (premier appel) | 200 en 2,7 s, `get_article(49)`, alinéas 1-4 |
+| « Qui déclare la guerre ? » | 200 en 2,6 s, article 35 |
+| « Recette de la tarte tatin ? » | 200, phrase de refus |
+| 600 caractères | 400, « La question dépasse 500 caractères. » |
+
+Les journaux JSON (`latency_ms`, `question_chars`, `tool_calls`, tokens) sortent comme prévu. Le temps d'un vrai **démarrage à froid** (téléchargement de l'image, initialisation) ne se mesure que sur le service : ce sera P3.5.
+
+**Défaut repéré :** pour la question hors sujet, l'agent ajoute du texte **après** la phrase de refus et l'API renvoie **4 sources sans rapport**. Sur une page web, ces sources seraient trompeuses : à corriger.
+
+### Étape 3 : l'envoi dans ECR
+
+`scripts/push-image.sh` :
+1. **refuse** de construire si `Dockerfile`, `pyproject.toml`, `uv.lock` ou `src/rag_app` ont des modifications non commitées : l'étiquette est le **SHA du commit**, elle doit correspondre au code réel ;
+2. lit l'adresse du dépôt dans le **contrat SSM** `/rag/shared/container-registry/repository-url` ;
+3. s'authentifie auprès d'ECR (jeton de 12 h transmis par l'entrée standard) ;
+4. construit et envoie une image **simple** (`--provenance=false --sbom=false`) : par défaut, buildx ajoute des attestations qui transforment l'image en *liste de manifestes*, un format que Lambda refuse.
+
+C'est pourquoi cette étape a **deux commits** : le code d'abord (son SHA devient l'étiquette), puis le résultat de l'envoi.
+
+> **Pièges :**
+> 1. Une dépendance « de laboratoire » déclarée en production alourdit l'image et sa surface d'attaque, sans erreur visible.
+> 2. Figer une image par **étiquette** (`3.13`) n'est pas figer : seule l'**empreinte** garantit la même base.
+> 3. Lambda refuse les listes de manifestes : `--provenance=false`.
+> 4. `docker-credential-desktop` introuvable : le dossier `Docker.app/Contents/Resources/bin` n'était pas dans le `PATH` du terminal.
+> 5. L'image de base contient déjà un boto3 : le nôtre (figé par `uv.lock`) passe **devant**, car `/var/task` est en tête du chemin de recherche de Python dans Lambda.
+
+> **Exercice :** ajoute temporairement `!data/` au `.dockerignore` et `COPY data /data` au Dockerfile, reconstruis : la taille augmente. Annule. Puis lance `uv export --no-default-groups --no-emit-project | grep -c ==` et compare avec `uv export --no-emit-project | grep -c ==`.
+
+---
+
+*Prochaine étape : P3.4 — le module `rag-api` et la couche `envs/dev/app` (Lambda, rôle IAM au plus juste, Function URL).*

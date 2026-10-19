@@ -50,3 +50,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0042](0042-acces-s3-vectors-identifiants-deterministes-et-sur-echantillonnage.md) | Accès à S3 Vectors : identifiants déterministes et sur-échantillonnage | Accepté | Production (P2.4) |
 | [ADR-0043](0043-quota-lambda-retour-a-la-valeur-par-defaut-et-reservation-differee.md) | Quota Lambda : retour à la valeur par défaut par ticket, réservation différée | Accepté (précise ADR-0026) | Production (P3.1) |
 | [ADR-0044](0044-registre-d-images-ecr-partage-etiquettes-immuables.md) | Registre d'images : un dépôt ECR partagé, étiquettes immuables | Accepté | Production (P3.2) |
+| [ADR-0045](0045-image-lambda-arm64-dependances-de-production-separees.md) | Image de la Lambda : ARM64, base figée, dépendances de production séparées | Accepté | Production (P3.3) |
