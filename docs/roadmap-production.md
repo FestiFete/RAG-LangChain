@@ -111,7 +111,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Brique | Statut |
 |---|---|
 | P4.1 Page statique | ✅ `web/` (sans dépendance, rendu sans HTML, empreinte SHA-256 du corps), `serve_web.py` (imite CloudFront) (ADR-0049) |
-| P4.2 Module `frontend` + couche `envs/dev/edge` (S3 privé, CloudFront, OAC S3 et Lambda) | À faire |
+| P4.2 Module `frontend` + couche `envs/dev/edge` (S3 privé, CloudFront, OAC S3 et Lambda) | ✅ `https://d2e6vd0076frv.cloudfront.net` ; accès direct S3 et Function URL → 403, POST sans empreinte → 403 ; CSP, HSTS ; « No changes » (ADR-0050) |
 | P4.3 WAF (limite par IP, règles managées), forfait CloudFront | À faire |
 | P4.4 Vérifications de fin | À faire |
 

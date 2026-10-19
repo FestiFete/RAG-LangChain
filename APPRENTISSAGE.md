@@ -3312,4 +3312,81 @@ POST avec empreinte → {"answer": "**Le Parlement vote la loi.** (page 8) …"}
 
 ---
 
-*Prochaine étape : P4.2 — le module `frontend` et la couche `envs/dev/edge` (bucket privé, CloudFront, OAC vers S3 et vers la Function URL).*
+## 37. P4.2 — CloudFront devant la page et l'API
+
+**Code :** [`infra/modules/frontend/`](infra/modules/frontend/), [`infra/envs/dev/edge/`](infra/envs/dev/edge/) · **ADR :** [0050](docs/adr/0050-facade-cloudfront-deux-origines-privees-oac-en-tetes-de-securite.md)
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/envs/dev/edge init
+terraform -chdir=infra/envs/dev/edge plan -out=edge.tfplan && terraform -chdir=infra/envs/dev/edge apply edge.tfplan
+```
+
+### Le concept : une façade, deux origines privées
+
+```mermaid
+flowchart LR
+    V["Visiteur"] -->|HTTPS| CF["CloudFront<br/>d2e6vd0076frv.cloudfront.net<br/>+ en-têtes de sécurité"]
+    CF -->|"/* (cache 5 min)<br/>OAC S3, signé"| S3["Bucket privé<br/>rag-dev-web-…"]
+    CF -->|"/api/* (sans cache)<br/>OAC Lambda, signé"| FU["Function URL<br/>AWS_IAM"]
+    FU --> L["Lambda rag-dev-api"]
+    V -.->|"accès direct : 403"| S3
+    V -.->|"accès direct : 403"| FU
+```
+
+Une **origine** est l'endroit où CloudFront va chercher la réponse. Les deux sont **privées** : elles n'acceptent que des requêtes **signées par CloudFront** (OAC), et seulement pour **cette** distribution (`aws:SourceArn`), le même garde-fou contre le *confused deputy* qu'en §31.
+
+**Même origine pour le navigateur :** la page et l'API sont sous la même adresse ; pas de CORS, et la CSP peut se contenter de `connect-src 'self'`.
+
+### Les détails qui comptent
+
+| Réglage | Pourquoi |
+|---|---|
+| `/api/*` : `Managed-CachingDisabled` | Chaque question est unique : jamais de réponse servie depuis le cache |
+| `/api/*` : `Managed-AllViewerExceptHostHeader` | Transmet les en-têtes du visiteur (dont `x-amz-content-sha256`) **sauf `Host`** : la Function URL n'accepte que son propre nom d'hôte |
+| `/api/*` : les 7 méthodes HTTP | CloudFront n'autorise POST que dans le lot complet ; le gestionnaire renvoie 405 pour le reste |
+| Deux autorisations Lambda | `InvokeFunctionUrl` **et** `InvokeFunction` (via la Function URL uniquement), exigées pour l'OAC |
+| `/*` : cache de 5 min | Une nouvelle version de la page est visible en 5 min au plus, sans invalidation |
+| Politiques gérées lues par leur **nom** | `data "aws_cloudfront_cache_policy" { name = "Managed-CachingDisabled" }` plutôt qu'un identifiant opaque |
+
+### Les en-têtes de sécurité
+
+Ajoutés par CloudFront à **toutes** les réponses (politique d'en-têtes de réponse) :
+
+| En-tête | Effet |
+|---|---|
+| `Content-Security-Policy` | Le navigateur refuse tout script, style ou appel réseau qui ne vient pas du site : **deuxième barrière** contre le XSS (après le rendu en nœuds texte, §36) |
+| `Strict-Transport-Security` | Pendant 2 ans, le navigateur n'essaiera plus jamais le site en HTTP |
+| `X-Frame-Options: DENY` | Le site ne peut pas être affiché dans un cadre (*clickjacking*) |
+| `X-Content-Type-Options: nosniff` | Le navigateur respecte le type annoncé (pas de « devinette ») |
+| `Referrer-Policy` | Les sites visités ensuite ne reçoivent que l'origine, pas le chemin |
+
+### Ce qu'on observe
+
+| Vérification | Résultat |
+|---|---|
+| Page via CloudFront | **200** + les 5 en-têtes |
+| `http://` | **301** → `https://` |
+| `POST /api/ask` avec empreinte | **200** (4,4 s) |
+| `POST` **sans** empreinte | **403** « The request signature we calculated does not match… » |
+| Bucket S3 en direct | **403** |
+| Function URL en direct (non signée) | **403** |
+| Plans `edge` et `app` après `apply` | « No changes » |
+
+La distribution a mis **2 min 45** à se déployer.
+
+### checkov, encore
+
+Sans exception : 5 contrôles échouent, chacun justifié (journaux CloudFront, bascule d'origine, restriction géographique, TLS minimal et **préchargement HSTS**). Le préchargement inscrit **son propre domaine** dans la liste intégrée aux navigateurs : impossible pour `*.cloudfront.net`, qui appartient à AWS. À l'inverse, **7 exceptions prévues étaient inutiles** (les contrôles du bucket ne échouaient pas) : remplacées par un commentaire « risques acceptés ».
+
+> **Pièges :**
+> 1. Transmettre `Host` à une Function URL (`Managed-AllViewer`) : la requête est refusée.
+> 2. Une seule des deux autorisations Lambda : CloudFront reçoit 403.
+> 3. Oublier `aws:SourceArn` dans la politique du bucket : **n'importe quelle** distribution CloudFront pourrait lire les fichiers.
+> 4. Croire que la démo est protégée : sans WAF, elle est publique **sans limite de débit** (P4.3).
+
+> **Exercice :** ouvre https://d2e6vd0076frv.cloudfront.net, pose une question, puis dans les outils de développement : onglet *Réseau* → la requête `ask` → en-têtes de réponse (CSP, HSTS, `x-cache: Miss from cloudfront`) ; onglet *Console* : tape `fetch("https://example.com")` et observe le refus de la CSP.
+
+---
+
+*Prochaine étape : P4.3 — le WAF (limite par IP, règles managées) et le forfait CloudFront.*
