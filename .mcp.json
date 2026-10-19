@@ -14,6 +14,18 @@
         "--metadata",
         "AWS_REGION=eu-west-3"
       ]
+    },
+    "terraform": {
+      "type": "stdio",
+      "command": "${HOME}/.local/bin/terraform-mcp-server",
+      "args": [
+        "stdio",
+        "--toolsets",
+        "registry"
+      ],
+      "env": {
+        "ENABLE_TF_OPERATIONS": "false"
+      }
     }
   }
 }

@@ -77,4 +77,3 @@ if __name__ == "__main__":
 
     final = graph.invoke({"question": question})
     print(f"\nQuestion dans l'état final : {final['question']!r}")
-

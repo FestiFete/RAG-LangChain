@@ -37,6 +37,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [23. P1.2 — Choisir l'embedding Bedrock par la mesure](#23-p12--choisir-lembedding-bedrock-par-la-mesure)
 - [24. P1.3 — Choisir le modèle de génération : qualité, fidélité, latence, coût](#24-p13--choisir-le-modèle-de-génération--qualité-fidélité-latence-coût)
 - [25. P1.4 — Le point d'entrée Lambda](#25-p14--le-point-dentrée-lambda)
+- [26. P2.1 — Outillage IaC et contrôles automatiques](#26-p21--outillage-iac-et-contrôles-automatiques)
 
 ---
 
@@ -2571,4 +2572,45 @@ Faux événements de Function URL (`make_event`) et graphe construit sur des dou
 
 ---
 
-*Prochaine étape : P2 — socle Terraform (état, conventions) et données (S3 Vectors).*
+## 26. P2.1 — Outillage IaC et contrôles automatiques
+
+**Fichiers :** [`.pre-commit-config.yaml`](.pre-commit-config.yaml), [`.tflint.hcl`](.tflint.hcl), [`.mcp.json`](.mcp.json) · **ADR :** [0040](docs/adr/0040-outillage-iac-pre-commit-tflint-checkov-gitleaks-et-mcp-terraform-hashicorp.md)
+
+### Les outils
+
+| Outil | Rôle | Installation |
+|---|---|---|
+| **tflint** | Erreurs et mauvaises pratiques propres à AWS (argument obsolète, valeur impossible…) | `brew install terraform-linters/tap/tflint` (retiré du catalogue principal) |
+| **checkov** | Sécurité de l'infrastructure (bucket public, chiffrement absent, journaux désactivés…) | `brew install checkov` |
+| **terraform-docs** | Documentation des modules (entrées, sorties) générée dans leur `README.md` | `brew install terraform-docs` |
+| **pre-commit** | Lance tous les contrôles **avant chaque commit** | `brew install pre-commit` puis `pre-commit install` |
+| **gitleaks** | Bloque un commit qui contiendrait un secret (clé AWS, jeton LangFuse) | via pre-commit |
+
+```bash
+pre-commit run --all-files     # tous les contrôles, sur tout le dépôt
+tflint --init                  # télécharge le jeu de règles AWS déclaré dans .tflint.hcl
+```
+
+Première exécution : tout passe, sauf `end-of-file-fixer` qui retire une ligne vide finale en trop (`graph_rag.py`). Les contrôles Terraform sont « Skipped » : le dossier `infra/` n'existe pas encore.
+
+### Le MCP Terraform : un détour instructif
+
+1. Le serveur d'**AWS Labs** (`awslabs.terraform-mcp-server`) **plantait** : il ne figeait pas sa dépendance `mcp`, et `uvx` a installé `mcp` 2.x, où `FastMCP` a été renommé. Avec `--with "mcp<2"` il démarre… mais **tous ses outils sont « DEPRECATED »** et le paquet est **retiré** de PyPI au profit du serveur de **HashiCorp**.
+2. Le serveur de **HashiCorp** est un **binaire Go**, publié sur releases.hashicorp.com avec un fichier d'empreintes :
+
+```bash
+curl -sSfO https://releases.hashicorp.com/terraform-mcp-server/1.3.0/terraform-mcp-server_1.3.0_darwin_arm64.zip
+curl -sSfO https://releases.hashicorp.com/terraform-mcp-server/1.3.0/terraform-mcp-server_1.3.0_SHA256SUMS
+grep darwin_arm64 terraform-mcp-server_1.3.0_SHA256SUMS | shasum -a 256 -c -     # → OK
+```
+
+Configuration (`.mcp.json`) : `terraform-mcp-server stdio --toolsets registry`, `ENABLE_TF_OPERATIONS=false` → **9 outils de documentation** (fournisseurs, modules, politiques), aucune action.
+
+> **Leçons :**
+> 1. **Figer aussi les dépendances transitives** : un paquet qui ne le fait pas casse le jour où une dépendance sort une version majeure (c'est exactement ce que protège `mcp-proxy-for-aws-cli`).
+> 2. **Vérifier l'empreinte d'un binaire téléchargé** avant de l'exécuter (et, pour aller plus loin, la signature GPG du fichier d'empreintes).
+> 3. **Les outils de l'écosystème bougent vite** : retrait de Homebrew (tflint, Terraform), dépréciation (MCP AWS Labs). Toujours vérifier la source officielle actuelle.
+
+---
+
+*Prochaine étape : P2.2 — le bootstrap de l'état Terraform.*
