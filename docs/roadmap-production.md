@@ -6,7 +6,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 
 | Phase | Statut |
 |---|---|
-| P0. Prérequis | ⏳ En cours |
+| P0. Prérequis | ⏳ En cours (appels Bedrock en attente de la vérification du compte) |
 | P1. Application prête pour la production | À faire |
 | P2. Socle Terraform et données | À faire |
 | P3. API | À faire |
@@ -29,6 +29,19 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 - Dépôt lié à `FestiFete/RAG-LangChain`.
 
 **Critère de fin** : `aws sts get-caller-identity` et `terraform version` fonctionnent ; un appel Bedrock de test répond depuis `eu-west-3`.
+
+**Résultats (19 octobre 2026)**
+
+| Vérification | Résultat |
+|---|---|
+| Outils | ✅ AWS CLI 2.38.1, Terraform 1.16.6 |
+| Identité | ✅ IAM Identity Center activé (avec AWS Organizations), profil SSO `rag-dev`, rôle AdministratorAccess |
+| Modèles Bedrock (`eu-west-3`) | ✅ Claude Haiku 5.5 et Sonnet 5.5 via profils `eu.` ; Titan Text Embeddings V2 et Cohere Embed Multilingual v3 en région ; Cohere Embed v4 via profil `eu.` |
+| Appels Bedrock | ⏳ `AccessDeniedException` : compte en cours de vérification (< 2 h annoncées) |
+| S3 Vectors | ✅ accessible en `eu-west-3` |
+| Offre du compte | ✅ `PAID` : éligible au forfait gratuit CloudFront |
+| Lambda | ⚠️ 10 exécutions simultanées pour le compte : réservation impossible → **demande d'augmentation de quota en P3** |
+| Dépôt | ✅ lié à `FestiFete/RAG-LangChain` (fusion du commit initial, tags poussés) |
 
 ## P1 — Application prête pour la production
 

@@ -32,6 +32,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [18. Piste 1.2 — La recherche hybride (un résultat négatif)](#18-piste-12--la-recherche-hybride-un-résultat-négatif)
 - [19. Piste 1.3 — Filtre de métadonnée et bilan de la piste 1](#19-piste-13--filtre-de-métadonnée-et-bilan-de-la-piste-1)
 - [20. Production — Cadrage et documentation d'architecture](#20-production--cadrage-et-documentation-darchitecture)
+- [21. P0 — Prérequis : outils, identité AWS, vérifications](#21-p0--prérequis--outils-identité-aws-vérifications)
 
 ---
 
@@ -2224,4 +2225,63 @@ Une fiche par décision : **contexte**, **décision**, **options écartées**, *
 
 ---
 
-*Prochaine étape : P0 — prérequis (outils, connexion AWS, vérifications dans le compte).*
+## 21. P0 — Prérequis : outils, identité AWS, vérifications
+
+### Outils
+
+```bash
+brew install awscli                                 # AWS CLI v2
+brew tap hashicorp/tap && brew install hashicorp/tap/terraform   # Terraform (dépôt officiel HashiCorp)
+```
+
+Homebrew ne propose plus qu'une ancienne version de Terraform depuis son changement de licence (BSL) : on passe par le dépôt de HashiCorp.
+
+### Concept : IAM ou IAM Identity Center ?
+
+| | IAM (utilisateurs IAM) | **IAM Identity Center** (SSO) |
+|---|---|---|
+| Identifiants | **Permanents** (mot de passe, clés d'accès) | **Temporaires** (sessions de quelques heures) |
+| Page de connexion | `https://<compte>.signin.aws.amazon.com/console` | `https://d-xxxxxxxxxx.awsapps.com/start` (portail) |
+| Recommandation AWS | À éviter pour les humains | ✅ Méthode recommandée |
+
+Activer Identity Center **avec AWS Organizations** crée une organisation dont le compte devient le compte de gestion (gratuit). La variante « instance de compte » ne permet pas de se connecter à un compte AWS.
+
+**Mise en place :** activer Identity Center (région `eu-west-3`) → créer un utilisateur (invitation par e-mail, MFA) → créer un *permission set* `AdministratorAccess` → l'assigner au compte → récupérer l'« AWS access portal URL » → `aws configure sso --profile rag-dev`.
+
+```bash
+aws sso login --profile rag-dev                      # renouveler la session (quelques heures)
+aws sts get-caller-identity --profile rag-dev        # → assumed-role/AWSReservedSSO_AdministratorAccess_…/guillaume
+```
+
+**Pièges rencontrés :**
+1. Confondre **IAM** (« Sign-in URL for IAM users ») et **IAM Identity Center** (« AWS access portal URL »).
+2. `No AWS accounts are available to you` : l'utilisateur n'était pas encore **assigné** au compte avec un *permission set* (ou l'assignation n'était pas encore déployée).
+
+### Vérifications dans le compte
+
+```bash
+aws bedrock list-foundation-models --by-provider anthropic      # modèles Claude disponibles
+aws bedrock list-foundation-models --by-output-modality EMBEDDING
+aws bedrock list-inference-profiles                              # profils eu.* / global.*
+aws s3vectors list-vector-buckets
+aws freetier get-account-plan-state --region us-east-1
+aws lambda get-account-settings
+```
+
+| Vérification | Résultat |
+|---|---|
+| Claude | Haiku 5.5 et Sonnet 5.5 via profils **`eu.`** (données dans l'UE). Fable 5.1 seulement via **`global.`** (peut sortir de l'UE) → écarté |
+| Embeddings | Titan Text Embeddings V2 et Cohere Embed Multilingual v3 **en région** ; Cohere Embed v4 via `eu.` |
+| Appels Bedrock | ⏳ `AccessDeniedException: Your account is currently being verified` : vérification du compte par AWS (< 2 h), **sans rapport avec IAM** |
+| S3 Vectors | ✅ accessible à Paris |
+| Offre du compte | `PAID` → éligible au forfait gratuit CloudFront |
+| Lambda | ⚠️ **10 exécutions simultanées pour tout le compte** |
+
+> **Leçons :**
+> 1. **Lire le message d'erreur en entier** : un `AccessDeniedException` n'est pas toujours un problème de permissions (ici, la vérification du compte).
+> 2. **Les profils d'inférence sont une décision de localisation des données** : `eu.` reste dans l'UE, `global.` peut router partout.
+> 3. **Les quotas d'un compte récent sont réduits.** AWS impose de garder au moins 10 exécutions Lambda **non réservées** : avec un plafond de 10, aucune réservation n'est possible, ce qui neutralise la couche 3 de la défense en profondeur (ADR-0026). → Demande d'augmentation de quota en P3.
+
+---
+
+*Prochaine étape : finir P0 (test des appels Bedrock après vérification du compte), puis P1 — application prête pour la production.*
