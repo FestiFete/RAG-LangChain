@@ -11,7 +11,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P2. Socle Terraform et données | ✅ |
 | P3. API | ✅ (réservation d'exécutions en attente du quota, ADR-0043) |
 | P4. Façade web et sécurité | ✅ |
-| P5. Exploitation | À faire |
+| P5. Exploitation | En cours |
 | P6. CI/CD | À faire |
 | P7. Production et audit | À faire |
 
@@ -123,6 +123,13 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 - LangFuse en production : clés en SSM SecureString, environnement `prod`/`dev` distingué dans les traces.
 
 **Critère de fin** : une erreur provoquée et un seuil budgétaire de test déclenchent une alerte ; les traces de la démo apparaissent dans LangFuse.
+
+| Brique | Statut |
+|---|---|
+| P5.1 Journaux JSON natifs | ✅ champs `extra` au premier niveau, tiers en WARNING ; **correction de confidentialité** (la question était journalisée via `tool_calls`) ; image `2366dd943938` (ADR-0052) |
+| P5.2 Module `observability` (alarmes, tableau de bord, SNS) | À faire |
+| P5.3 Budgets et coupe-circuit budgétaire | À faire |
+| P5.4 LangFuse en production | À faire ; **avec** la correction du refus hors sujet (le modèle refuse avec ses propres mots → sources sans rapport ; prompt + question hors sujet dans le jeu d'évaluation) |
 
 ## P6 — CI/CD
 

@@ -57,3 +57,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0049](0049-page-de-demonstration-statique-sans-framework.md) | Page de démonstration : statique, sans framework, rendu sans HTML | Accepté | Production (P4.1) |
 | [ADR-0050](0050-facade-cloudfront-deux-origines-privees-oac-en-tetes-de-securite.md) | Façade CloudFront : deux origines privées (OAC), en-têtes de sécurité | Accepté (modifié par ADR-0051) | Production (P4.2) |
 | [ADR-0051](0051-waf-et-forfait-cloudfront-gratuit.md) | WAF et forfait CloudFront gratuit | Accepté (modifie ADR-0050) | Production (P4.3) |
+| [ADR-0052](0052-journaux-json-natifs-sans-contenu-des-questions.md) | Journaux JSON natifs, sans contenu des questions | Accepté (précise ADR-0039, ADR-0047) | Production (P5.1) |

@@ -3508,4 +3508,65 @@ aws wafv2 get-sampled-requests --region us-east-1 --scope CLOUDFRONT \
 
 ---
 
-*Prochaine étape : P5 — l'exploitation (alarmes, tableau de bord, budgets, coupe-circuit budgétaire, LangFuse en production).*
+## 40. P5.1 — Journaux JSON natifs (et une fuite de confidentialité corrigée)
+
+**Code :** [`src/rag_app/handler.py`](src/rag_app/handler.py) (`log`, `JsonFormatter`), [`infra/modules/rag-api/main.tf`](infra/modules/rag-api/main.tf) (`logging_config`) · **Tests :** [`tests/test_handler.py`](tests/test_handler.py) · **ADR :** [0052](docs/adr/0052-journaux-json-natifs-sans-contenu-des-questions.md)
+
+### Le concept : des journaux structurés
+
+En §35, nos lignes étaient du texte suivi de JSON : il fallait `parse` pour en extraire les champs. En format **JSON**, Lambda écrit **un objet JSON par ligne**, et le paramètre `extra` du module `logging` y ajoute nos champs **au premier niveau** :
+
+```python
+logger.info("answered", extra={"latency_ms": 2919, "tools": ["search_constitution"], "refused": False})
+```
+
+```json
+{"timestamp": "…", "level": "INFO", "message": "answered", "logger": "rag_app", "requestId": "…",
+ "latency_ms": 2919, "question_chars": 28, "tools": ["search_constitution"], "refused": false, "input_tokens": 2548, …}
+```
+
+Logs Insights découvre alors les champs **tout seul** :
+
+```
+filter message = "answered" | stats count(), avg(latency_ms), sum(input_tokens), sum(output_tokens)
+```
+
+Les événements de la plateforme deviennent eux aussi des objets (`"type": "platform.report"`, `record.metrics.durationMs`, `initDurationMs`, `maxMemoryUsedMB`) : les requêtes `@type = "REPORT"` de §35 ne s'appliquent plus aux nouveaux journaux.
+
+### Le bruit des bibliothèques
+
+Au niveau INFO, `langchain_aws` journalise les métadonnées de **chaque** appel Bedrock. Dans Lambda en JSON, ce bruit serait ingéré (et facturé) dans CloudWatch, et une bibliothèque pourrait un jour journaliser du contenu. Les bibliothèques tierces sont donc limitées au niveau WARNING.
+
+### La fuite de confidentialité
+
+En lisant la sortie locale, un champ a attiré l'attention :
+
+```
+"tool_calls": ["search_constitution({'query': 'Qui vote la loi ?'})"]
+```
+
+Le premier appel d'outil, **imposé par le graphe**, reçoit la question comme argument : depuis P1.4, **le texte des questions était journalisé**, alors que la page affirme le contraire. Le test de confidentialité ne le voyait pas : sa question (« Que dit le 49.3 ? ») passait par `get_article`, dont l'argument n'est qu'un numéro.
+
+**Correction :** seuls les **noms** des outils sont journalisés (`"tools": ["search_constitution"]`). **Test renforcé :** deux questions contenant un marqueur (« texte confidentiel ») passent l'une par `get_article`, l'autre par `search_constitution` ; le marqueur ne doit apparaître dans aucun journal. Contre-épreuve : avec l'ancienne ligne de code, le nouveau test **échoue**.
+
+Vérifié en production : `filter-log-events` sur les journaux récents → **0** occurrence du texte des questions de test.
+
+### Ce qu'on observe aussi : un refus hors du cadre
+
+« Une recette de tarte tatin ? » → le modèle refuse **avec ses propres mots** (« Je ne suis pas capable de vous aider… ») au lieu de la phrase de refus : la règle de §33 ne le reconnaît pas et 4 sources sans rapport réapparaissent. Le prompt ne prévoit la phrase exacte que si « les outils ne donnent pas la réponse », pas pour une question **hors sujet**. Correction prévue avec P5.4 (prompt + question hors sujet dans le jeu d'évaluation), pour ne reconstruire l'image qu'une fois.
+
+> **Leçons :**
+> 1. Un test de confidentialité doit couvrir **chaque chemin** par lequel la donnée peut passer (ici, chaque outil).
+> 2. Lire ses journaux **réels** : c'est en regardant la sortie que la fuite est apparue.
+> 3. Une promesse faite à l'utilisateur (« le contenu n'est pas conservé ») doit être **testée**, pas seulement écrite.
+
+> **Pièges :**
+> 1. `json.dumps` dans le message : en format JSON, Lambda l'encapsulerait dans `message` (double encodage) ; utiliser `extra`.
+> 2. Passer au niveau INFO sans limiter les bibliothèques : bruit et coût d'ingestion.
+> 3. Une contre-épreuve avec `git stash` retire **aussi** le nouveau test : revenir sur la seule ligne du code.
+
+> **Exercice :** dans Logs Insights, lance `filter type = "platform.report" | stats avg(record.metrics.durationMs), max(record.metrics.initDurationMs), max(record.metrics.maxMemoryUsedMB)`, puis `filter message = "answered" and refused = 1 | count()`.
+
+---
+
+*Prochaine étape : P5.2 — le module `observability` (alarmes, tableau de bord, notifications SNS).*
