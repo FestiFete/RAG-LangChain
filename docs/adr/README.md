@@ -47,3 +47,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0039](0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md) | Point d'entrée Lambda : gestionnaire simple, sans streaming | Accepté | Production (P1.4) |
 | [ADR-0040](0040-outillage-iac-pre-commit-tflint-checkov-gitleaks-et-mcp-terraform-hashicorp.md) | Outillage IaC : pre-commit, tflint, checkov, gitleaks et MCP Terraform de HashiCorp | Accepté | Production (P2.1) |
 | [ADR-0041](0041-etat-terraform-bucket-s3-amorce-sse-s3-verrouillage-natif.md) | État Terraform : bucket S3 amorcé, SSE-S3, verrouillage natif | Accepté | Production (P2.2) |
+| [ADR-0042](0042-acces-s3-vectors-identifiants-deterministes-et-sur-echantillonnage.md) | Accès à S3 Vectors : identifiants déterministes et sur-échantillonnage | Accepté | Production (P2.4) |

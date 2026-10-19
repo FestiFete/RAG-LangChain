@@ -32,7 +32,7 @@ classDiagram
         développement local
     }
     class S3VectorsArticleStore {
-        production (P2)
+        production : filtres natifs, sur-échantillonnage ×2
     }
     ArticleStore <|.. ChromaArticleStore
     ArticleStore <|.. S3VectorsArticleStore

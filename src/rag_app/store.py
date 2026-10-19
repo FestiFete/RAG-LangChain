@@ -71,7 +71,59 @@ class ChromaArticleStore:
         return []
 
 
+def article_filter(number: str) -> dict:
+    """Filtre de métadonnées au format natif de S3 Vectors : cet article, dans la Constitution (pas la Charte)."""
+    return {"$and": [{"article": {"$eq": number}}, {"texte": {"$eq": CONSTITUTION}}]}
+
+
+def vector_id(doc: Document) -> str:
+    """Identifiant déterministe d'un chunk : ré-indexer MET À JOUR le vecteur au lieu de le dupliquer."""
+    texte = re.sub(r"[^a-z0-9]+", "-", str(doc.metadata["texte"]).lower()).strip("-")
+    return f"{texte}--article-{doc.metadata['article']}--alineas-{doc.metadata['alineas']}"
+
+
+class S3VectorsArticleStore:
+    """Base de production : Amazon S3 Vectors (ADR-0023). Le bucket et l'index sont créés par Terraform."""
+
+    MAX_ARTICLE_CHUNKS = 10  # un article long tient en quelques chunks
+    # S3 Vectors fait une recherche APPROXIMATIVE : avec topK=4, il renvoie parfois 2 ou 3 résultats
+    # (4 résultats dans 82 % des requêtes mesurées). Demander 2× plus puis garder les k premiers → 100 %.
+    OVERSAMPLING = 2
+
+    def __init__(self, settings: Settings):
+        from langchain_aws.vectorstores.s3_vectors import AmazonS3Vectors
+
+        if not settings.s3_vector_bucket:
+            raise ValueError("RAG_S3_VECTOR_BUCKET est obligatoire avec RAG_VECTOR_STORE=s3vectors.")
+        self._store = AmazonS3Vectors(
+            vector_bucket_name=settings.s3_vector_bucket,
+            index_name=settings.s3_vector_index,
+            embedding=build_embeddings(settings),
+            region_name=settings.aws_region,
+            credentials_profile_name=settings.aws_profile,
+            page_content_metadata_key="_page_content",  # le texte est stocké en métadonnée non filtrable
+            create_index_if_not_exist=False,  # l'index appartient à Terraform, jamais créé par le code
+        )
+
+    @property
+    def vectorstore(self):
+        return self._store
+
+    def search(self, query: str, k: int) -> list[Document]:
+        return self._store.similarity_search(query, k=k * self.OVERSAMPLING)[:k]
+
+    def get_article(self, number: str) -> list[Document]:
+        # S3 Vectors ne fait que des requêtes PAR VECTEUR : on cherche « ARTICLE N » en filtrant sur le numéro.
+        for candidate in candidate_numbers(number):
+            docs = self._store.similarity_search(
+                f"ARTICLE {candidate}", k=self.MAX_ARTICLE_CHUNKS, filter=article_filter(candidate)
+            )
+            if docs:
+                return sort_by_alinea(docs)
+        return []
+
+
 def build_store(settings: Settings) -> ArticleStore:
     if settings.vector_store == "chroma":
         return ChromaArticleStore(settings)
-    raise NotImplementedError("S3 Vectors : implémenté en phase P2 (ADR-0023)")
+    return S3VectorsArticleStore(settings)

@@ -40,6 +40,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [26. P2.1 — Outillage IaC et contrôles automatiques](#26-p21--outillage-iac-et-contrôles-automatiques)
 - [27. P2.2 — Le bootstrap de l'état Terraform](#27-p22--le-bootstrap-de-létat-terraform)
 - [28. P2.3 — Premier module et première couche : la base vectorielle](#28-p23--premier-module-et-première-couche--la-base-vectorielle)
+- [29. P2.4 — Ingestion dans S3 Vectors et équivalence avec Chroma](#29-p24--ingestion-dans-s3-vectors-et-équivalence-avec-chroma)
 
 ---
 
@@ -2745,4 +2746,73 @@ Contrôles : tflint sans remarque, checkov 18 réussis / 0 échec.
 
 ---
 
-*Prochaine étape : P2.4 — `S3VectorsArticleStore` dans le paquet et ingestion du corpus dans S3 Vectors.*
+## 29. P2.4 — Ingestion dans S3 Vectors et équivalence avec Chroma
+
+**Code :** [`src/rag_app/store.py`](src/rag_app/store.py) (`S3VectorsArticleStore`), [`src/rag_app/ingest.py`](src/rag_app/ingest.py) · **Vérification :** [`compare_stores.py`](compare_stores.py) · **ADR :** [0042](docs/adr/0042-acces-s3-vectors-identifiants-deterministes-et-sur-echantillonnage.md)
+
+```bash
+export RAG_MODEL_PROVIDER=bedrock RAG_AWS_PROFILE=rag-dev RAG_EMBEDDING_MODEL=eu.cohere.embed-v4:0 \
+       RAG_VECTOR_STORE=s3vectors RAG_S3_VECTOR_BUCKET=rag-dev-vectors
+uv run python -m rag_app.ingest          # 146 chunks en ~10 s
+uv run python compare_stores.py          # S3 Vectors contre Chroma
+uv run python evaluate.py app            # agent en configuration de production
+```
+
+### Une ingestion idempotente
+
+**Idempotent** : relancer l'opération donne le même résultat, sans effet de bord. Ici, grâce à des **identifiants déterministes** (`constitution-de-1958--article-49--alineas-1-4`) : `put_vectors` **remplace** un vecteur existant ; les vecteurs absents du corpus courant sont supprimés. Deux passages → toujours **146 vecteurs**.
+
+**Garde-fou :** avant d'écrire, on compare la dimension produite par le modèle (1536) à celle de l'index Terraform. Un mauvais modèle échoue immédiatement, avant d'écrire des vecteurs inutilisables.
+
+### Filtrer par métadonnée dans S3 Vectors
+
+S3 Vectors ne sait chercher que **par vecteur** : `get_article` cherche « ARTICLE 49 » **en filtrant** au format natif :
+
+```python
+{"$and": [{"article": {"$eq": "49"}}, {"texte": {"$eq": "Constitution de 1958"}}]}
+```
+
+Résultat identique à Chroma pour 49, 49-3, premier, 34-1, 7 (deux chunks dans l'ordre), 120 (vide).
+
+### Une recherche approximative qui renvoie parfois moins de résultats
+
+Première comparaison : même #1 pour 30/30 questions, mais S3 Vectors renvoyait **parfois 2 ou 3 résultats au lieu de 4**, et pas toujours le même nombre pour la même question. L'API brute le confirme : c'est le comportement d'une recherche **approximative** (ANN), pas un défaut de LangChain.
+
+| `topK` demandé | Requêtes avec 4 résultats (90 requêtes) | Minimum |
+|---|---|---|
+| 4 | 82 % | 2 |
+| **8** | **100 %** | 4 |
+
+**Correction : sur-échantillonnage ×2** (demander 2k, garder les k premiers). Après correction : même #1 **30/30**, mêmes 4 résultats **29/30** (l'écart restant : deux résultats aux scores très proches inversés).
+
+### Ce qu'on observe : l'agent en configuration de production
+
+```
+Haiku 4.5 + Cohere Embed v4 + S3 Vectors
+  Recherche  — bonne page transmise : 11/11 (100%)   MRR : 1.00
+  Génération — mots-clés présents : 13/13 (100%)
+  Citations  — pages correctes : 10/10
+  (23 s pour 13 questions)
+```
+
+> **Leçons :**
+> 1. **Rendre l'ingestion idempotente** (identifiants déterministes) : on peut la relancer sans risque, y compris depuis la CI.
+> 2. **Vérifier un service géré par rapport à une référence connue** (ici Chroma, même modèle) avant de le mettre en production.
+> 3. **Une recherche approximative peut renvoyer moins que demandé** : mesurer, puis sur-échantillonner.
+
+---
+
+## Bilan de P2
+
+| Brique | Résultat |
+|---|---|
+| P2.1 | Outillage : pre-commit (gitleaks, terraform fmt/validate/tflint/docs/checkov, pytest), MCP Terraform HashiCorp |
+| P2.2 | Bucket d'état `rag-tfstate-…`, état migré, verrouillage natif, protections vérifiées |
+| P2.3 | Module `vector-store`, couche `dev/data`, contrat SSM `/rag/dev/vector-store/*` |
+| P2.4 | `S3VectorsArticleStore`, ingestion idempotente, équivalence avec Chroma, agent à 100 % de recherche |
+
+**Critère de fin atteint :** `terraform plan` sans changement après `apply` ; recherche S3 Vectors équivalente à la recherche locale.
+
+---
+
+*Prochaine étape : P3 — l'API (image conteneur, registre ECR, module `rag-api`, augmentation du quota Lambda).*
