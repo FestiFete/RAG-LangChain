@@ -1,0 +1,75 @@
+import base64
+import json
+
+import pytest
+
+from rag_app import handler as h
+from rag_app.agent import build_agent
+
+from conftest import FakeChatModel, FakeStore, make_doc
+
+
+class Context:
+    aws_request_id = "req-123"
+
+
+@pytest.fixture(autouse=True)
+def fake_graph(monkeypatch, settings):
+    """Remplace le vrai graphe (modèle, base) par un graphe construit sur des doublures."""
+    store = FakeStore({"49": [make_doc("49", 16, "1-4"), make_doc("49", 17, "1-4")]})  # doublon volontaire
+    graph = build_agent(FakeChatModel(), store, settings)
+    monkeypatch.setattr(h, "get_graph", lambda: graph)
+    monkeypatch.setattr(h, "get_settings", lambda: settings)
+
+
+def call(event):
+    result = h.handler(event, Context())
+    return result["statusCode"], json.loads(result["body"])
+
+
+def test_ask_returns_answer_and_deduplicated_sources():
+    status, body = call(h.make_event("POST", "/api/ask", {"question": "Que dit le 49.3 ?"}))
+    assert status == 200
+    assert body["answer"] == "Réponse de test (page 16)."
+    assert body["request_id"] == "req-123"
+    assert body["sources"] == [{"texte": "Constitution de 1958", "article": "49", "alineas": "1-4", "pages": "16"}]
+
+
+def test_base64_encoded_body_is_decoded():
+    event = h.make_event("POST", "/api/ask")
+    event["body"] = base64.b64encode(json.dumps({"question": "Que dit le 49.3 ?"}).encode()).decode()
+    event["isBase64Encoded"] = True
+    assert call(event)[0] == 200
+
+
+@pytest.mark.parametrize("body, message", [
+    ("pas du json", "JSON"),
+    (json.dumps({"autre": "champ"}), "question"),
+    (json.dumps({"question": 42}), "question"),
+    (json.dumps({"question": "   "}), "vide"),
+    (json.dumps({"question": "x" * 600}), "caractères"),
+    ("x" * 5000, "volumineuse"),
+])
+def test_bad_requests_return_400_with_explicit_message(body, message):
+    event = h.make_event("POST", "/api/ask")
+    event["body"] = body
+    status, payload = call(event)
+    assert status == 400 and message in payload["error"]
+
+
+def test_health_route():
+    assert call(h.make_event("GET", "/api/health")) == (200, {"status": "ok"})
+
+
+def test_unknown_path_and_wrong_method():
+    assert call(h.make_event("GET", "/api/autre"))[0] == 404
+    assert call(h.make_event("GET", "/api/ask"))[0] == 405
+
+
+def test_internal_error_is_not_leaked(monkeypatch):
+    def broken():
+        raise RuntimeError("secret interne : arn:aws:bedrock:...")
+    monkeypatch.setattr(h, "get_graph", broken)
+    status, body = call(h.make_event("POST", "/api/ask", {"question": "Qui vote la loi ?"}))
+    assert status == 500
+    assert "secret" not in body["error"] and "arn" not in body["error"]

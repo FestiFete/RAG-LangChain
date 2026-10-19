@@ -7,7 +7,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Phase | Statut |
 |---|---|
 | P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) |
-| P1. Application prête pour la production | ⏳ En cours (P1.1, P1.2, P1.3 ✅) |
+| P1. Application prête pour la production | ✅ |
 | P2. Socle Terraform et données | À faire |
 | P3. API | À faire |
 | P4. Façade web et sécurité | À faire |
@@ -61,7 +61,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P1.1 Paquet `src/rag_app`, configuration `RAG_*`, fournisseurs, tests | ✅ 19 tests ; `evaluate.py app` : recherche 100 %, mots-clés 92 %, citations 11/11 (ADR-0036) |
 | P1.2 Choix de l'embedding Bedrock par la mesure | ✅ Cohere Embed v4 (`eu.`) : Hit@4 17/17, MRR 0.91 sur le jeu difficile (ADR-0037) |
 | P1.3 Évaluation de Claude Haiku 4.5 / Sonnet 4.6 face à qwen3:8b | ✅ Claude Haiku 4.5 : fidélité 13/13, 1.7 s, 2.65 $ / 1000 questions (ADR-0038) |
-| P1.4 Point d'entrée Lambda et limites | À faire |
+| P1.4 Point d'entrée Lambda et limites | ✅ gestionnaire simple (ADR-0039), 30 tests ; exécution locale réussie sur Bedrock |
 
 ## P2 — Socle Terraform et données
 

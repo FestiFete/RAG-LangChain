@@ -36,6 +36,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [22. P1.1 — Le paquet de production `rag_app`](#22-p11--le-paquet-de-production-rag_app)
 - [23. P1.2 — Choisir l'embedding Bedrock par la mesure](#23-p12--choisir-lembedding-bedrock-par-la-mesure)
 - [24. P1.3 — Choisir le modèle de génération : qualité, fidélité, latence, coût](#24-p13--choisir-le-modèle-de-génération--qualité-fidélité-latence-coût)
+- [25. P1.4 — Le point d'entrée Lambda](#25-p14--le-point-dentrée-lambda)
 
 ---
 
@@ -2506,4 +2507,68 @@ Plus de date extérieure ; et pour l'IVG, Haiku parle désormais de « **libert�
 
 ---
 
-*Prochaine étape : P1.4 — point d'entrée Lambda et limites applicatives.*
+## 25. P1.4 — Le point d'entrée Lambda
+
+**Code :** [`src/rag_app/handler.py`](src/rag_app/handler.py) · **Tests :** [`tests/test_handler.py`](tests/test_handler.py) · **ADR :** [0039](docs/adr/0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md)
+
+```bash
+uv run python -m rag_app.handler "Que dit le 49.3 ?"     # exécution locale, sans AWS Lambda
+```
+
+### Concept : le gestionnaire Lambda
+
+Lambda appelle une fonction Python `handler(event, context)` à chaque requête :
+- `event` : la requête HTTP, au **format 2.0** d'une Function URL (`requestContext.http.method`, `rawPath`, `body`, `isBase64Encoded`) ;
+- `context` : des informations d'exécution (`aws_request_id`, temps restant…).
+
+Elle renvoie `{"statusCode", "headers", "body"}`.
+
+### Choix : un gestionnaire simple, sans streaming
+
+Le runtime Python de Lambda ne gère pas le *streaming* nativement (il faudrait FastAPI + l'extension Lambda Web Adapter). Avec 1.7 s de réponse, le gain serait faible : on garde un gestionnaire **fin** (valider, appeler l'agent, formater). Toute la logique étant dans le paquet, changer de point d'entrée plus tard reste simple.
+
+### Les bonnes pratiques appliquées
+
+| Pratique | Mise en œuvre |
+|---|---|
+| **Réutiliser entre invocations** ce qui est coûteux | Le graphe (modèle, base, outils) est construit au premier appel d'un environnement d'exécution (*démarrage à froid*) puis gardé en mémoire |
+| **Valider avant de dépenser** | Taille du corps ≤ 4 Ko, JSON, champ `question`, longueur max : erreur **400** explicite, **sans appel à Bedrock** |
+| **Ne rien divulguer** | Erreur interne → **500** générique ; détail (trace, ARN) seulement dans les journaux |
+| **Journaux structurés** | Une ligne JSON par événement (`answered`, `bad_request`, `internal_error`) : latence, outils, tokens, **longueur** de la question (jamais son contenu) — exploitable dans CloudWatch Logs Insights |
+| **Sources sans doublon** | Un article découpé en plusieurs chunks n'apparaît qu'une fois |
+
+### Ce qu'on observe (Bedrock : Claude Haiku 4.5 + Cohere Embed v4)
+
+```
+{"event": "answered", "latency_ms": 3126, "question_chars": 17, "tool_calls": ["get_article({'number': '49'})"],
+ "input_tokens": 1552, "output_tokens": 172}
+200 {"answer": "L'article 49, alinéa 3 (le « 49.3 ») dit que : Le Premier ministre peut engager la responsabilité
+     du Gouvernement […] considéré comme adopté automatiquement, sauf si une motion de censure […] (page 16)",
+     "sources": [{"texte": "Constitution de 1958", "article": "49", "alineas": "1-4", "pages": "16-17"}]}
+
+{"event": "bad_request", "reason": "La question dépasse 500 caractères."}
+400 {"error": "La question dépasse 500 caractères."}
+```
+
+Les 3.1 s incluent la construction de l'agent (démarrage à froid) ; les appels suivants la réutilisent.
+
+### Tests (11 nouveaux, 30 au total)
+
+Faux événements de Function URL (`make_event`) et graphe construit sur des doublures : réponse et sources dédupliquées, corps encodé en base64, **six cas de requête invalide** (non-JSON, champ absent, type incorrect, vide, trop long, corps trop gros), route de santé, 404/405, et **erreur interne non divulguée**.
+
+---
+
+## Bilan de P1
+
+| Brique | Résultat |
+|---|---|
+| P1.1 | Paquet `src/rag_app` configurable (`RAG_*`), fournisseurs Ollama/Bedrock, interface de base d'articles, tests |
+| P1.2 | Embeddings : **Cohere Embed v4** (jeu difficile : Hit@4 17/17, MRR 0.91) |
+| P1.3 | Génération : **Claude Haiku 4.5** (fidélité 13/13, 1.7 s, 2.65 $ / 1000 questions) ; prompt anti-ajouts ; règle des refus stricte |
+| P1.4 | Gestionnaire Lambda simple, validé en local sur Bedrock |
+
+**Critère de fin atteint :** la même base de code tourne en local (Ollama) et sur Bedrock, et Bedrock fait au moins aussi bien que qwen3:8b.
+
+---
+
+*Prochaine étape : P2 — socle Terraform (état, conventions) et données (S3 Vectors).*

@@ -1,0 +1,128 @@
+"""Point d'entrée AWS Lambda (Function URL, format d'événement 2.0), appelé via CloudFront (ADR-0024).
+
+Routes :
+    POST /api/ask      {"question": "..."}  →  200 {"answer", "sources", "request_id"}
+    GET  /api/health                        →  200 {"status": "ok"}
+
+Le gestionnaire est volontairement fin : valider la requête, appeler l'agent, formater la réponse.
+Toute la logique est dans le paquet (agent, store, providers).
+
+Test local (sans AWS) :
+    uv run python -m rag_app.handler "Que dit le 49.3 ?"
+"""
+
+import base64
+import json
+import logging
+import sys
+import time
+
+from rag_app.agent import Answer, ask, build_agent
+from rag_app.config import get_settings
+from rag_app.providers import build_chat_model
+from rag_app.store import build_store
+
+MAX_BODY_BYTES = 4096  # un corps plus gros ne peut pas être une question légitime
+
+logger = logging.getLogger("rag_app")
+logger.setLevel(logging.INFO)
+_graph = None  # construit une seule fois par environnement d'exécution (réutilisé entre les invocations)
+
+
+def get_graph():
+    """Le graphe (modèle, base, outils) est coûteux à construire : on le garde entre deux invocations.
+    Seul le premier appel d'un environnement d'exécution (le « démarrage à froid ») le construit."""
+    global _graph
+    if _graph is None:
+        settings = get_settings()
+        _graph = build_agent(build_chat_model(settings), build_store(settings), settings)
+    return _graph
+
+
+def log(event: str, **fields) -> None:
+    """Journal structuré (une ligne JSON) : filtrable et agrégeable dans CloudWatch Logs Insights."""
+    logger.info(json.dumps({"event": event, **fields}, ensure_ascii=False))
+
+
+def response(status: int, body: dict) -> dict:
+    return {
+        "statusCode": status,
+        "headers": {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"},
+        "body": json.dumps(body, ensure_ascii=False),
+    }
+
+
+def error(status: int, message: str, request_id: str) -> dict:
+    return response(status, {"error": message, "request_id": request_id})
+
+
+def format_sources(result: Answer) -> list[dict]:
+    """Sources sans doublon, dans l'ordre où l'agent les a reçues."""
+    sources, seen = [], set()
+    for doc in result.documents:
+        key = (doc.metadata.get("texte"), doc.metadata.get("article"), doc.metadata.get("alineas"))
+        if key not in seen:
+            seen.add(key)
+            sources.append({k: doc.metadata.get(k) for k in ("texte", "article", "alineas", "pages")})
+    return sources
+
+
+def parse_question(event: dict) -> str:
+    body = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        body = base64.b64decode(body).decode("utf-8")
+    if len(body.encode("utf-8")) > MAX_BODY_BYTES:
+        raise ValueError("Requête trop volumineuse.")
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        raise ValueError("Le corps de la requête doit être du JSON.") from None
+    question = payload.get("question") if isinstance(payload, dict) else None
+    if not isinstance(question, str):
+        raise ValueError("Le champ « question » (texte) est obligatoire.")
+    return question
+
+
+def handler(event: dict, context) -> dict:
+    request_id = getattr(context, "aws_request_id", "local")
+    http = event.get("requestContext", {}).get("http", {})
+    method, path = http.get("method", ""), event.get("rawPath", "")
+
+    if path == "/api/health":
+        return response(200, {"status": "ok"}) if method == "GET" else error(405, "Méthode non autorisée.", request_id)
+    if path != "/api/ask":
+        return error(404, "Ressource introuvable.", request_id)
+    if method != "POST":
+        return error(405, "Méthode non autorisée.", request_id)
+
+    start = time.time()
+    try:
+        question = parse_question(event)
+        result = ask(get_graph(), question, get_settings())  # ask() valide aussi la longueur (couche 4)
+    except ValueError as exc:  # erreur du client : message explicite
+        log("bad_request", request_id=request_id, reason=str(exc))
+        return error(400, str(exc), request_id)
+    except Exception:  # erreur interne : détail dans les journaux, jamais exposé au visiteur
+        logger.exception(json.dumps({"event": "internal_error", "request_id": request_id}))
+        return error(500, "Erreur interne. Réessayez plus tard.", request_id)
+
+    log("answered", request_id=request_id, latency_ms=round((time.time() - start) * 1000),
+        question_chars=len(question),  # la longueur, pas le contenu (confidentialité des visiteurs)
+        tool_calls=result.tool_calls, input_tokens=result.input_tokens, output_tokens=result.output_tokens)
+    return response(200, {"answer": result.answer, "sources": format_sources(result), "request_id": request_id})
+
+
+def make_event(method: str, path: str, body: dict | None = None) -> dict:
+    """Construit un événement de Function URL (format 2.0) : pour les tests et l'exécution locale."""
+    return {
+        "version": "2.0", "rawPath": path, "isBase64Encoded": False,
+        "body": json.dumps(body) if body is not None else None,
+        "requestContext": {"http": {"method": method, "path": path}},
+    }
+
+
+if __name__ == "__main__":
+    logging.basicConfig(stream=sys.stderr, format="%(message)s")
+    question = " ".join(sys.argv[1:]) or "Que dit le 49.3 ?"
+    result = handler(make_event("POST", "/api/ask", {"question": question}), None)
+    print(result["statusCode"], json.dumps(json.loads(result["body"]), ensure_ascii=False, indent=2))

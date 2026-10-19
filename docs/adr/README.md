@@ -44,3 +44,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0036](0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md) | Code de production dans un paquet `src/rag_app`, à côté du laboratoire | Accepté | Production (P1) |
 | [ADR-0037](0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md) | Embeddings de production : Cohere Embed v4 via profil `eu.` | Accepté (précise ADR-0022) | Production (P1.2) |
 | [ADR-0038](0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md) | Modèle de génération : Claude Haiku 4.5 via profil `eu.` | Accepté (précise ADR-0022, ADR-0033) | Production (P1.3) |
+| [ADR-0039](0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md) | Point d'entrée Lambda : gestionnaire simple, sans streaming | Accepté | Production (P1.4) |

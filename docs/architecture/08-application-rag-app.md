@@ -1,6 +1,6 @@
 # Application de production — le paquet `rag_app`
 
-ADR : [0034](../adr/0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md), [0036](../adr/0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md)
+ADR : [0039](../adr/0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md), [0034](../adr/0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md), [0036](../adr/0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md)
 
 ## Dépendances entre modules
 
@@ -16,7 +16,7 @@ flowchart TD
     CHUNK["chunking<br/>extract · merge · chunk_paragraphs"] --> INGEST["ingest"]
     CONFIG --> INGEST
     PROV --> INGEST
-    AGENT --> ENTRY["Point d'entrée Lambda (P1.4)"]
+    AGENT --> ENTRY["handler<br/>Lambda Function URL : /api/ask, /api/health"]
 ```
 
 ## Fournisseurs et bases interchangeables
@@ -51,4 +51,24 @@ flowchart LR
     T --> F2["FakeChatModel<br/>LLM sans réseau"]
     F1 & F2 --> G["Graphe réel de l'agent"]
     G --> A["Vérifie : bon outil imposé, sources, réponse"]
+```
+
+## Requête traitée par le gestionnaire
+
+```mermaid
+sequenceDiagram
+    participant CF as CloudFront
+    participant H as handler
+    participant A as agent (rag_app)
+    CF->>H: événement Function URL 2.0 (POST /api/ask)
+    H->>H: routage, taille ≤ 4 Ko, JSON, champ question
+    alt requête invalide
+        H-->>CF: 400 + message explicite
+    else requête valide
+        H->>A: ask(question) (graphe réutilisé entre invocations)
+        A-->>H: Answer (réponse, documents, outils, tokens)
+        H->>H: journal JSON (latence, outils, tokens, longueur)
+        H-->>CF: 200 {answer, sources, request_id}
+    end
+    Note over H: erreur interne → 500 générique, détail dans les journaux seulement
 ```
