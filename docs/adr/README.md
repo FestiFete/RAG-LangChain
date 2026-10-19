@@ -60,3 +60,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0052](0052-journaux-json-natifs-sans-contenu-des-questions.md) | Journaux JSON natifs, sans contenu des questions | Accepté (précise ADR-0039, ADR-0047) | Production (P5.1) |
 | [ADR-0053](0053-observabilite-metriques-metier-alarmes-sns-tableau-de-bord.md) | Observabilité : métriques métier tirées des journaux, alarmes, SNS, tableau de bord | Accepté (précise ADR-0031) | Production (P5.2) |
 | [ADR-0054](0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md) | Coupe-circuit budgétaire : AWS Budgets Action qui refuse Bedrock | Accepté (précise ADR-0026) | Production (P5.3) |
+| [ADR-0055](0055-langfuse-en-production-traces-sans-contenu.md) | LangFuse en production : traces sans contenu | Accepté (précise ADR-0031) | Production (P5.4) |

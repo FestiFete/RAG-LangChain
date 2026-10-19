@@ -41,6 +41,7 @@ Traçage et expériences LangFuse : copier `.env.example` en `.env` et y renseig
 | `tool_agent.py` | V3 bis : agent à outils |
 | `evaluate.py`, `eval_questions.json` | Évaluation (locale, ou de la Lambda déployée : `evaluate.py lambda`) |
 | `call_api.py` | Appel signé (SigV4) de la Function URL déployée |
+| `scripts/put_langfuse_keys.py` | Copie des clés LangFuse du `.env` vers SSM SecureString (sans les afficher) |
 | `scripts/invalidate-web.sh` | Invalidation du cache CloudFront après un déploiement de `web/` |
 | [`web/`](web/index.html), `serve_web.py` | Page de démonstration (HTML, JS, CSS sans dépendance) et serveur local qui imite CloudFront |
 | `observability.py`, `experiment.py`, `judge.py`, `experiment_report.py` | V4 : LangFuse, expériences, LLM juge |

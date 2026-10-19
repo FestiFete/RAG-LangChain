@@ -3692,4 +3692,89 @@ aws budgets execute-budget-action --account-id 069295248429 --budget-name rag-de
 
 ---
 
-*Prochaine étape : P5.4 — LangFuse en production (et la correction du refus hors sujet).*
+## 43. P5.4 — LangFuse en production, sans contenu
+
+**Code :** [`src/rag_app/tracing.py`](src/rag_app/tracing.py), [`src/rag_app/handler.py`](src/rag_app/handler.py), [`scripts/put_langfuse_keys.py`](scripts/put_langfuse_keys.py) · **Tests :** [`tests/test_tracing.py`](tests/test_tracing.py) · **ADR :** [0055](docs/adr/0055-langfuse-en-production-traces-sans-contenu.md)
+
+### Le choix : des traces sans contenu (option A)
+
+Une trace LangFuse contient par défaut **tout** : la question, les extraits, la réponse. Pour tenir la promesse de la page, le client LangFuse reçoit une **fonction de masquage**, appliquée par le SDK à chaque entrée, sortie et métadonnée **avant l'envoi** :
+
+```python
+def redact(data, **kwargs):
+    return None if data is None else "[masqué]"
+
+Langfuse(public_key=…, secret_key=…, environment="dev", mask=redact)
+```
+
+Ce qui reste visible : la **structure** (étapes du graphe, outils appelés), les **durées**, les **erreurs**, le **modèle** et les **tokens**. Assez pour exploiter, rien pour espionner.
+
+### Des secrets qui n'entrent jamais dans Terraform
+
+```mermaid
+flowchart LR
+    E[".env local"] -->|"scripts/put_langfuse_keys.py<br/>(boto3, rien d'affiché)"| P["SSM SecureString<br/>/rag/dev/langfuse/*-key"]
+    T["Terraform"] -->|"NOMS seulement<br/>RAG_LANGFUSE_*_PARAMETER"| L["Lambda"]
+    T -->|"ssm:GetParameter<br/>sur ces 2 ARN"| L
+    L -->|"démarrage à froid :<br/>lecture + déchiffrement via SSM"| P
+    L -->|"traces masquées"| LF["LangFuse (UE)"]
+```
+
+- Terraform ne lit **jamais** la valeur (pas de `data "aws_ssm_parameter"` sur un secret) : elle ne peut donc pas finir dans l'état.
+- Aucun droit KMS : la clé gérée `aws/ssm` autorise le déchiffrement **via SSM** à toute identité du compte qui a `ssm:GetParameter` sur le paramètre.
+- **Piège rencontré :** l'AWS CLI v2 ne sait pas lire `file:///dev/stdin` (« Invalid JSON received ») ; et passer la clé en argument (`--value "$SECRET"`) l'expose dans la liste des processus. D'où un petit script Python (boto3) : la clé reste en mémoire.
+
+### Un traçage qui ne casse jamais l'API
+
+- Erreur de configuration (clé absente, SSM inaccessible) → traçage **désactivé**, avertissement `tracing_disabled`, l'API répond.
+- `flush()` **avant** de répondre : après la réponse, Lambda gèle l'environnement et les traces en attente seraient perdues.
+
+### Tester la confidentialité sans réseau
+
+`tests/test_tracing.py` utilise un **vrai** client LangFuse, mais remplace l'envoi par un **exportateur OpenTelemetry en mémoire** : on lit exactement ce qui serait parti. Un marqueur est glissé dans la question, les extraits et la réponse ; il ne doit apparaître nulle part, et `[masqué]` doit apparaître (preuve que le contenu a été masqué, pas seulement absent). **Contre-épreuve** : masquage désactivé → le test échoue.
+
+### Ce qu'on observe en production (Bedrock toujours suspendu)
+
+Une question → 500 (Bedrock), mais **aucun** `tracing_disabled` : les clés ont été lues dans SSM. Dans LangFuse (API, environnement `dev`) :
+
+```
+CHAIN  rag-api              niveau=ERROR    entrée='[masqué]'
+CHAIN  force_search         niveau=DEFAULT  entrée='[masqué]'  sortie='[masqué]'
+CHAIN  tools                niveau=ERROR    entrée='[masqué]'
+TOOL   search_constitution  niveau=ERROR    entrée='[masqué]'
+« Qui vote la loi » présent : False
+```
+
+La chaîne Lambda → SSM → LangFuse fonctionne, et le masquage tient **en conditions réelles**. (L'ancienne API `/api/public/traces` répond **410 Gone** : passer par le SDK, `api.observations.get_many(fields="core,basic,io,metadata")`.)
+
+### Le refus hors sujet
+
+Prompt : « Si la question ne porte pas sur la Constitution (cuisine, actualité, culture générale…), réponds exactement : « Je ne sais pas : … » ». Nouvelle question `hors-sujet-cuisine` dans `eval_questions.json` (14 questions). Évaluation **locale** (qwen3:8b, Chroma) : tarte tatin → phrase exacte (donc aucune source), question piège « sept ans » toujours corrigée avec l'article 6 ; recherche 11/11, mots-clés 13/14, citations 11/11.
+
+**En attente du rétablissement de Bedrock :** trace d'une réponse réussie (modèle, tokens) et `evaluate.py lambda` sur Haiku avec la nouvelle question.
+
+> **Pièges :**
+> 1. Un test de confidentialité qui passe ne prouve rien tant qu'on ne l'a pas vu **échouer** (contre-épreuve).
+> 2. `data "aws_ssm_parameter"` sur un secret : la valeur entre dans l'état Terraform.
+> 3. Oublier `flush()` dans une Lambda : traces perdues au gel de l'environnement.
+
+> **Exercice :** dans l'interface LangFuse (environnement `dev`), ouvre la dernière trace `rag-api` : repère les étapes, le niveau `ERROR`, et vérifie que chaque entrée affiche `[masqué]`.
+
+---
+
+## Bilan de P5
+
+| Brique | Résultat |
+|---|---|
+| P5.1 | Journaux JSON natifs ; **fuite de confidentialité corrigée** (la question était journalisée via les arguments d'outils) (ADR-0052) |
+| P5.2 | 5 métriques tirées des journaux, 6 alarmes (dont coût Bedrock estimé), SNS, tableau de bord ; **validé par un incident réel** (ADR-0053) |
+| P5.3 | Budget 20 $/mois et **coupe-circuit** automatique qui refuse Bedrock (ADR-0054) |
+| P5.4 | LangFuse en production **sans contenu**, masquage vérifié en production ; règle hors sujet (ADR-0055) |
+
+**Critère de fin :** une erreur provoquée déclenche une alerte ✅ (l'incident Bedrock a déclenché `internal-errors`) ; les traces apparaissent dans LangFuse ✅ (traces d'erreur masquées) ; un seuil budgétaire de test déclenche une alerte ⏳ (test du coupe-circuit au rétablissement de Bedrock).
+
+**Leçon transversale de P5 :** observer, c'est aussi **se relire** : en regardant nos journaux, on a trouvé une fuite de confidentialité ; en regardant nos alarmes, un incident AWS ; en regardant les réponses, un refus mal formulé.
+
+---
+
+*Prochaine étape : P6 — CI/CD (GitHub Actions, OIDC, plan sur PR, évaluation avant la production). En parallèle : rétablissement de Bedrock (ticket AWS), puis tests en attente (coupe-circuit, trace réussie, évaluation Haiku).*
