@@ -80,6 +80,7 @@ flowchart TD
     B --> C["3. Plafond d'exécutions simultanées de la Lambda : borne la dépense Bedrock"]
     C --> D["4. Limites dans le code : longueur de question, appels d'outils, max_tokens"]
     D --> E["5. AWS Budgets + alarmes CloudWatch : alerte en cas de dérive"]
+    E --> F["6. Coupe-circuit : Budgets Action → politique IAM qui interdit Bedrock"]
 ```
 
 ## Organisation Terraform (ADR-0027, ADR-0028)

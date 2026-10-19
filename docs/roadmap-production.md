@@ -42,6 +42,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Offre du compte | ✅ `PAID` : éligible au forfait gratuit CloudFront |
 | Lambda | ⚠️ 10 exécutions simultanées pour le compte : réservation impossible → **demande d'augmentation de quota en P3** |
 | Dépôt | ✅ lié à `FestiFete/RAG-LangChain` (fusion du commit initial, tags poussés) |
+| MCP AWS | ✅ serveur managé, lecture seule, point d'accès UE, configuré dans `.mcp.json` (ADR-0035) |
 
 ## P1 — Application prête pour la production
 
@@ -71,6 +72,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 **Livrables**
 - `Dockerfile` (image de base Lambda Python 3.13), registre ECR (`infra/shared`).
 - Module `rag-api` + couche `envs/dev/app` : Lambda, Function URL (auth IAM), rôle IAM au plus juste (Bedrock, S3 Vectors, SSM, journaux), plafond d'exécutions simultanées, journaux structurés.
+- **Augmentation du quota Lambda** (soumise dès la vérification du compte) puis réservation : 2 en prod, 1 en dev (ADR-0026).
 - Premier déploiement en dev (manuel, identifiants SSO).
 
 **Critère de fin** : une question envoyée à la Lambda (signée SigV4) renvoie une réponse sourcée ; démarrage à froid mesuré.
@@ -87,6 +89,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 
 **Livrables**
 - Module `observability` : alarmes (erreurs, latence, throttling, invocations), tableau de bord, AWS Budgets, notifications SNS par e-mail.
+- **Coupe-circuit budgétaire** : *AWS Budgets Action* qui attache une politique IAM interdisant Bedrock au rôle de la Lambda au-delà d'un seuil (couche 6, ADR-0026).
 - LangFuse en production : clés en SSM SecureString, environnement `prod`/`dev` distingué dans les traces.
 
 **Critère de fin** : une erreur provoquée et un seuil budgétaire de test déclenchent une alerte ; les traces de la démo apparaissent dans LangFuse.

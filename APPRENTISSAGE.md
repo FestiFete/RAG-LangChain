@@ -2284,4 +2284,43 @@ aws lambda get-account-settings
 
 ---
 
-*Prochaine étape : finir P0 (test des appels Bedrock après vérification du compte), puis P1 — application prête pour la production.*
+### Plafonner la Lambda à 1 ou 2 exécutions ? Pas encore possible
+
+La **concurrence réservée** est le seul moyen de plafonner une fonction Lambda. Mais une réservation est **retirée de la réserve commune du compte**, qui ne peut pas descendre sous 10 :
+
+| Limite du compte | Réservation | Réserve commune restante | Accepté ? |
+|---|---|---|---|
+| 10 (compte récent) | 1 ou 2 | 9 ou 8 | ❌ |
+| ≥ 12 | 2 | ≥ 10 | ✅ |
+
+**Décisions :** demander une **augmentation de quota** après la vérification du compte, puis réserver **2 en prod et 1 en dev** ; et ajouter une **6e couche** de défense : un **coupe-circuit budgétaire** (*AWS Budgets Action* qui attache une politique IAM interdisant Bedrock au rôle de la Lambda au-delà d'un seuil). Il arrête la dépense même si toutes les autres couches cèdent.
+
+### Les serveurs MCP AWS
+
+**MCP** (*Model Context Protocol*) : un protocole qui donne à un assistant de code (ici Claude Code) des **outils** supplémentaires. Le **serveur MCP AWS managé** donne accès à la documentation AWS officielle à jour, à la disponibilité des services par région et aux procédures d'AWS. Le *proxy* local signe les requêtes avec les identifiants AWS (SigV4).
+
+Configuration retenue (ADR-0035), au niveau du **projet** (`.mcp.json`, versionné) :
+
+```json
+{"mcpServers": {"aws-mcp": {"type": "stdio", "command": "uvx", "args": [
+  "--python", "3.13", "mcp-proxy-for-aws-cli@1.7.0", "https://aws-mcp.eu-central-1.api.aws/mcp",
+  "--profile", "rag-dev", "--read-only", "--metadata", "AWS_REGION=eu-west-3"]}}}
+```
+
+| Réglage | Pourquoi |
+|---|---|
+| Point d'accès Francfort | Requêtes dans l'UE |
+| `mcp-proxy-for-aws-cli@1.7.0` | Distribution recommandée, **dépendances transitives figées** (sécurité de la chaîne d'approvisionnement) ; jamais `@latest` |
+| `--read-only` | Consulter seulement ; toute modification passe par Terraform (moindre privilège, traçabilité) |
+| `--python 3.13` | Python 3.15 (installé par Homebrew avec l'AWS CLI) n'a pas de *wheel* `pydantic-core` : **la leçon de l'étape 1 revient** |
+
+Test manuel (requête MCP `initialize` puis `tools/list`) : **6 outils** en lecture seule (`search_documentation`, `read_documentation`, `get_regional_availability`, `list_regions`, `retrieve_skill`, `get_tasks`).
+
+**Pièges rencontrés :**
+1. Un serveur `aws-mcp` global existait déjà, **en échec** (aucun profil par défaut), avec `@latest` et le point d'accès américain → supprimé, remplacé par la configuration du projet.
+2. Deux serveurs de même nom dans deux portées → Claude Code signale le doublon.
+3. `uvx` choisit le **Python le plus récent** disponible, et non celui du projet.
+
+---
+
+*Prochaine étape : P1 — application prête pour la production (test des appels Bedrock dès la vérification du compte).*
