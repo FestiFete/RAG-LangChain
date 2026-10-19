@@ -1,0 +1,42 @@
+# Architecture Decision Records (ADR)
+
+Un **ADR** consigne une décision d'architecture : son **contexte**, la **décision**, les **options écartées** et ses **conséquences**. On ne modifie pas un ADR accepté : une nouvelle décision crée un nouvel ADR qui le **remplace** (statut « Remplacé par ADR-XXXX »).
+
+Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`](template.md).
+
+| ADR | Décision | Statut | Phase |
+|---|---|---|---|
+| [ADR-0001](0001-corpus-la-constitution-de-1958-version-du-8-mars-2024.md) | Corpus : la Constitution de 1958, version du 8 mars 2024 | Accepté | V1 |
+| [ADR-0002](0002-execution-100-locale-avec-ollama-qwen3-8b-bge-m3.md) | Exécution 100 % locale avec Ollama (qwen3:8b, bge-m3) | Remplacé par ADR-0022 (en production) | V1 |
+| [ADR-0003](0003-python-3-13-uv-et-environnement-virtuel-par-projet.md) | Python 3.13, uv et environnement virtuel par projet | Accepté | V1 |
+| [ADR-0004](0004-chroma-persiste-sur-disque-indexation-et-question-separees.md) | Chroma persisté sur disque, indexation et question séparées | Remplacé par ADR-0023 (en production) | V1 |
+| [ADR-0005](0005-loader-pdf-maison-avec-pypdf-abandon-de-langchain-community.md) | Loader PDF maison avec pypdf (abandon de langchain-community) | Modifié par ADR-0018 | V1 |
+| [ADR-0006](0006-decoupage-recursif-de-1000-caracteres-avec-150-de-chevauchem.md) | Découpage récursif de 1000 caractères avec 150 de chevauchement | Remplacé par ADR-0018 | V1 |
+| [ADR-0007](0007-chaine-lcel-en-deux-etapes-pour-la-v1.md) | Chaîne LCEL en deux étapes pour la V1 | Accepté | V1 |
+| [ADR-0008](0008-evaluation-par-un-jeu-de-reference-et-des-metriques-separees.md) | Évaluation par un jeu de référence et des métriques séparées | Accepté | V1 |
+| [ADR-0009](0009-k-1-pour-la-v1.md) | k = 1 pour la V1 | Accepté (V1 uniquement) | V1 |
+| [ADR-0010](0010-langgraph-pour-la-v2.md) | LangGraph pour la V2 | Accepté | V2 |
+| [ADR-0011](0011-rag-correctif-graphe-avant-l-agent-a-outils.md) | RAG correctif (graphe) avant l'agent à outils | Accepté | V3 |
+| [ADR-0012](0012-correcteur-de-pertinence-en-sortie-structuree-consigne-au-mo.md) | Correcteur de pertinence en sortie structurée, consigne « au moins une phrase » | Accepté | V3 |
+| [ADR-0013](0013-routeur-hybride-regex-pour-les-articles-llm-booleen-pour-le-.md) | Routeur hybride : regex pour les articles, LLM booléen pour le hors-sujet | Accepté | V3 |
+| [ADR-0014](0014-agent-a-outils-avec-premier-appel-impose-par-le-graphe.md) | Agent à outils avec premier appel imposé par le graphe | Accepté | V3 bis |
+| [ADR-0015](0015-langfuse-cloud-plutot-qu-auto-heberge.md) | LangFuse Cloud plutôt qu'auto-hébergé | Accepté | V4 |
+| [ADR-0016](0016-llm-juge-de-fidelite-sans-la-question-meta-evalue.md) | LLM juge de fidélité sans la question, méta-évalué | Accepté | V4 |
+| [ADR-0017](0017-refus-traites-de-facon-deterministe-dans-le-juge.md) | Refus traités de façon déterministe dans le juge | Accepté | V4 |
+| [ADR-0018](0018-decoupage-structurel-un-chunk-par-article-alineas-numerotes-.md) | Découpage structurel : un chunk par article, alinéas numérotés (pymupdf4llm) | Accepté | Piste 1 |
+| [ADR-0019](0019-rejet-de-la-recherche-hybride-bm25-embeddings.md) | Rejet de la recherche hybride BM25 + embeddings | Rejeté | Piste 1 |
+| [ADR-0020](0020-recherche-exacte-d-article-par-filtre-de-metadonnee.md) | Recherche exacte d'article par filtre de métadonnée | Accepté | Piste 1 |
+| [ADR-0021](0021-objectif-de-production-demo-publique-budget-inferieur-a-30-p.md) | Objectif de production : démo publique, budget inférieur à 30 € par mois | Accepté | Production |
+| [ADR-0022](0022-amazon-bedrock-pour-la-generation-le-juge-et-les-embeddings.md) | Amazon Bedrock pour la génération, le juge et les embeddings | Accepté | Production |
+| [ADR-0023](0023-amazon-s3-vectors-comme-base-vectorielle.md) | Amazon S3 Vectors comme base vectorielle | Accepté | Production |
+| [ADR-0024](0024-aws-lambda-image-conteneur-exposee-par-une-function-url-derr.md) | AWS Lambda (image conteneur) exposée par une Function URL derrière CloudFront (OAC) | Accepté | Production |
+| [ADR-0025](0025-interface-page-statique-sur-s3-servie-par-cloudfront.md) | Interface : page statique sur S3, servie par CloudFront | Accepté | Production |
+| [ADR-0026](0026-defense-en-profondeur-contre-les-abus-et-l-emballement-des-c.md) | Défense en profondeur contre les abus et l'emballement des coûts | Accepté | Production |
+| [ADR-0027](0027-terraform-modulaire-organise-en-couches-a-etats-separes.md) | Terraform modulaire, organisé en couches à états séparés | Accepté | Production |
+| [ADR-0028](0028-environnements-dev-et-prod-dans-un-compte-compte-parametre.md) | Environnements dev et prod dans un compte, compte paramétré | Accepté | Production |
+| [ADR-0029](0029-ci-cd-avec-github-actions-oidc-et-evaluation-avant-la-produc.md) | CI/CD avec GitHub Actions, OIDC et évaluation avant la production | Accepté | Production |
+| [ADR-0030](0030-region-aws-paris-eu-west-3.md) | Région AWS Paris (eu-west-3) | Accepté (sous réserve de vérification) | Production |
+| [ADR-0031](0031-observabilite-cloudwatch-et-langfuse-secrets-dans-ssm-parame.md) | Observabilité : CloudWatch et LangFuse, secrets dans SSM Parameter Store | Accepté | Production |
+| [ADR-0032](0032-nom-de-domaine-adresse-cloudfront-par-defaut.md) | Nom de domaine : adresse CloudFront par défaut | Accepté | Production |
+| [ADR-0033](0033-version-deployee-agent-a-outils-sur-le-decoupage-par-article.md) | Version déployée : agent à outils sur le découpage par article | Accepté (à confirmer avec Bedrock) | Production |
+| [ADR-0034](0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md) | Abstraction du fournisseur de modèles (Ollama ou Bedrock) | Accepté | Production |

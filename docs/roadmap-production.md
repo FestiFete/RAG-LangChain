@@ -1,0 +1,96 @@
+# Feuille de route : mise en production sur AWS
+
+Objectif (ADR-0021) : une **démo publique** de l'agent RAG, conforme au **AWS Well-Architected Framework**, pour **moins de 20 à 30 € par mois**. Architecture cible : [07-production-aws](architecture/07-production-aws.md).
+
+Méthode : une brique à la fois, exécutée et observée, documentée dans `APPRENTISSAGE.md`, avec un commit par étape.
+
+| Phase | Statut |
+|---|---|
+| P0. Prérequis | ⏳ En cours |
+| P1. Application prête pour la production | À faire |
+| P2. Socle Terraform et données | À faire |
+| P3. API | À faire |
+| P4. Façade web et sécurité | À faire |
+| P5. Exploitation | À faire |
+| P6. CI/CD | À faire |
+| P7. Production et audit | À faire |
+
+---
+
+## P0 — Prérequis
+
+**Livrables**
+- Outils installés : AWS CLI v2, Terraform (versions figées).
+- Connexion au compte AWS par **SSO** (identifiants temporaires).
+- Vérifications dans le compte, région `eu-west-3` (ADR-0030) :
+  - modèles Bedrock disponibles et accès accordés (Claude via profil d'inférence UE, Titan Text Embeddings V2, Cohere Embed Multilingual v3) ;
+  - disponibilité de S3 Vectors ;
+  - éligibilité au forfait gratuit CloudFront (ADR-0026).
+- Dépôt lié à `FestiFete/RAG-LangChain`.
+
+**Critère de fin** : `aws sts get-caller-identity` et `terraform version` fonctionnent ; un appel Bedrock de test répond depuis `eu-west-3`.
+
+## P1 — Application prête pour la production
+
+**Livrables**
+- Restructuration en paquet `app/` : cœur RAG (chargement, découpage, recherche, agent), point d'entrée Lambda, ingestion.
+- Configuration par **variables d'environnement** ; **abstraction du fournisseur** `ollama | bedrock` (ADR-0034).
+- Ré-indexation avec les embeddings Bedrock ; choix Titan V2 ou Cohere **par la mesure** (`compare_chunking.py` adapté).
+- Évaluation de l'agent sur Bedrock avec `experiment.py` : **comparaison avec qwen3:8b** (piste 2) ; confirmation d'ADR-0033.
+- Limites applicatives : longueur de question, nombre d'appels d'outils, `max_tokens`.
+- Tests unitaires (loader, routeur, refus, fusion d'outils).
+
+**Critère de fin** : la même base de code tourne en local (Ollama) et sur Bedrock ; scores Bedrock ≥ scores qwen3:8b.
+
+## P2 — Socle Terraform et données
+
+**Livrables**
+- `infra/bootstrap` : bucket d'état S3 (chiffré, versionné, accès public bloqué, `use_lockfile`).
+- Conventions : versions figées, `default_tags` (Project, Environment, Owner), nommage `rag-<env>-<composant>`.
+- Module `vector-store` + couche `envs/dev/data` : bucket et index S3 Vectors, paramètres SSM (contrats).
+- Ingestion du corpus dans S3 Vectors.
+- Contrôles : `terraform fmt`, `validate`, `tflint`, `checkov`, `terraform-docs`, pre-commit.
+
+**Critère de fin** : `terraform plan` sans changement après `apply` ; recherche S3 Vectors identique à la recherche locale.
+
+## P3 — API
+
+**Livrables**
+- `Dockerfile` (image de base Lambda Python 3.13), registre ECR (`infra/shared`).
+- Module `rag-api` + couche `envs/dev/app` : Lambda, Function URL (auth IAM), rôle IAM au plus juste (Bedrock, S3 Vectors, SSM, journaux), plafond d'exécutions simultanées, journaux structurés.
+- Premier déploiement en dev (manuel, identifiants SSO).
+
+**Critère de fin** : une question envoyée à la Lambda (signée SigV4) renvoie une réponse sourcée ; démarrage à froid mesuré.
+
+## P4 — Façade web et sécurité
+
+**Livrables**
+- Page statique (question, réponse, sources, mention de confidentialité) ; empreinte SHA-256 du corps pour les POST (OAC).
+- Module `frontend` + couche `envs/dev/edge` : bucket privé, CloudFront, OAC vers S3 et vers la Function URL, WAF (limitation par IP, règles managées), forfait CloudFront si éligible.
+
+**Critère de fin** : la démo fonctionne via l'URL CloudFront ; un appel direct à la Function URL est refusé ; un dépassement de la limite par IP est bloqué.
+
+## P5 — Exploitation
+
+**Livrables**
+- Module `observability` : alarmes (erreurs, latence, throttling, invocations), tableau de bord, AWS Budgets, notifications SNS par e-mail.
+- LangFuse en production : clés en SSM SecureString, environnement `prod`/`dev` distingué dans les traces.
+
+**Critère de fin** : une erreur provoquée et un seuil budgétaire de test déclenchent une alerte ; les traces de la démo apparaissent dans LangFuse.
+
+## P6 — CI/CD
+
+**Livrables**
+- Module `github-oidc` : fournisseur OIDC et rôles de déploiement (plan en lecture seule pour les PR, déploiement pour `main`).
+- Workflows GitHub Actions : contrôles et `terraform plan` sur PR ; build, déploiement dev et **évaluation** sur `main` ; prod après validation manuelle.
+
+**Critère de fin** : une PR affiche son plan ; une régression de qualité bloque le déploiement en prod.
+
+## P7 — Production et audit
+
+**Livrables**
+- `envs/prod` (mêmes modules, autres valeurs) ; déploiement via la CI.
+- **Audit Well-Architected** de l'infrastructure avec la compétence `audit-waf`, corrections prioritaires.
+- Documentation finale : exploitation, coûts constatés, limites connues.
+
+**Critère de fin** : la démo est en ligne en prod ; le rapport d'audit et ses suites sont documentés.

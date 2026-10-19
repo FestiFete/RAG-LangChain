@@ -31,6 +31,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [17. Piste 1.1 — Découpage structurel par article](#17-piste-11--découpage-structurel-par-article)
 - [18. Piste 1.2 — La recherche hybride (un résultat négatif)](#18-piste-12--la-recherche-hybride-un-résultat-négatif)
 - [19. Piste 1.3 — Filtre de métadonnée et bilan de la piste 1](#19-piste-13--filtre-de-métadonnée-et-bilan-de-la-piste-1)
+- [20. Production — Cadrage et documentation d'architecture](#20-production--cadrage-et-documentation-darchitecture)
 
 ---
 
@@ -2182,4 +2183,45 @@ def lookup_article(state):
 
 ---
 
-*Prochaine piste : 2 — un modèle plus capable (génération et/ou juge), comparé à qwen3:8b.*
+*La piste 2 (modèle plus capable) est intégrée à la mise en production (phase P1, Amazon Bedrock).*
+
+---
+
+# Mise en production sur AWS
+
+## 20. Production — Cadrage et documentation d'architecture
+
+**Documentation :** [`docs/`](docs/README.md) : [historique](docs/historique.md), [feuille de route](docs/roadmap-production.md), [architecture en Mermaid](docs/architecture/README.md), [34 ADR](docs/adr/README.md).
+
+### Concept : le AWS Well-Architected Framework
+
+Un cadre d'AWS pour évaluer une architecture selon **6 piliers** : excellence opérationnelle, sécurité, fiabilité, efficacité des performances, optimisation des coûts et durabilité. Les piliers sont **en tension** (la haute disponibilité coûte cher) : il faut d'abord fixer l'**objectif** pour arbitrer.
+
+### Concept : les ADR (*Architecture Decision Records*)
+
+Une fiche par décision : **contexte**, **décision**, **options écartées**, **conséquences**. Un ADR accepté n'est jamais réécrit : une nouvelle décision crée un nouvel ADR qui le **remplace**. On garde ainsi la trace du *pourquoi*, qui disparaît sinon avec le temps (cf. [ADR-0002](docs/adr/0002-execution-100-locale-avec-ollama-qwen3-8b-bge-m3.md), remplacé en production par [ADR-0022](docs/adr/0022-amazon-bedrock-pour-la-generation-le-juge-et-les-embeddings.md)).
+
+### Le cadrage en 11 questions
+
+| # | Question | Décision | ADR |
+|---|---|---|---|
+| 1 | Objectif | Démo publique, budget < 20-30 €/mois | 0021 |
+| 2 | Modèles | Amazon Bedrock | 0022 |
+| 3 | Base vectorielle | Amazon S3 Vectors | 0023 |
+| 4, 6 | Exécution | Lambda (conteneur) + Function URL derrière CloudFront (OAC), sans API Gateway | 0024 |
+| 5 | Interface | Page statique S3 + CloudFront | 0025 |
+| 6 | Abus et coûts | Défense en profondeur (WAF, origine verrouillée, plafond, limites, budgets) | 0026 |
+| 7 | Infrastructure | Terraform modulaire en couches à états séparés | 0027 |
+| 8 | Environnements | Dev + prod dans un compte, compte paramétré | 0028 |
+| 9 | CI/CD | GitHub Actions + OIDC + évaluation avant la prod | 0029 |
+| 10 | Région | Paris (`eu-west-3`), sous réserve de vérification | 0030 |
+| 11 | Observabilité | CloudWatch + LangFuse, secrets en SSM | 0031 |
+
+> **Leçons du cadrage :**
+> 1. **Chaque choix du prototype doit être requestionné en production** : Ollama (~700 €/mois de GPU), Chroma (un seul serveur), `.env` (secrets en clair).
+> 2. **Vérifier l'état actuel des services** plutôt que se fier à ses souvenirs : S3 Vectors (disponible depuis fin 2025) et le **forfait gratuit CloudFront incluant WAF** ont changé l'équation des coûts.
+> 3. **Revenir sur une décision quand une nouvelle information la rend redondante** : API Gateway a été retiré au profit d'une Function URL, une fois CloudFront et WAF placés en façade.
+
+---
+
+*Prochaine étape : P0 — prérequis (outils, connexion AWS, vérifications dans le compte).*
