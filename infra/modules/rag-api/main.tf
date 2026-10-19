@@ -1,0 +1,123 @@
+# Module « rag-api » : la Lambda de l'agent, son rôle IAM au plus juste, ses journaux et sa Function URL
+# (ADR-0024, ADR-0047). Il ne connaît ni l'environnement ni le compte : tout lui est passé en paramètres.
+
+data "aws_caller_identity" "current" {}
+
+# --- Journaux ------------------------------------------------------------------------------------------
+# Créé par Terraform (et non par Lambda au premier appel) : la conservation est maîtrisée, et le rôle n'a pas
+# besoin du droit logs:CreateLogGroup.
+resource "aws_cloudwatch_log_group" "this" {
+  name              = "/aws/lambda/${var.function_name}"
+  retention_in_days = var.log_retention_days
+
+  # checkov:skip=CKV_AWS_158:Chiffrement par défaut de CloudWatch Logs ; aucune donnée personnelle journalisée (longueur de la question, pas son contenu) ; clé KMS dédiée ~1 $/mois.
+  # checkov:skip=CKV_AWS_338:Conservation courte voulue (minimisation des données, coût) ; les métriques et alarmes (P5) gardent l'historique utile.
+}
+
+# --- Rôle d'exécution -------------------------------------------------------------------------------------
+data "aws_iam_policy_document" "assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+
+    # Confused deputy : seul le service Lambda agissant pour CE compte peut endosser le rôle.
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name               = var.function_name
+  description        = "Rôle d'exécution de la Lambda ${var.function_name} (moindre privilège)"
+  assume_role_policy = data.aws_iam_policy_document.assume.json
+}
+
+data "aws_iam_policy_document" "permissions" {
+  statement {
+    sid       = "WriteOwnLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.this.arn}:*"]
+  }
+
+  # Converse et les embeddings passent par un profil d'inférence (eu.…) …
+  statement {
+    sid       = "InvokeViaInferenceProfiles"
+    actions   = ["bedrock:InvokeModel"]
+    resources = var.bedrock_inference_profile_arns
+  }
+
+  # … qui route vers le modèle dans l'une des régions du profil : il faut aussi le droit sur le modèle,
+  # mais UNIQUEMENT quand l'appel passe par l'un de nos profils (pas d'appel direct au modèle).
+  statement {
+    sid       = "InvokeFoundationModelsOnlyThroughProfiles"
+    actions   = ["bedrock:InvokeModel"]
+    resources = var.bedrock_foundation_model_arns
+
+    condition {
+      test     = "StringLike"
+      variable = "bedrock:InferenceProfileArn"
+      values   = var.bedrock_inference_profile_arns
+    }
+  }
+
+  # Recherche filtrée avec métadonnées : QueryVectors + GetVectors (exigé dès que filtre ou métadonnées).
+  statement {
+    sid       = "QueryVectorIndex"
+    actions   = ["s3vectors:QueryVectors", "s3vectors:GetVectors"]
+    resources = [var.vector_index_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "this" {
+  name   = "least-privilege"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.permissions.json
+}
+
+# --- Fonction ---------------------------------------------------------------------------------------------
+resource "aws_lambda_function" "this" {
+  function_name = var.function_name
+  description   = "Agent RAG sur la Constitution de 1958 (rag_app.handler)"
+  role          = aws_iam_role.this.arn
+  package_type  = "Image"
+  image_uri     = var.image_uri
+  architectures = [var.architecture]
+  memory_size   = var.memory_size
+  timeout       = var.timeout
+
+  # -1 = pas de réservation (le provider l'exprime ainsi) ; sinon, N exécutions réservées et plafonnées.
+  # Risque accepté (ADR-0043) : null tant que le quota du compte est à 10 ; la limite du compte plafonne alors.
+  reserved_concurrent_executions = coalesce(var.reserved_concurrency, -1)
+
+  environment {
+    variables = var.environment_variables
+  }
+
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.this.name
+  }
+
+  # checkov:skip=CKV_AWS_116:Invocation synchrone (Function URL) : une file de lettres mortes ne sert qu'aux invocations asynchrones.
+  # checkov:skip=CKV_AWS_117:Aucune ressource privée à joindre ; un VPC imposerait NAT ou points de terminaison (coût) sans gain.
+  # checkov:skip=CKV_AWS_173:Variables d'environnement sans secret (identifiants de modèles, noms de ressources) ; les secrets iront dans SSM SecureString (P5).
+  # checkov:skip=CKV_AWS_272:La signature de code ne s'applique pas aux images de conteneur ; intégrité garantie par l'empreinte sha256.
+  # checkov:skip=CKV_AWS_50:Traces applicatives par LangFuse (P5) ; X-Ray sans instrumentation du SDK n'apporterait que la durée globale.
+
+  depends_on = [aws_iam_role_policy.this] # les droits existent avant la première invocation
+}
+
+# --- Function URL -----------------------------------------------------------------------------------------
+# Authentification IAM : un appel non signé est refusé. En P4, seul CloudFront (OAC) aura le droit de l'appeler.
+resource "aws_lambda_function_url" "this" {
+  function_name      = aws_lambda_function.this.function_name
+  authorization_type = "AWS_IAM"
+  invoke_mode        = "BUFFERED" # réponse complète, sans streaming (ADR-0039)
+}

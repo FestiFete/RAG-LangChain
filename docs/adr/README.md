@@ -52,3 +52,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0044](0044-registre-d-images-ecr-partage-etiquettes-immuables.md) | Registre d'images : un dépôt ECR partagé, étiquettes immuables | Accepté | Production (P3.2) |
 | [ADR-0045](0045-image-lambda-arm64-dependances-de-production-separees.md) | Image de la Lambda : ARM64, base figée, dépendances de production séparées | Accepté | Production (P3.3) |
 | [ADR-0046](0046-refus-pur-sans-sources-regle-deterministe.md) | Refus pur sans sources : règle déterministe | Accepté | Production (P3.3 bis) |
+| [ADR-0047](0047-module-rag-api-iam-au-plus-juste-function-url-iam-image-par-empreinte.md) | Module `rag-api` : IAM au plus juste, Function URL IAM, image par empreinte | Accepté | Production (P3.4) |

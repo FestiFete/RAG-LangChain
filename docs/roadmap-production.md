@@ -97,7 +97,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P3.2 Registre ECR (`infra/shared`) | ✅ dépôt `rag-api` (immuable, analyse à l'envoi, KMS `aws/ecr`, cycle de vie, politique Lambda `rag-*`), contrat `/rag/shared/container-registry/*`, « No changes » (ADR-0044) |
 | P3.3 `Dockerfile` (image Lambda Python 3.13, ARM) | ✅ dépendances de production séparées (49 paquets sur 128), image ARM64 de 256 Mo, testée avec l'émulateur Lambda, envoyée dans ECR `rag-api:ce74cf2fd7b9` (construction reproductible ; système : 12 CVE élevées dans la base AWS, Python : 0) (ADR-0045) |
 | P3.3 bis Refus sans sources | ✅ refus pur (sans citation après la phrase de refus) → phrase seule, sans sources ; évaluation inchangée (100 %, 13/13, 10/10), 42 tests (ADR-0046) |
-| P3.4 Module `rag-api` + couche `envs/dev/app` | À faire |
+| P3.4 Module `rag-api` + couche `envs/dev/app` | ✅ `rag-dev-api` (ARM64, 1024 Mo, image par empreinte), rôle IAM à 4 droits (Bedrock `eu-*` via profils, index S3 Vectors), Function URL IAM (non signé → 403), contrat `/rag/dev/api/*`, « No changes » (ADR-0047) |
 | P3.5 Déploiement dev, requête signée, démarrage à froid | À faire |
 
 ## P4 — Façade web et sécurité

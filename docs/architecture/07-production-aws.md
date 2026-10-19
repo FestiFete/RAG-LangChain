@@ -83,6 +83,24 @@ flowchart TD
     E --> F["6. Coupe-circuit : Budgets Action → politique IAM qui interdit Bedrock"]
 ```
 
+## Rôle IAM de la Lambda (P3.4, ADR-0047)
+
+```mermaid
+flowchart LR
+    L["Lambda rag-dev-api<br/>rôle rag-dev-api"]
+    subgraph autorise["Autorisé, et rien d'autre"]
+        LG["Groupe de journaux<br/>/aws/lambda/rag-dev-api<br/>CreateLogStream, PutLogEvents"]
+        IP["Profils d'inférence eu.<br/>Haiku 4.5, Cohere Embed v4<br/>InvokeModel"]
+        FM["Modèles eu-* uniquement<br/>InvokeModel SI via nos profils"]
+        IX["Index S3 Vectors<br/>constitution-articles<br/>QueryVectors, GetVectors"]
+    end
+    L --> LG & IP & IX
+    IP -->|"routage dans l'UE"| FM
+    X["Appel direct à un modèle,<br/>région hors UE, autre index,<br/>autre groupe de journaux"]
+    L -.->|refusé| X
+    U["Appel non signé<br/>à la Function URL"] -.->|403| L
+```
+
 ## Organisation Terraform (ADR-0027, ADR-0028)
 
 ```mermaid

@@ -3083,4 +3083,74 @@ Après correction : évaluation **100 % / 13/13 / 10/10**, tarte tatin → refus
 
 ---
 
-*Prochaine étape : P3.4 — le module `rag-api` et la couche `envs/dev/app` (Lambda, rôle IAM au plus juste, Function URL).*
+## 34. P3.4 — La Lambda, son rôle IAM et sa Function URL
+
+**Code :** [`infra/modules/rag-api/`](infra/modules/rag-api/), [`infra/envs/dev/app/`](infra/envs/dev/app/) · **ADR :** [0047](docs/adr/0047-module-rag-api-iam-au-plus-juste-function-url-iam-image-par-empreinte.md) · **Schéma :** [rôle IAM](docs/architecture/07-production-aws.md#rôle-iam-de-la-lambda-p34-adr-0047)
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/envs/dev/app init
+terraform -chdir=infra/envs/dev/app plan -out=app.tfplan
+terraform -chdir=infra/envs/dev/app apply app.tfplan
+```
+
+### Le concept : rôle d'exécution et moindre privilège
+
+Une Lambda n'a **aucun droit** par elle-même : elle **endosse un rôle IAM** à chaque exécution. Deux documents :
+
+| Document | Question | Ici |
+|---|---|---|
+| **Politique de confiance** | **Qui** peut endosser le rôle ? | `lambda.amazonaws.com`, pour **ce compte** (`aws:SourceAccount`) |
+| **Politique de permissions** | **Que** peut faire celui qui l'endosse ? | 4 déclarations, chacune sur des ressources nommées |
+
+**Moindre privilège** : on n'accorde que ce que le code appelle réellement. Les politiques gérées « pratiques » (`AmazonBedrockFullAccess`) donnent accès à **tous** les modèles et **toutes** les ressources : si la fonction était compromise (injection de prompt, dépendance piégée), l'attaquant hériterait de tout.
+
+### Le piège des profils d'inférence
+
+Un appel à `eu.anthropic.claude-haiku-4-5…` passe par un **profil d'inférence**, qui **route** vers le modèle dans l'une des 6 régions européennes (Paris, Irlande, Francfort, Stockholm, Milan, Espagne). IAM vérifie **les deux** : le droit sur le profil **et** le droit sur le modèle dans la région choisie. D'où deux déclarations :
+
+```hcl
+resources = ["arn:aws:bedrock:eu-west-3:<compte>:inference-profile/eu.anthropic.claude-haiku-4-5-…"]
+
+resources = ["arn:aws:bedrock:eu-*::foundation-model/anthropic.claude-haiku-4-5-…"]
+condition { variable = "bedrock:InferenceProfileArn"  values = [<nos profils>] }
+```
+
+- `eu-*` : **la résidence européenne est imposée par IAM**. Si un profil routait un jour hors d'Europe, l'appel serait refusé.
+- la condition : le modèle n'est appelable **qu'à travers nos profils**, jamais directement.
+
+### S3 Vectors : deux droits pour une recherche
+
+`QueryVectors` suffit pour une recherche brute ; dès qu'on **filtre** ou qu'on demande les **métadonnées** (le texte du chunk est une métadonnée, ADR-0042), S3 Vectors exige aussi `GetVectors`. Les deux, sur **l'index** seul (pas sur le bucket).
+
+### Function URL en authentification IAM
+
+La Function URL est une adresse HTTPS propre à la fonction. En `AWS_IAM`, chaque requête doit être **signée** (SigV4) par une identité autorisée : un `curl` anonyme reçoit **403**. En P4, seul CloudFront (OAC) aura ce droit : tout visiteur passera par le WAF.
+
+### Déployer une image : étiquette → empreinte
+
+```hcl
+# terraform.tfvars
+image_tag = "fa84b260431c"
+```
+
+`data "aws_ecr_image"` résout l'étiquette en **empreinte** au moment du plan : la fonction référence `rag-api@sha256:df73…`. Une étiquette inexistante fait **échouer le plan** ; un changement d'image apparaît en clair. **Déployer = changer cette ligne dans un commit** ; revenir en arrière = revenir au commit précédent.
+
+### Ce qu'on observe
+
+- Plan : **10 ressources** ; checkov 30 réussis, **7 exceptions** justifiées dans le code. Vérification : sans elles, exactement 7 contrôles échouent ; une 8ᵉ exception prévue (`CKV_AWS_115`, réservation) était **inutile** → retirée.
+- `apply` en ~30 s (dont 28 s pour la fonction : Lambda prépare et met en cache l'image).
+- Fonction `Active`, `arm64`, 1024 Mo ; appel **non signé → 403** ; plans suivants des couches `app` et `shared` : **« No changes »** (la politique du dépôt déclarée en P3.2 a suffi : Lambda n'y a rien ajouté).
+- Contrat publié : `/rag/dev/api/{function-name,function-arn,function-url,role-name,log-group}`.
+
+> **Pièges :**
+> 1. **Toute valeur SSM lue est marquée sensible** par le fournisseur, même de type `String` : le plan masque alors les variables d'environnement et une sortie qui en dépend fait **échouer** le plan (« Output refers to sensitive values »). Nos contrats sont non secrets par conception : `nonsensitive()`.
+> 2. Oublier le droit sur le **modèle de fondation** : l'appel via le profil échoue avec `AccessDeniedException`, alors que le droit sur le profil est bien là.
+> 3. Laisser Lambda créer son groupe de journaux : conservation **illimitée** par défaut, et il faut le droit `CreateLogGroup`.
+> 4. Une exception checkov sur un contrôle qui **réussit** est trompeuse : vérifier en retirant les exceptions.
+
+> **Exercice :** dans la console IAM, ouvre le rôle `rag-dev-api` → *Permissions* → *Simulate* (IAM Policy Simulator) : simule `bedrock:InvokeModel` sur `arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`. Résultat attendu : **refusé**.
+
+---
+
+*Prochaine étape : P3.5 — appel signé à la Function URL, mesure du démarrage à froid, lecture des journaux.*
