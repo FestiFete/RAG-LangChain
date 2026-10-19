@@ -6,8 +6,8 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 
 | Phase | Statut |
 |---|---|
-| P0. Prérequis | ⏳ En cours (appels Bedrock en attente de la vérification du compte) |
-| P1. Application prête pour la production | ⏳ En cours (P1.1 ✅) |
+| P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) |
+| P1. Application prête pour la production | ⏳ En cours (P1.1 ✅, P1.2 ✅) |
 | P2. Socle Terraform et données | À faire |
 | P3. API | À faire |
 | P4. Façade web et sécurité | À faire |
@@ -37,7 +37,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Outils | ✅ AWS CLI 2.38.1, Terraform 1.16.6 |
 | Identité | ✅ IAM Identity Center activé (avec AWS Organizations), profil SSO `rag-dev`, rôle AdministratorAccess |
 | Modèles Bedrock (`eu-west-3`) | ✅ Claude Haiku 5.5 et Sonnet 5.5 via profils `eu.` ; Titan Text Embeddings V2 et Cohere Embed Multilingual v3 en région ; Cohere Embed v4 via profil `eu.` |
-| Appels Bedrock | ⏳ `AccessDeniedException` : compte en cours de vérification (< 2 h annoncées) |
+| Appels Bedrock | ✅ après vérification du compte : Haiku 4.5, Sonnet 4.6, embeddings ; ❌ Claude 5.5 « not available for this account » (formulaire de cas d'usage Anthropic à soumettre) |
 | S3 Vectors | ✅ accessible en `eu-west-3` |
 | Offre du compte | ✅ `PAID` : éligible au forfait gratuit CloudFront |
 | Lambda | ⚠️ 10 exécutions simultanées pour le compte : réservation impossible → **demande d'augmentation de quota en P3** |
@@ -59,8 +59,8 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Brique | Statut |
 |---|---|
 | P1.1 Paquet `src/rag_app`, configuration `RAG_*`, fournisseurs, tests | ✅ 19 tests ; `evaluate.py app` : recherche 100 %, mots-clés 92 %, citations 11/11 (ADR-0036) |
-| P1.2 Choix de l'embedding Bedrock par la mesure | À faire (vérification du compte) |
-| P1.3 Évaluation de Claude Haiku / Sonnet 5.5 face à qwen3:8b | À faire (vérification du compte) |
+| P1.2 Choix de l'embedding Bedrock par la mesure | ✅ Cohere Embed v4 (`eu.`) : Hit@4 17/17, MRR 0.91 sur le jeu difficile (ADR-0037) |
+| P1.3 Évaluation de Claude Haiku 4.5 / Sonnet 4.6 face à qwen3:8b | À faire (les modèles 5.5 attendent le formulaire Anthropic) |
 | P1.4 Point d'entrée Lambda et limites | À faire |
 
 ## P2 — Socle Terraform et données

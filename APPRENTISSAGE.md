@@ -34,6 +34,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [20. Production — Cadrage et documentation d'architecture](#20-production--cadrage-et-documentation-darchitecture)
 - [21. P0 — Prérequis : outils, identité AWS, vérifications](#21-p0--prérequis--outils-identité-aws-vérifications)
 - [22. P1.1 — Le paquet de production `rag_app`](#22-p11--le-paquet-de-production-rag_app)
+- [23. P1.2 — Choisir l'embedding Bedrock par la mesure](#23-p12--choisir-lembedding-bedrock-par-la-mesure)
 
 ---
 
@@ -2385,4 +2386,54 @@ RÉSULTATS — paquet rag_app (agent à outils)
 
 ---
 
-*Prochaine étape : P1.2 et P1.3 (Bedrock, dès la vérification du compte), ou P1.4 (point d'entrée Lambda) en attendant.*
+## 23. P1.2 — Choisir l'embedding Bedrock par la mesure
+
+**Script :** [`compare_embeddings.py`](compare_embeddings.py) · **Jeu difficile :** [`retrieval_hard.json`](retrieval_hard.json) · **ADR :** [0037](docs/adr/0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md)
+
+### Bedrock disponible… presque
+
+Après la vérification du compte : **Haiku 4.5, Sonnet 4.6 et les embeddings répondent** ; **Claude Haiku 5.5 et Sonnet 5.5 renvoient « not available for this account »**, et `aws bedrock get-use-case-for-model-access` indique que le **formulaire de cas d'usage Anthropic** n'a pas été rempli. Décision : travailler avec **Haiku 4.5 et Sonnet 4.6** pour l'instant.
+
+### Indexer avec plusieurs modèles, sans toucher au code
+
+```bash
+export RAG_MODEL_PROVIDER=bedrock RAG_AWS_PROFILE=rag-dev
+RAG_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 RAG_COLLECTION=constitution_titan_v2 uv run python -m rag_app.ingest
+RAG_EMBEDDING_MODEL=eu.cohere.embed-v4:0        RAG_COLLECTION=constitution_cohere_v4 uv run python -m rag_app.ingest
+```
+
+C'est le bénéfice direct de P1.1 : **une configuration par variables d'environnement**.
+
+### Trois pièges rencontrés
+
+1. **Les similarités ne se comparent pas d'un modèle à l'autre.** Titan donne 0.855 et Cohere 0.690 pour le même couple question/article : chaque modèle a son échelle. Seuls les **classements** (Hit@k, MRR) se comparent.
+2. **Chaque modèle a une taille d'entrée maximale.** Cohere Multilingual v3 accepte **512 tokens** (LangChain refuse au-delà de 2048 caractères) : nos articles les plus longs dépassaient. **Le découpage et l'embedding ne se choisissent pas indépendamment.** Pour le mesurer quand même, un adaptateur `TruncatingEmbeddings` tronque le texte **à vectoriser** tout en stockant le texte complet.
+3. **zsh ne découpe pas une variable en mots** comme bash (`set -- $pair`) : le nom de collection arrivait vide.
+
+### Un jeu de test trop facile ne départage pas
+
+| Modèle | Jeu de référence (11) Hit@1 | Jeu difficile (17) Hit@1 | Hit@4 | MRR | Latence |
+|---|---|---|---|---|---|
+| bge-m3 (local) | 10/11 | 10/17 | 16/17 | 0.75 | 18 ms |
+| Titan V2 | 10/11 | 11/17 | 14/17 | 0.73 | 86 ms |
+| Cohere Multilingual v3 | 10/11 | **14/17** | **17/17** | 0.90 | 145 ms |
+| **Cohere Embed v4** (`eu.`) | **11/11** | **14/17** | **17/17** | **0.91** | 200 ms |
+
+Le **jeu difficile** (paraphrases éloignées du texte, 5 questions en anglais, articles attendus **vérifiés automatiquement** dans le texte) révèle des écarts invisibles sur le jeu de référence :
+
+1. **Les modèles Cohere surclassent Titan** sur les paraphrases, et ramènent **toujours** le bon article dans les 4 premiers (17/17) : c'est ce que reçoit l'agent.
+2. **Titan est faible en anglais** (« How can the constitution be amended? » raté).
+3. **Les articles longs restent difficiles pour tous** (« rip », article 11, raté en #1 par les quatre modèles).
+
+### La décision : Cohere Embed v4
+
+À qualité égale avec Cohere v3 (MRR 0.91 contre 0.90), v4 **supprime la contrainte de taille** (128 000 tokens), appartient à la génération actuelle, et garde les données dans l'UE (profil `eu.`). Coût : +55 ms par question et une politique IAM qui doit autoriser **le profil d'inférence et le modèle dans toutes les régions du profil**.
+
+> **Leçons :**
+> 1. **Construire un jeu de test qui départage** : si tous les candidats réussissent, la mesure ne dit rien.
+> 2. **Vérifier la taille d'entrée du modèle d'embedding** avant de fixer la taille des chunks.
+> 3. **Comparer des classements, pas des scores bruts**, entre modèles différents.
+
+---
+
+*Prochaine étape : P1.3 — évaluer l'agent avec Claude Haiku 4.5 et Sonnet 4.6 (embeddings Cohere v4) face à qwen3:8b.*
