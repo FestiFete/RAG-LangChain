@@ -2,7 +2,7 @@
 
 | Statut | Date | Phase |
 |---|---|---|
-| Accepté | 2026-10-19 | Production (P4.2) |
+| Accepté (modifié par ADR-0051 : politiques gérées, CSP dans la page, `PriceClass_All`, pour le forfait gratuit) | 2026-10-19 | Production (P4.2) |
 
 ## Contexte
 

@@ -26,6 +26,8 @@ La démo publique (ADR-0021) a besoin d'une page : un champ de question, la rép
 | `innerHTML` + convertisseur Markdown | Une injection de prompt pourrait faire produire du HTML actif (XSS) |
 | Appeler la Function URL directement depuis le navigateur | Contourne CloudFront et le WAF ; CORS à gérer |
 
+*Précision (P4.3, ADR-0051) : la CSP est servie dans la page (`<meta http-equiv="Content-Security-Policy">`), le forfait CloudFront gratuit n'acceptant pas d'en-têtes personnalisés.*
+
 ## Conséquences
 
 - + Aucune dépendance à mettre à jour ; page de ~10 Ko

@@ -55,4 +55,5 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0047](0047-module-rag-api-iam-au-plus-juste-function-url-iam-image-par-empreinte.md) | Module `rag-api` : IAM au plus juste, Function URL IAM, image par empreinte | Accepté | Production (P3.4) |
 | [ADR-0048](0048-memoire-lambda-1024-mo-conservee-apres-mesure.md) | Mémoire de la Lambda : 1024 Mo conservés après mesure | Accepté | Production (P3.5) |
 | [ADR-0049](0049-page-de-demonstration-statique-sans-framework.md) | Page de démonstration : statique, sans framework, rendu sans HTML | Accepté | Production (P4.1) |
-| [ADR-0050](0050-facade-cloudfront-deux-origines-privees-oac-en-tetes-de-securite.md) | Façade CloudFront : deux origines privées (OAC), en-têtes de sécurité | Accepté | Production (P4.2) |
+| [ADR-0050](0050-facade-cloudfront-deux-origines-privees-oac-en-tetes-de-securite.md) | Façade CloudFront : deux origines privées (OAC), en-têtes de sécurité | Accepté (modifié par ADR-0051) | Production (P4.2) |
+| [ADR-0051](0051-waf-et-forfait-cloudfront-gratuit.md) | WAF et forfait CloudFront gratuit | Accepté (modifie ADR-0050) | Production (P4.3) |

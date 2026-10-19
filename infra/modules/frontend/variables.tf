@@ -46,13 +46,7 @@ variable "web_acl_arn" {
 }
 
 variable "price_class" {
-  description = "Points de présence utilisés (PriceClass_100 : Europe et Amérique du Nord, les moins chers)."
+  description = "Points de présence (PriceClass_100 : Europe et Amérique du Nord ; PriceClass_All exigé par les forfaits à prix fixe)."
   type        = string
   default     = "PriceClass_100"
-}
-
-variable "site_default_ttl" {
-  description = "Durée de cache (s) des fichiers de la page : une nouvelle version est visible au plus tard après ce délai."
-  type        = number
-  default     = 300
 }

@@ -133,6 +133,7 @@ flowchart TB
         M4["observability"]
         M5["github-oidc"]
         M6["container-registry"]
+        M7["web-acl"]
     end
 
     BS["infra/bootstrap<br/>bucket d'état (amorcé en local, puis migré)"]
@@ -149,7 +150,7 @@ flowchart TB
 
     M1 -.-> D1 & P1
     M2 -.-> D2 & P2
-    M3 -.-> D3 & P3
+    M3 & M7 -.-> D3 & P3
     M4 -.-> D4 & P4
     M5 & M6 -.-> SH
     BS --> SH --> dev & prod

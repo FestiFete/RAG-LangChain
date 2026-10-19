@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- CSP dans la page : le forfait CloudFront gratuit n'accepte pas d'en-têtes personnalisés (ADR-0051).
+       Rien n'est autorisé par défaut ; scripts, styles et appels réseau : uniquement ce site. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'">
   <title>Constitution 1958 — Assistant</title>
   <meta name="description" content="Posez une question sur la Constitution française de 1958 : réponse sourcée par article.">
   <link rel="icon" href="data:,">

@@ -3389,4 +3389,72 @@ Sans exception : 5 contrôles échouent, chacun justifié (journaux CloudFront, 
 
 ---
 
-*Prochaine étape : P4.3 — le WAF (limite par IP, règles managées) et le forfait CloudFront.*
+## 38. P4.3 — Le WAF et le forfait CloudFront gratuit
+
+**Code :** [`infra/modules/web-acl/`](infra/modules/web-acl/), [`infra/envs/dev/edge/`](infra/envs/dev/edge/) (`imports.tf`), [`scripts/invalidate-web.sh`](scripts/invalidate-web.sh) · **ADR :** [0051](docs/adr/0051-waf-et-forfait-cloudfront-gratuit.md)
+
+### Le concept : un pare-feu applicatif devant CloudFront
+
+Un **WAF** (*Web Application Firewall*) inspecte chaque requête **au point de présence**, avant qu'elle n'atteigne le cache ou l'origine, et la bloque selon des **règles** :
+
+| Priorité | Règle | Effet |
+|---|---|---|
+| 0 | `AWSManagedRulesAmazonIpReputationList` | bloque les adresses connues d'AWS pour des activités malveillantes |
+| 1 | `rate-limit` : 30 requêtes par IP sur 5 min | borne la dépense Bedrock d'un même visiteur ; arrête les inondations |
+| 2 | `AWSManagedRulesCommonRuleSet` | règles OWASP courantes (XSS, injections, tailles excessives) |
+| 3 | `AWSManagedRulesKnownBadInputsRuleSet` | charges malveillantes connues (Log4Shell…) |
+
+**Pourquoi us-east-1 ?** CloudFront est un service **mondial**, administré depuis us-east-1 : un WAF de portée `CLOUDFRONT` doit y être créé (d'où un second fournisseur `aws.us_east_1`). Les requêtes sont pourtant inspectées **au plus près du visiteur** ; seules la configuration, les métriques et les échantillons de requêtes (IP, URL, en-têtes, conservés 3 h) sont en us-east-1.
+
+### Le forfait gratuit : 0 $ pour CDN + WAF, sous conditions
+
+En paiement à l'usage, ce WAF coûterait ≈ 10 $/mois. Le **forfait CloudFront Free** inclut CDN + WAF à 0 $, **sans dépassement facturé** (1 M de requêtes, 100 Go par mois ; les requêtes bloquées ne comptent pas). Mais il impose des contraintes, découvertes une à une :
+
+| Étape | Erreur | Cause | Correction |
+|---|---|---|---|
+| 1 | « not eligible » (distribution **et** WAF) | politiques de cache et d'en-têtes **personnalisées** (forfait Free : politiques gérées seulement) | `Managed-CachingOptimized`, `Managed-SecurityHeadersPolicy`, **CSP dans la page** (`<meta>`) |
+| 2 | Terraform : `CachePolicyInUse` (409) | Terraform supprimait les anciennes politiques **avant** que la distribution ne cesse de les utiliser | deux temps : `apply -target` sur la distribution, puis le reste |
+| 3 | « not eligible » (distribution et WAF) | console : « configuration not available in this tier: **byte match** » (la limite restreinte à `/api/`) | une seule limite, tous chemins |
+| 4 | « not eligible » (distribution seule) ; la console, elle, accepte | ? | souscription dans la console, puis **import** |
+| 5 | le plan d'import veut remettre `PriceClass_100` | la console avait **silencieusement** passé la distribution en `PriceClass_All` : c'était la cause de l'étape 4 | `price_class = "PriceClass_All"` dans le code |
+
+Résultat : forfait **`ACTIVE`**, WAF de **927 WCU**, plans « No changes » sur `edge`, `app` et `shared`.
+
+### Importer une ressource dans Terraform
+
+Une ressource créée **hors de Terraform** (ici, l'abonnement souscrit dans la console) peut être **importée** : Terraform l'inscrit dans son état et la gère ensuite comme les autres. Depuis Terraform 1.5, l'import est **déclaratif** et apparaît dans le plan :
+
+```hcl
+import {
+  to = aws_pricingplanmanager_subscription.cloudfront[0]
+  id = "arn:aws:pricingplanmanager::069295248429:subscription:sub_…"
+}
+```
+
+Le plan d'import est un **révélateur** : il montre tout écart entre le code et la réalité. C'est lui qui a dévoilé la modification silencieuse de la classe de prix.
+
+### Ce que le forfait change ailleurs
+
+| Avant (P4.2) | Avec le forfait (P4.3) |
+|---|---|
+| CSP en en-tête HTTP | CSP en `<meta http-equiv>` dans `index.html` (`frame-ancestors` inopérant ; `X-Frame-Options: SAMEORIGIN` le remplace) |
+| HSTS 2 ans, `X-Frame-Options: DENY` | HSTS 1 an, `SAMEORIGIN` (politique gérée) |
+| Page en cache 5 min | 24 h, **invalidation** à chaque déploiement : `scripts/invalidate-web.sh` |
+| Limite sur `/api/` seulement (20) | Limite sur tous les chemins (30) : une visite = 3 requêtes |
+| `PriceClass_100` | `PriceClass_All` (sans surcoût sous forfait) |
+
+> **Leçons :**
+> 1. Un **forfait** est un contrat de configuration : lire la liste des fonctionnalités incluses **avant** de concevoir.
+> 2. Une erreur d'API sans détail (« not eligible ») : chercher l'outil qui donne la **raison** (ici la console), plutôt que tâtonner en production.
+> 3. Une console peut modifier des ressources **sans le dire** : après une action manuelle, un `terraform plan` révèle l'écart.
+> 4. L'ordre des opérations compte : on ne supprime pas une ressource encore utilisée.
+
+> **Pièges :**
+> 1. Les **accents** sont refusés dans la description d'un web ACL (motif ASCII) : première tentative d'`apply` échouée.
+> 2. `"$VARIABLE…"` en Bash : le premier octet de « … » est lu comme faisant partie du nom → `${VARIABLE}…`.
+
+> **Exercice :** console WAF (région *Global (CloudFront)*) → `rag-dev-web` → onglet *Traffic overview* et *Sampled requests* : retrouve tes propres requêtes. Puis console CloudFront → la distribution → *Pricing plan* : consulte la consommation du mois.
+
+---
+
+*Prochaine étape : P4.4 — vérifications de fin (démo via CloudFront, accès direct refusé, limite par IP bloquante).*
