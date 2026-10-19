@@ -2993,6 +2993,29 @@ Les journaux JSON (`latency_ms`, `question_chars`, `tool_calls`, tokens) sortent
 
 C'est pourquoi cette étape a **deux commits** : le code d'abord (son SHA devient l'étiquette), puis le résultat de l'envoi.
 
+### Ce qu'on observe : l'image dans ECR
+
+```
+rag-api:ce74cf2fd7b9   sha256:a9e3b026…   application/vnd.oci.image.manifest.v1+json   256 Mo
+```
+
+- **Même empreinte** que la construction locale : la construction est **reproductible** (mêmes entrées → mêmes octets).
+- Manifeste **simple** (OCI), accepté par Lambda.
+
+**Analyse de vulnérabilités :**
+
+| Source | Outil | Résultat |
+|---|---|---|
+| Paquets du **système** (base AWS, Amazon Linux 2023) | analyse basique ECR, à l'envoi | 0 critique, **12 élevées** (rpm, openssl, pcre2, curl), 20 moyennes, 5 faibles |
+| Paquets **Python** (les 49 de production) | `pip-audit` sur `uv export` | **aucune vulnérabilité connue** |
+
+L'analyse **basique** d'ECR ne couvre que les paquets du système : il faut un second outil pour les bibliothèques Python (ou l'analyse avancée Amazon Inspector, payante). Les 12 vulnérabilités élevées sont dans la **base AWS**, qu'on ne corrige pas soi-même : on suit les nouvelles empreintes publiées par AWS et on met à jour la ligne `FROM` (automatisable en P6).
+
+```bash
+aws ecr describe-image-scan-findings --repository-name rag-api --image-id imageTag=ce74cf2fd7b9
+uv export --frozen --no-default-groups --no-emit-project -o req.txt && uvx pip-audit --disable-pip -r req.txt
+```
+
 > **Pièges :**
 > 1. Une dépendance « de laboratoire » déclarée en production alourdit l'image et sa surface d'attaque, sans erreur visible.
 > 2. Figer une image par **étiquette** (`3.13`) n'est pas figer : seule l'**empreinte** garantit la même base.

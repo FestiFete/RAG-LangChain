@@ -35,6 +35,8 @@ La Lambda est déployée en **image de conteneur** (ADR-0024) dans le dépôt `r
 - + Image de **256 Mo** compressés (174 Mo de dépendances) ; aucun paquet du laboratoire, aucun secret ni donnée
 - + Testable en local à l'identique (émulateur Lambda) : santé, questions, refus, 400
 - + Mises à jour de la base explicites (changer l'empreinte), automatisables en P6
+- + Construction reproductible : même empreinte en local et dans ECR (`rag-api:ce74cf2fd7b9`, `sha256:a9e3b026…`)
+- - Analyse à l'envoi : 12 vulnérabilités élevées (0 critique) dans les paquets système de la base AWS ; 0 dans les dépendances Python (`pip-audit`, l'analyse basique ECR ne couvrant pas Python)
 - - Changer une dépendance de production impose `uv lock` puis une nouvelle image
 - - L'empreinte figée ne reçoit plus seule les correctifs de sécurité de la base : la mettre à jour régulièrement
 

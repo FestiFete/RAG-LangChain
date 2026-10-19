@@ -26,6 +26,6 @@ aws ecr get-login-password --region "$REGION" | docker login --username AWS --pa
 docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t "$REPO_URL:$TAG" --push .
 
 aws ecr describe-images --region "$REGION" --repository-name "${REPO_URL##*/}" --image-ids imageTag="$TAG" \
-  --query 'imageDetails[0].{Etiquette:imageTags[0],Empreinte:imageDigest,TailleMo:to_string(imageSizeInBytes),Manifeste:imageManifestMediaType}' \
+  --query 'imageDetails[0].{Etiquette:imageTags[0],Empreinte:imageDigest,TailleOctets:to_string(imageSizeInBytes),Manifeste:imageManifestMediaType}' \
   --output table
 echo "$REPO_URL:$TAG"
