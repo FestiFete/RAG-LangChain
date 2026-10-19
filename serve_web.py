@@ -11,8 +11,6 @@ Usage (configuration RAG_* habituelle, ex. Bedrock + S3 Vectors) :
 
 import hashlib
 import json
-import logging
-import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -57,7 +55,7 @@ class EdgeHandler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(stream=sys.stderr, format="%(message)s")
+    lambda_handler.configure_local_logging()
     server = ThreadingHTTPServer(("127.0.0.1", 8000), partial(EdgeHandler, directory=str(WEB_DIR)))
     print("Page de démonstration : http://127.0.0.1:8000  (Ctrl+C pour arrêter)")
     server.serve_forever()

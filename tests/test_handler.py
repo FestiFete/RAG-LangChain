@@ -81,3 +81,26 @@ def test_refusal_returns_no_sources(monkeypatch, settings):
     monkeypatch.setattr(h, "get_graph", lambda: graph)
     status, body = call(h.make_event("POST", "/api/ask", {"question": "Une recette de tarte tatin ?"}))
     assert status == 200 and body["answer"] == REFUSAL and body["sources"] == []
+
+
+@pytest.mark.parametrize("question, tool", [
+    ("Que dit le 49.3 ? (texte confidentiel du visiteur)", "get_article"),
+    ("Qui vote la loi, texte confidentiel du visiteur ?", "search_constitution"),  # la question devient l'argument
+])
+def test_structured_log_without_question_content(caplog, question, tool):
+    """Journaux : des champs structurés (extra), mais JAMAIS le texte de la question (confidentialité)."""
+    with caplog.at_level("INFO", logger="rag_app"):
+        call(h.make_event("POST", "/api/ask", {"question": question}))
+    record = next(r for r in caplog.records if r.getMessage() == "answered")
+    assert record.request_id == "req-123" and record.question_chars == len(question)
+    assert record.refused is False and record.tools == [tool]
+    assert all("confidentiel" not in h.JsonFormatter().format(r) for r in caplog.records)
+
+
+def test_json_formatter_outputs_extra_fields():
+    record = h.logging.makeLogRecord({"msg": "answered", "levelname": "INFO", "latency_ms": 12})
+    assert h.json.loads(h.JsonFormatter().format(record)) == {"level": "INFO", "message": "answered", "latency_ms": 12}
+
+
+def test_third_party_loggers_are_quiet():
+    assert all(h.logging.getLogger(n).getEffectiveLevel() >= h.logging.WARNING for n in ("langchain_aws", "botocore"))

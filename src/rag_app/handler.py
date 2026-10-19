@@ -26,6 +26,10 @@ MAX_BODY_BYTES = 4096  # un corps plus gros ne peut pas être une question légi
 
 logger = logging.getLogger("rag_app")
 logger.setLevel(logging.INFO)
+# Bibliothèques tierces : avertissements seulement. Au niveau INFO, langchain_aws journalise les métadonnées de
+# chaque appel Bedrock : du bruit facturé à l'ingestion, et un risque si une bibliothèque journalisait du contenu.
+for _name in ("langchain_aws", "botocore", "boto3", "urllib3", "httpx"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 _graph = None  # construit une seule fois par environnement d'exécution (réutilisé entre les invocations)
 
 
@@ -40,8 +44,31 @@ def get_graph():
 
 
 def log(event: str, **fields) -> None:
-    """Journal structuré (une ligne JSON) : filtrable et agrégeable dans CloudWatch Logs Insights."""
-    logger.info(json.dumps({"event": event, **fields}, ensure_ascii=False))
+    """Journal structuré. Dans Lambda (format de journaux JSON), les champs passés par `extra` deviennent des
+    clés de premier niveau de l'objet JSON : Logs Insights les découvre seul (ADR-0052)."""
+    logger.info(event, extra=fields)
+
+
+# Attributs propres à tout LogRecord : ce qui n'en fait pas partie vient de `extra`.
+_RECORD_ATTRIBUTES = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
+
+
+class JsonFormatter(logging.Formatter):
+    """Pour l'exécution LOCALE : le même objet JSON que Lambda (niveau, message, champs `extra`)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        fields = {k: v for k, v in vars(record).items() if k not in _RECORD_ATTRIBUTES}
+        entry = {"level": record.levelname, "message": record.getMessage(), **fields}
+        if record.exc_info:
+            entry["errorType"] = record.exc_info[0].__name__
+        return json.dumps(entry, ensure_ascii=False, default=str)
+
+
+def configure_local_logging() -> None:
+    """Hors de Lambda (tests manuels, serve_web.py) : journaux JSON sur la sortie d'erreur."""
+    stream = logging.StreamHandler(sys.stderr)
+    stream.setFormatter(JsonFormatter())
+    logging.basicConfig(level=logging.INFO, handlers=[stream], force=True)
 
 
 def response(status: int, body: dict) -> dict:
@@ -103,12 +130,13 @@ def handler(event: dict, context) -> dict:
         log("bad_request", request_id=request_id, reason=str(exc))
         return error(400, str(exc), request_id)
     except Exception:  # erreur interne : détail dans les journaux, jamais exposé au visiteur
-        logger.exception(json.dumps({"event": "internal_error", "request_id": request_id}))
+        logger.exception("internal_error", extra={"request_id": request_id})
         return error(500, "Erreur interne. Réessayez plus tard.", request_id)
 
     log("answered", request_id=request_id, latency_ms=round((time.time() - start) * 1000),
         question_chars=len(question),  # la longueur, pas le contenu (confidentialité des visiteurs)
-        tool_calls=result.tool_calls, refused=result.refused,
+        # Noms des outils SEULEMENT : search_constitution reçoit la question comme argument (confidentialité).
+        tools=[call.split("(", 1)[0] for call in result.tool_calls], refused=result.refused,
         input_tokens=result.input_tokens, output_tokens=result.output_tokens)
     return response(200, {"answer": result.answer, "sources": format_sources(result), "request_id": request_id})
 
@@ -123,7 +151,7 @@ def make_event(method: str, path: str, body: dict | None = None) -> dict:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(stream=sys.stderr, format="%(message)s")
+    configure_local_logging()
     question = " ".join(sys.argv[1:]) or "Que dit le 49.3 ?"
     result = handler(make_event("POST", "/api/ask", {"question": question}), None)
     print(result["statusCode"], json.dumps(json.loads(result["body"]), ensure_ascii=False, indent=2))

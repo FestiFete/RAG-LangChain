@@ -100,9 +100,13 @@ resource "aws_lambda_function" "this" {
     variables = var.environment_variables
   }
 
+  # Journaux JSON (ADR-0052) : les champs `extra` du code deviennent des clés de premier niveau, découvertes
+  # automatiquement par Logs Insights ; filtrage par niveau fait par Lambda.
   logging_config {
-    log_format = "Text"
-    log_group  = aws_cloudwatch_log_group.this.name
+    log_format            = "JSON"
+    application_log_level = "INFO"
+    system_log_level      = "INFO" # platform.start / platform.report (durées, mémoire, démarrage à froid)
+    log_group             = aws_cloudwatch_log_group.this.name
   }
 
   # checkov:skip=CKV_AWS_116:Invocation synchrone (Function URL) : une file de lettres mortes ne sert qu'aux invocations asynchrones.
