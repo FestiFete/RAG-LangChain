@@ -51,3 +51,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0043](0043-quota-lambda-retour-a-la-valeur-par-defaut-et-reservation-differee.md) | Quota Lambda : retour à la valeur par défaut par ticket, réservation différée | Accepté (précise ADR-0026) | Production (P3.1) |
 | [ADR-0044](0044-registre-d-images-ecr-partage-etiquettes-immuables.md) | Registre d'images : un dépôt ECR partagé, étiquettes immuables | Accepté | Production (P3.2) |
 | [ADR-0045](0045-image-lambda-arm64-dependances-de-production-separees.md) | Image de la Lambda : ARM64, base figée, dépendances de production séparées | Accepté | Production (P3.3) |
+| [ADR-0046](0046-refus-pur-sans-sources-regle-deterministe.md) | Refus pur sans sources : règle déterministe | Accepté | Production (P3.3 bis) |

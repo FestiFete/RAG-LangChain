@@ -3027,4 +3027,60 @@ uv export --frozen --no-default-groups --no-emit-project -o req.txt && uvx pip-a
 
 ---
 
+### Et LangFuse ?
+
+LangFuse a quitté les dépendances de **production**, pas le projet : il est dans le groupe `lab`, et les scripts du laboratoire (`experiment.py`, `judge.py`…) l'utilisent toujours en local. Le paquet `rag_app` ne l'importe **pas encore** : l'embarquer dans l'image n'apporterait que du poids et des vulnérabilités potentielles. Rien ne le remplace pour l'instant ; les journaux JSON dans CloudWatch couvrent le minimum (latence, outils, tokens, refus). Il reviendra en production en **P5** (ADR-0031), dans le même commit que le code qui l'utilise (`CallbackHandler` dans le gestionnaire, clés en SSM SecureString). Règle : **une dépendance entre en production avec le code qui l'importe**.
+
+---
+
+## 33. P3.3 bis — Un refus n'a pas de sources
+
+**Code :** [`src/rag_app/agent.py`](src/rag_app/agent.py) (`is_refusal`, `ask`) · **Tests :** [`tests/test_agent.py`](tests/test_agent.py), [`tests/test_handler.py`](tests/test_handler.py) · **ADR :** [0046](docs/adr/0046-refus-pur-sans-sources-regle-deterministe.md)
+
+### Le défaut
+
+Dans l'émulateur (§32), « Quelle est la recette de la tarte tatin ? » renvoyait la phrase de refus, **suivie d'un commentaire**, et **4 sources sans rapport** (articles 67, 72-3…). Sur la page publique, le visiteur croirait que ces articles parlent de cuisine.
+
+### Première correction… et la régression
+
+Règle simple : « une réponse qui commence par le refus devient la phrase seule, sans sources ». Tests unitaires verts, tarte tatin corrigée. Mais `evaluate.py app` :
+
+```
+Recherche  — bonne page transmise : 10/11 (91%)     ← 11/11 avant
+Génération — mots-clés présents : 12/13 (92%)       ← 13/13 avant
+[piège] Pourquoi le mandat du Président de la République est-il de sept ans ?
+  réponse : Je ne sais pas : cette information n'est pas dans la Constitution.
+```
+
+La réponse brute du modèle sur cette question piège :
+
+```
+Je ne sais pas : cette information n'est pas dans la Constitution.
+
+La Constitution indique que le Président de la République est élu pour **cinq ans** (article 6), non sept ans.
+```
+
+Le refus porte sur le **pourquoi** (absent du texte), mais la suite **corrige la prémisse fausse** en citant l'article 6. Ma règle supprimait cette correction utile.
+
+### La bonne règle
+
+Un **refus pur** = commence par la phrase de refus **et** la suite ne cite **aucune page ni aucun article** (`CITATION`) :
+
+| Réponse | Refus pur ? |
+|---|---|
+| refus seul | oui → phrase seule, sans sources |
+| refus + « je ne traite que la Constitution » | oui → phrase seule, sans sources |
+| refus + « cinq ans (article 6), non sept » | **non** → gardée, avec ses sources |
+
+Après correction : évaluation **100 % / 13/13 / 10/10**, tarte tatin → refus seul, `"sources": []`, journal `"refused": true`. La règle est dans `ask()` : l'API et l'évaluation voient **la même** réponse.
+
+> **Leçons :**
+> 1. Des tests unitaires verts ne suffisent pas : c'est le **jeu d'évaluation** (avec ses questions pièges) qui a révélé la régression. On le relance après chaque modification du comportement.
+> 2. Avant d'écrire une règle sur la sortie d'un modèle, **regarder des sorties réelles**, y compris celles qui « marchent ».
+> 3. Une règle déterministe en sortie (code) complète le prompt : le prompt **demande**, le code **garantit**.
+
+> **Exercice :** pose « Pourquoi le Sénat est-il élu au suffrage direct ? » (prémisse fausse : il est élu au suffrage indirect, article 24). Le modèle corrige-t-il en citant l'article ? Le champ `refused` du journal est-il `false` ?
+
+---
+
 *Prochaine étape : P3.4 — le module `rag-api` et la couche `envs/dev/app` (Lambda, rôle IAM au plus juste, Function URL).*

@@ -4,7 +4,7 @@ import json
 import pytest
 
 from rag_app import handler as h
-from rag_app.agent import build_agent
+from rag_app.agent import REFUSAL, build_agent
 
 from conftest import FakeChatModel, FakeStore, make_doc
 
@@ -73,3 +73,11 @@ def test_internal_error_is_not_leaked(monkeypatch):
     status, body = call(h.make_event("POST", "/api/ask", {"question": "Qui vote la loi ?"}))
     assert status == 500
     assert "secret" not in body["error"] and "arn" not in body["error"]
+
+
+def test_refusal_returns_no_sources(monkeypatch, settings):
+    store = FakeStore({"67": [make_doc("67", 20, "1-3")]})
+    graph = build_agent(FakeChatModel(reply=REFUSAL + " Je ne parle que de la Constitution."), store, settings)
+    monkeypatch.setattr(h, "get_graph", lambda: graph)
+    status, body = call(h.make_event("POST", "/api/ask", {"question": "Une recette de tarte tatin ?"}))
+    assert status == 200 and body["answer"] == REFUSAL and body["sources"] == []

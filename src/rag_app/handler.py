@@ -108,7 +108,8 @@ def handler(event: dict, context) -> dict:
 
     log("answered", request_id=request_id, latency_ms=round((time.time() - start) * 1000),
         question_chars=len(question),  # la longueur, pas le contenu (confidentialité des visiteurs)
-        tool_calls=result.tool_calls, input_tokens=result.input_tokens, output_tokens=result.output_tokens)
+        tool_calls=result.tool_calls, refused=result.refused,
+        input_tokens=result.input_tokens, output_tokens=result.output_tokens)
     return response(200, {"answer": result.answer, "sources": format_sources(result), "request_id": request_id})
 
 

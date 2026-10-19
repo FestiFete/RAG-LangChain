@@ -35,6 +35,8 @@ SYSTEM_PROMPT = (
 
 # « article 49 », « article premier », « le 49.3 » — forme courte limitée pour ne pas confondre avec « 5.5 ans »
 ARTICLE_REFERENCE = re.compile(r"\barticle\s+(premier|1er|\d+(?:\s*-\s*\d+)?)|\ble\s+(\d{1,2})[.\-]\d\b", re.IGNORECASE)
+# Une citation dans une réponse : « (page 3) », « pages 12-13 », « article 6 », « articles 34 et 37 »
+CITATION = re.compile(r"\bpages?\s+\d+|\barticles?\s+(premier|1er|\d+)", re.IGNORECASE)
 
 
 def format_docs(docs: list[Document]) -> str:
@@ -65,6 +67,18 @@ class Answer:
     tool_calls: list[str] = field(default_factory=list)
     input_tokens: int = 0  # somme sur tous les appels au LLM (suivi des coûts)
     output_tokens: int = 0
+    refused: bool = False
+
+
+def is_refusal(answer: str) -> bool:
+    """Refus PUR : la réponse commence par la phrase de refus et la suite ne cite aucune page ni aucun article.
+
+    Après le refus, le modèle ajoute parfois un commentaire sans source (« je ne parle que de la Constitution ») :
+    c'est un refus. Mais il corrige aussi parfois une prémisse fausse, en citant le texte (« sept ans ? non,
+    cinq ans, article 6 ») : cette correction sourcée est utile, ce n'est pas un refus pur.
+    """
+    text = answer.strip().lstrip("«\"' \u00a0")
+    return text.startswith(REFUSAL) and not CITATION.search(text[len(REFUSAL):])
 
 
 def build_agent(llm: BaseChatModel, store: ArticleStore, settings: Settings):
@@ -127,5 +141,10 @@ def ask(graph, question: str, settings: Settings, config: dict | None = None) ->
     content = result["messages"][-1].content
     if isinstance(content, list):  # certains modèles (Bedrock) renvoient une liste de blocs de contenu
         content = "".join(block.get("text", "") for block in content if isinstance(block, dict))
+    # Un refus pur n'a pas de sources : les extraits consultés (sans rapport avec la question) passeraient pour
+    # des justifications, et le commentaire ajouté après le refus n'apporte rien. Règle déterministe.
+    refused = is_refusal(content)
+    if refused:
+        content, documents = REFUSAL, []
     return Answer(answer=content, documents=documents, tool_calls=tool_calls,
-                  input_tokens=input_tokens, output_tokens=output_tokens)
+                  input_tokens=input_tokens, output_tokens=output_tokens, refused=refused)
