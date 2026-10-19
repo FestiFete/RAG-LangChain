@@ -10,7 +10,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P1. Application prête pour la production | ✅ |
 | P2. Socle Terraform et données | ✅ |
 | P3. API | ✅ (réservation d'exécutions en attente du quota, ADR-0043) |
-| P4. Façade web et sécurité | À faire |
+| P4. Façade web et sécurité | En cours |
 | P5. Exploitation | À faire |
 | P6. CI/CD | À faire |
 | P7. Production et audit | À faire |
@@ -107,6 +107,13 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 - Module `frontend` + couche `envs/dev/edge` : bucket privé, CloudFront, OAC vers S3 et vers la Function URL, WAF (limitation par IP, règles managées), forfait CloudFront si éligible.
 
 **Critère de fin** : la démo fonctionne via l'URL CloudFront ; un appel direct à la Function URL est refusé ; un dépassement de la limite par IP est bloqué.
+
+| Brique | Statut |
+|---|---|
+| P4.1 Page statique | ✅ `web/` (sans dépendance, rendu sans HTML, empreinte SHA-256 du corps), `serve_web.py` (imite CloudFront) (ADR-0049) |
+| P4.2 Module `frontend` + couche `envs/dev/edge` (S3 privé, CloudFront, OAC S3 et Lambda) | À faire |
+| P4.3 WAF (limite par IP, règles managées), forfait CloudFront | À faire |
+| P4.4 Vérifications de fin | À faire |
 
 ## P5 — Exploitation
 

@@ -41,6 +41,7 @@ Traçage et expériences LangFuse : copier `.env.example` en `.env` et y renseig
 | `tool_agent.py` | V3 bis : agent à outils |
 | `evaluate.py`, `eval_questions.json` | Évaluation (locale, ou de la Lambda déployée : `evaluate.py lambda`) |
 | `call_api.py` | Appel signé (SigV4) de la Function URL déployée |
+| [`web/`](web/index.html), `serve_web.py` | Page de démonstration (HTML, JS, CSS sans dépendance) et serveur local qui imite CloudFront |
 | `observability.py`, `experiment.py`, `judge.py`, `experiment_report.py` | V4 : LangFuse, expériences, LLM juge |
 | `01_load.py` … `04_search.py`, `compare_chunking.py`, `hybrid_search.py` | Scripts d'exploration pédagogiques |
 | [`src/rag_app/`](src/rag_app/__init__.py) | **Code de production** : configuration `RAG_*`, fournisseurs Ollama/Bedrock, découpage, base d'articles, agent, ingestion |

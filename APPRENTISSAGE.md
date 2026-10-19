@@ -3244,4 +3244,72 @@ Exactement les scores du code local : rien ne s'est perdu entre le poste et le s
 
 ---
 
-*Prochaine étape : P4 — la façade web (page statique, CloudFront, OAC vers S3 et vers la Function URL, WAF).*
+## 36. P4.1 — La page de démonstration
+
+**Fichiers :** [`web/index.html`](web/index.html), [`web/app.js`](web/app.js), [`web/style.css`](web/style.css), [`serve_web.py`](serve_web.py) · **ADR :** [0049](docs/adr/0049-page-de-demonstration-statique-sans-framework.md)
+
+```bash
+RAG_MODEL_PROVIDER=bedrock RAG_AWS_PROFILE=rag-dev RAG_LLM_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0 \
+RAG_EMBEDDING_MODEL=eu.cohere.embed-v4:0 RAG_VECTOR_STORE=s3vectors RAG_S3_VECTOR_BUCKET=rag-dev-vectors \
+uv run python serve_web.py      # http://127.0.0.1:8000
+```
+
+### Le parcours d'une question (cible P4)
+
+```mermaid
+sequenceDiagram
+    participant N as Navigateur (app.js)
+    participant CF as CloudFront + WAF
+    participant L as Function URL (IAM)
+    N->>N: corps JSON + SHA-256 du corps
+    N->>CF: POST /api/ask (x-amz-content-sha256)
+    CF->>CF: WAF : limite par IP, règles managées
+    CF->>L: requête SIGNÉE par CloudFront (OAC)
+    L-->>CF: 200 {answer, sources}
+    CF-->>N: réponse
+    N->>N: rendu en nœuds texte (jamais d'HTML)
+```
+
+### Trois choix, trois raisons
+
+**Pas de framework.** Une page, un formulaire, une zone de réponse : `fetch`, Web Crypto et le DOM suffisent. Zéro dépendance = rien à mettre à jour, aucune vulnérabilité héritée, ~10 Ko.
+
+**Pas de script dans le HTML.** `app.js` est un fichier séparé : en P4.2, CloudFront ajoutera une **CSP** (*Content Security Policy*) `script-src 'self'` qui interdit tout script non servi par le site, y compris un script injecté.
+
+**L'empreinte du corps calculée par le navigateur.** CloudFront signe la requête vers la Function URL (OAC, comme `call_api.py` en §35). Pour un POST, la signature doit couvrir le corps ; CloudFront ne le lit pas : il exige son empreinte dans `x-amz-content-sha256`. C'est donc `app.js` qui la calcule :
+
+```js
+const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+```
+
+### Ne jamais faire confiance à la sortie d'un modèle
+
+La réponse est du texte produit par un LLM, qui lit des extraits et une question **venue d'un inconnu**. Une **injection de prompt** pourrait lui faire écrire `<img src=x onerror=alert(1)>`. Avec `innerHTML`, ce code s'exécuterait dans le navigateur du visiteur (**XSS**). La page ne crée que des **nœuds texte** ; seuls le gras, les paragraphes et les listes « - » sont reconstruits, élément par élément.
+
+Vérifié avec un faux DOM sous Node : le gras, les paragraphes et la liste sont rendus ; `<img src=x onerror=alert(1)>` reste du **texte affiché**.
+
+### Tester sans CloudFront : `serve_web.py`
+
+Un serveur local qui **imite CloudFront** : il sert `web/`, transmet `/api/*` au gestionnaire Lambda (dans le même processus), et **refuse un POST dont l'empreinte est absente ou fausse**, comme le fera la Function URL :
+
+```
+POST sans empreinte → {"message": "Empreinte x-amz-content-sha256 absente ou fausse"}
+POST avec empreinte → {"answer": "**Le Parlement vote la loi.** (page 8) …"}
+```
+
+### Les autres détails
+
+- **Erreurs** : message de l'API pour un 400 (question trop longue…) ; message générique pour 403 / 429 (le WAF, P4.3), 500, 503 ; « Connexion impossible » si le réseau échoue.
+- **Accessibilité** : étiquette du champ, zones `aria-live` (la réponse est annoncée par les lecteurs d'écran), focus visible, thème sombre automatique.
+- **Confidentialité** : la mention dit ce qui est vrai **aujourd'hui** (Bedrock dans l'UE, longueur des questions seulement, 30 jours). Elle devra évoluer avec LangFuse en P5.
+
+> **Pièges :**
+> 1. `innerHTML` avec la sortie d'un modèle : XSS par injection de prompt.
+> 2. Oublier `x-amz-content-sha256` : tout POST via CloudFront → Function URL serait refusé (le serveur local le simule).
+> 3. Un script intégré au HTML (`<script>…</script>`) empêche une CSP stricte.
+
+> **Exercice :** lance `serve_web.py`, ouvre http://127.0.0.1:8000, pose une question, puis ouvre les outils de développement (onglet *Réseau*) : retrouve l'en-tête `x-amz-content-sha256` de la requête et vérifie-le avec `printf '%s' '<corps>' | shasum -a 256`.
+
+---
+
+*Prochaine étape : P4.2 — le module `frontend` et la couche `envs/dev/edge` (bucket privé, CloudFront, OAC vers S3 et vers la Function URL).*

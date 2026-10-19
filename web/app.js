@@ -1,0 +1,138 @@
+// Page de démonstration de l'agent RAG (P4.1, ADR-0049).
+// Aucune dépendance : fetch, Web Crypto et le DOM suffisent.
+"use strict";
+
+const MAX_CHARS = 500;
+const API_PATH = "/api/ask"; // même origine : CloudFront route /api/* vers la Lambda (P4.2)
+
+const form = document.getElementById("ask-form");
+const textarea = document.getElementById("question");
+const counter = document.getElementById("counter");
+const submit = document.getElementById("submit");
+const result = document.getElementById("result");
+const answerBox = document.getElementById("answer");
+const sourcesBlock = document.getElementById("sources-block");
+const sourcesList = document.getElementById("sources");
+const errorBox = document.getElementById("error");
+
+// CloudFront signe la requête vers la Function URL (OAC) ; pour un POST, il exige l'empreinte SHA-256
+// du corps dans l'en-tête x-amz-content-sha256 : c'est le navigateur qui la calcule.
+async function sha256Hex(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// La réponse vient d'un modèle : elle n'est JAMAIS injectée comme HTML (une injection de prompt pourrait
+// y glisser un <script>). On crée des nœuds texte ; seuls **gras**, les paragraphes et les listes « - »
+// sont mis en forme.
+function appendInline(parent, text) {
+  text.split(/(\*\*[^*]+\*\*)/).forEach((part) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      const strong = document.createElement("strong");
+      strong.textContent = part.slice(2, -2);
+      parent.append(strong);
+    } else if (part) {
+      parent.append(document.createTextNode(part));
+    }
+  });
+}
+
+function renderAnswer(container, text) {
+  container.replaceChildren();
+  let list = null; // liste en cours : les lignes « - » consécutives forment une seule liste
+  for (const line of text.split("\n")) {
+    const item = line.match(/^\s*[-•]\s+(.*)$/);
+    if (item) {
+      list ??= container.appendChild(document.createElement("ul"));
+      appendInline(list.appendChild(document.createElement("li")), item[1]);
+    } else {
+      list = null;
+      if (line.trim()) appendInline(container.appendChild(document.createElement("p")), line);
+    }
+  }
+}
+
+function formatSource(source) {
+  const article = /^\d/.test(source.article) ? `article ${source.article}` : source.article;
+  const pages = String(source.pages).includes("-") ? `pages ${source.pages}` : `page ${source.pages}`;
+  return `${source.texte} — ${article}, alinéas ${source.alineas} (${pages})`;
+}
+
+function renderSources(sources) {
+  sourcesList.replaceChildren(...sources.map((s) => {
+    const li = document.createElement("li");
+    li.textContent = formatSource(s);
+    return li;
+  }));
+  sourcesBlock.hidden = sources.length === 0;
+}
+
+const ERRORS = {
+  403: "Accès refusé. Si vous avez envoyé beaucoup de questions, patientez quelques minutes.",
+  429: "Trop de questions en peu de temps : patientez quelques minutes.",
+  500: "Le service a rencontré une erreur. Réessayez plus tard.",
+  503: "Le service est momentanément indisponible. Réessayez plus tard.",
+};
+
+function showError(message) {
+  errorBox.textContent = message;
+  errorBox.hidden = false;
+}
+
+async function ask(question) {
+  const body = JSON.stringify({ question });
+  const response = await fetch(API_PATH, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-amz-content-sha256": await sha256Hex(body) },
+    body,
+  });
+  let payload = {};
+  try {
+    payload = await response.json();
+  } catch {
+    // corps non JSON (page d'erreur du WAF ou de CloudFront) : on garde le statut
+  }
+  if (!response.ok) {
+    // 400 : message explicite de l'API (question vide, trop longue…) ; sinon, message générique
+    throw new Error(response.status === 400 && payload.error ? payload.error : ERRORS[response.status] || ERRORS[500]);
+  }
+  return payload;
+}
+
+function updateCounter() {
+  counter.textContent = `${textarea.value.length} / ${MAX_CHARS}`;
+}
+
+textarea.addEventListener("input", updateCounter);
+
+document.querySelectorAll(".example").forEach((button) => {
+  button.addEventListener("click", () => {
+    textarea.value = button.textContent;
+    updateCounter();
+    form.requestSubmit();
+  });
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = textarea.value.trim();
+  errorBox.hidden = true;
+  if (!question) {
+    showError("Écrivez une question.");
+    return;
+  }
+  submit.disabled = true;
+  submit.textContent = "Recherche…";
+  result.hidden = true;
+  try {
+    const data = await ask(question);
+    renderAnswer(answerBox, data.answer);
+    renderSources(data.sources || []);
+    result.hidden = false;
+  } catch (error) {
+    showError(error instanceof TypeError ? "Connexion impossible. Vérifiez votre réseau." : error.message);
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Demander";
+  }
+});
