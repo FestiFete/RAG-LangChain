@@ -6,7 +6,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 
 | Phase | Statut |
 |---|---|
-| P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) |
+| P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) — ⚠️ 2026-10-19 : Bedrock suspendu sur le compte (vérification AWS, ticket au support) |
 | P1. Application prête pour la production | ✅ |
 | P2. Socle Terraform et données | ✅ |
 | P3. API | ✅ (réservation d'exécutions en attente du quota, ADR-0043) |
@@ -128,7 +128,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 |---|---|
 | P5.1 Journaux JSON natifs | ✅ champs `extra` au premier niveau, tiers en WARNING ; **correction de confidentialité** (la question était journalisée via `tool_calls`) ; image `2366dd943938` (ADR-0052) |
 | P5.2 Module `observability` (alarmes, tableau de bord, SNS) | ✅ 5 métriques tirées des journaux, 6 alarmes dont coût Bedrock estimé, SNS e-mail (adresse en SSM), tableau de bord ; validé par un incident réel (ADR-0053) |
-| P5.3 Budgets et coupe-circuit budgétaire | À faire |
+| P5.3 Budgets et coupe-circuit budgétaire | ✅ budget 20 $/mois (alertes 50 %, 80 %, prévision 100 %) ; Budgets Action automatique → `rag-dev-deny-bedrock` sur `rag-dev-api` à 100 %, `STANDBY` ; **test de déclenchement en attente** du rétablissement de Bedrock (ADR-0054) |
 | P5.4 LangFuse en production | À faire ; **avec** la correction du refus hors sujet (le modèle refuse avec ses propres mots → sources sans rapport ; prompt + question hors sujet dans le jeu d'évaluation) |
 
 ## P6 — CI/CD

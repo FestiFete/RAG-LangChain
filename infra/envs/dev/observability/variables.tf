@@ -21,3 +21,9 @@ variable "daily_cost_threshold_usd" {
   type        = number
   default     = 1
 }
+
+variable "monthly_budget_usd" {
+  description = "Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour la Lambda (ADR-0054)."
+  type        = number
+  default     = 20
+}

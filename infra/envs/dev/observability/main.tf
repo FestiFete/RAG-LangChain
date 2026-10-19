@@ -2,7 +2,7 @@
 # observability), à partir des CONTRATS des couches app et edge (ADR-0027).
 
 data "aws_ssm_parameter" "api" {
-  for_each = toset(["function-name", "log-group"])
+  for_each = toset(["function-name", "log-group", "role-name"])
   name     = "/${var.project}/${var.environment}/api/${each.key}"
 }
 
@@ -34,11 +34,25 @@ module "observability" {
   daily_cost_threshold_usd = var.daily_cost_threshold_usd
 }
 
-# --- Contrat publié (budgets P5.3, CI P6) ----------------------------------------------------------------
+# --- Budget et coupe-circuit budgétaire (ADR-0054) --------------------------------------------------------
+# Le budget porte sur TOUT le compte (dédié au projet) ; avec un environnement prod (P7), il passera dans une
+# couche de compte et protégera les rôles des deux environnements.
+module "budget_guard" {
+  source = "../../../modules/budget-guard"
+
+  name                 = "${var.project}-${var.environment}"
+  monthly_limit_usd    = var.monthly_budget_usd
+  protected_role_names = [local.api["role-name"]]
+  alerts_topic_arn     = module.observability.alerts_topic_arn
+}
+
+# --- Contrat publié (CI P6) ----------------------------------------------------------------
 resource "aws_ssm_parameter" "contract" {
   for_each = {
     "alerts-topic-arn" = module.observability.alerts_topic_arn
     "dashboard-name"   = module.observability.dashboard_name
+    "budget-name"      = module.budget_guard.budget_name
+    "budget-action-id" = module.budget_guard.action_id
   }
 
   name        = "/${var.project}/${var.environment}/observability/${each.key}"

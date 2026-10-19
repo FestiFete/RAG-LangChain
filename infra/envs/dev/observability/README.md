@@ -29,6 +29,7 @@ terraform -chdir=infra/envs/dev/observability plan -out=obs.tfplan
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_budget_guard"></a> [budget\_guard](#module\_budget\_guard) | ../../../modules/budget-guard | n/a |
 | <a name="module_observability"></a> [observability](#module\_observability) | ../../../modules/observability | n/a |
 
 ## Resources
@@ -46,6 +47,7 @@ terraform -chdir=infra/envs/dev/observability plan -out=obs.tfplan
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_daily_cost_threshold_usd"></a> [daily\_cost\_threshold\_usd](#input\_daily\_cost\_threshold\_usd) | Alarme de coût Bedrock estimé, en dollars par 24 h (ADR-0053). | `number` | `1` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | `"dev"` | no |
+| <a name="input_monthly_budget_usd"></a> [monthly\_budget\_usd](#input\_monthly\_budget\_usd) | Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour la Lambda (ADR-0054). | `number` | `20` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région AWS (ADR-0030). | `string` | `"eu-west-3"` | no |
 

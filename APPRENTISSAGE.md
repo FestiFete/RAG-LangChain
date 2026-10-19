@@ -3628,4 +3628,68 @@ La chaîne complète (journaux → filtre → métrique → alarme → SNS) a fo
 
 ---
 
-*Prochaine étape : rétablir l'accès à Bedrock (support AWS), puis P5.3 — budgets et coupe-circuit budgétaire.*
+### Suite de l'incident : la cause
+
+Un e-mail d'AWS reçu le soir même : **« Action Required: Amazon Bedrock Service Suspended »** (type d'événement *Amazon Bedrock Verification Suspension*, catégorie *Fraud Prevention*). AWS n'a pas pu valider certaines informations du compte et a suspendu **Bedrock seul** ; les autres services continuent. Démarche : se connecter **soi-même** à la console en utilisateur racine (jamais par un lien d'e-mail), vérifier la cohérence des coordonnées et du moyen de paiement, ouvrir un ticket *Account and billing* demandant un réexamen, et ne **pas** créer d'autre compte.
+
+---
+
+## 42. P5.3 — Le coupe-circuit budgétaire
+
+**Code :** [`infra/modules/budget-guard/`](infra/modules/budget-guard/), [`infra/envs/dev/observability/main.tf`](infra/envs/dev/observability/main.tf) · **ADR :** [0054](docs/adr/0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md)
+
+### Le concept : une action automatique sur un budget
+
+```mermaid
+flowchart LR
+    B["Budget rag-dev-monthly<br/>20 $ / mois (tout le compte)"]
+    B -->|"50 %, 80 % réel<br/>100 % prévision"| E["E-mail (SNS)"]
+    B -->|"100 % réel"| A["Budgets Action<br/>(automatique)"]
+    A -->|"endosse"| R["rôle rag-dev-budgets-action<br/>seul droit : attacher CETTE politique à CE rôle"]
+    R -->|"iam:AttachRolePolicy"| L["rôle rag-dev-api<br/>+ rag-dev-deny-bedrock"]
+    L -.->|"Deny l'emporte sur Allow"| X["Bedrock refusé :<br/>la dépense s'arrête"]
+```
+
+**Pourquoi un `Deny` suffit.** Dans l'évaluation IAM, un **refus explicite l'emporte toujours** sur une autorisation. Le rôle de la Lambda garde ses droits Bedrock, mais la politique de refus attachée les neutralise : réponses 500, plus aucun appel facturé. Et c'est **réversible** : détacher la politique rétablit le service.
+
+**Moindre privilège jusqu'au bout.** AWS Budgets n'agit pas avec ses propres droits : il **endosse un rôle** dont l'unique droit est d'attacher **la** politique de refus (condition `iam:PolicyARN`) **au** rôle `rag-dev-api`.
+
+### Les protections contre les coûts, de la plus rapide à la plus robuste
+
+| Protection | Délai | Effet |
+|---|---|---|
+| WAF (limite par IP) | secondes | bloque un visiteur trop actif |
+| Limites dans le code | immédiat | borne chaque question (500 caractères, 10 étapes, 800 tokens) |
+| Alarme « coût estimé » (P5.2) | minutes | **prévient** (e-mail) |
+| Alertes du budget | heures | **prévient** (e-mail) |
+| **Coupe-circuit** | heures | **arrête** Bedrock, sans intervention humaine |
+
+Les données de coût de Budgets ne sont mises à jour que quelques fois par jour : le coupe-circuit est le **dernier** rempart, pas le premier.
+
+### Ce qu'on observe
+
+- `apply` : 7 ressources ; « No changes » ensuite.
+- Budget : limite 20 $, dépense réelle 0 $ (calculée dans les heures qui suivent la création).
+- Action : **`STANDBY`** (armée), `AUTOMATIC`, seuil 100 %, cible `rag-dev-api`.
+- Rôle `rag-dev-api` : aucune politique de refus attachée.
+
+**Rétablir le service** après un déclenchement (une fois la cause comprise) :
+
+```bash
+aws budgets execute-budget-action --account-id 069295248429 --budget-name rag-dev-monthly \
+  --action-id $(aws ssm get-parameter --name /rag/dev/observability/budget-action-id --query Parameter.Value --output text) \
+  --execution-type RESET_BUDGET_ACTION
+```
+
+**Test en attente :** Bedrock étant suspendu, le test de bout en bout (budget abaissé à 0,01 $ → action exécutée → politique attachée → Lambda refusée → réinitialisation) sera fait au rétablissement.
+
+> **Pièges :**
+> 1. Une action en approbation **manuelle** attend un humain : inutile la nuit.
+> 2. Donner au rôle de Budgets `iam:AttachRolePolicy` sans condition : il pourrait attacher **n'importe quelle** politique (y compris administrateur) à n'importe quel rôle.
+> 3. Compter sur Budgets pour une réaction rapide : ses données ont plusieurs heures de retard.
+
+> **Exercice :** console *Billing and Cost Management* → *Budgets* → `rag-dev-monthly` → onglet *Actions* : retrouve l'action, son seuil et son statut. Puis IAM → rôle `rag-dev-budgets-action` → lis sa politique et sa condition `iam:PolicyARN`.
+
+---
+
+*Prochaine étape : P5.4 — LangFuse en production (et la correction du refus hors sujet).*
