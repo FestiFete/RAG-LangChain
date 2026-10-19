@@ -94,7 +94,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Brique | Statut |
 |---|---|
 | P3.1 Quota Lambda | ⏳ Service Quotas refuse 100 (< valeur par défaut 1000) → ticket au support « retour à 1000 » soumis ; réservation différée (ADR-0043) |
-| P3.2 Registre ECR (`infra/shared`) | À faire |
+| P3.2 Registre ECR (`infra/shared`) | ✅ dépôt `rag-api` (immuable, analyse à l'envoi, KMS `aws/ecr`, cycle de vie, politique Lambda `rag-*`), contrat `/rag/shared/container-registry/*`, « No changes » (ADR-0044) |
 | P3.3 `Dockerfile` (image Lambda Python 3.13, ARM) | À faire |
 | P3.4 Module `rag-api` + couche `envs/dev/app` | À faire |
 | P3.5 Déploiement dev, requête signée, démarrage à froid | À faire |

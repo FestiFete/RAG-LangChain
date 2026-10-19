@@ -2865,4 +2865,62 @@ On ne reste pas bloqué en attendant le support :
 
 ---
 
-*Prochaine étape : P3.2 — le registre d'images ECR dans la couche `infra/shared`.*
+## 31. P3.2 — Le registre d'images ECR (couche `shared`)
+
+**Code :** [`infra/modules/container-registry/`](infra/modules/container-registry/), [`infra/shared/`](infra/shared/) · **ADR :** [0044](docs/adr/0044-registre-d-images-ecr-partage-etiquettes-immuables.md)
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/shared init
+terraform -chdir=infra/shared plan -out=shared.tfplan   # relu avant d'appliquer
+terraform -chdir=infra/shared apply shared.tfplan       # applique EXACTEMENT le plan relu
+```
+
+### Le concept : image, étiquette, empreinte
+
+| Terme | Ce que c'est |
+|---|---|
+| **Image** | Le système de fichiers complet de l'application (Python, dépendances, code), en couches |
+| **Registre / dépôt** | Le stockage des images (ECR) ; un dépôt = une application |
+| **Étiquette** (*tag*) | Un nom lisible : `a1b2c3d` (SHA du commit) |
+| **Empreinte** (*digest*) | `sha256:…` calculée sur le contenu : change dès qu'un octet change |
+
+**Construire une fois, promouvoir ensuite.** L'image testée en dev est **la même** (même empreinte) que celle déployée en prod. La reconstruire pour la prod pourrait embarquer d'autres versions de dépendances. D'où **un seul dépôt partagé**, dans une couche `shared` qui n'appartient à aucun environnement.
+
+**Étiquettes immuables.** Avec `IMMUTABLE`, pousser deux fois `a1b2c3d` échoue : une étiquette désigne une image **pour toujours**. Avec `latest`, dev et prod pourraient pointer vers deux images différentes sans que rien ne le montre.
+
+### Les autres protections
+
+- **Analyse de vulnérabilités** à chaque envoi (CVE des paquets du système et de Python), gratuite en mode basique.
+- **Chiffrement KMS** avec la clé gérée par AWS `aws/ecr` (vérifié : la clé du dépôt est bien celle de l'alias, gérée par `AWS`) : pas de frais mensuels, chaque déchiffrement tracé dans CloudTrail.
+- **Cycle de vie** : images sans étiquette supprimées après 1 jour, 10 images conservées au plus.
+- **Politique du dépôt** : seul `lambda.amazonaws.com` peut télécharger, et seulement pour `function:rag-*` de ce compte.
+
+### Le « confused deputy »
+
+Un **service AWS** (le « député ») agit pour le compte de quelqu'un. Si la politique dit seulement « le service Lambda peut lire », **n'importe quelle** fonction Lambda, y compris celle d'un autre compte, pourrait demander au service de lire nos images. La condition `aws:SourceArn` précise **pour qui** le service agit :
+
+```json
+"Principal": {"Service": "lambda.amazonaws.com"},
+"Condition": {"StringLike": {"aws:SourceArn": "arn:aws:lambda:eu-west-3:069295248429:function:rag-*"}}
+```
+
+Le numéro de compte n'est écrit nulle part dans le code : il est lu par `data "aws_caller_identity"` (compte paramétré, ADR-0028).
+
+### Ce qu'on observe
+
+- Plan : **6 ressources** (dépôt, cycle de vie, politique, 3 paramètres SSM) ; checkov **24/24**, tflint sans remarque.
+- Après `apply` : dépôt `069295248429.dkr.ecr.eu-west-3.amazonaws.com/rag-api`, `IMMUTABLE`, analyse active, KMS ; plan suivant : **« No changes »**.
+- Contrat publié : `/rag/shared/container-registry/{repository-name,repository-url,repository-arn}`.
+
+> **Pièges :**
+> 1. Le chiffrement d'un dépôt ECR **n'est pas modifiable** : le choisir avant la création.
+> 2. Ne pas déclarer la politique du dépôt : Lambda l'**ajoute lui-même** au premier déploiement, et Terraform voit une **dérive**.
+> 3. Une règle de cycle de vie `tagStatus = "any"` doit avoir la **priorité la plus basse** (numéro le plus grand).
+> 4. Le cycle de vie peut supprimer une image **encore utilisée** si elle est plus ancienne que les 10 dernières : déployer régulièrement, ou protéger les étiquettes de prod.
+
+> **Exercice :** dans la console ECR, ouvre le dépôt `rag-api` → *Permissions* et *Lifecycle policy* : retrouve les deux règles et la condition. Puis lance `aws ecr describe-repositories --repository-names rag-api` et repère `imageTagMutability`.
+
+---
+
+*Prochaine étape : P3.3 — le `Dockerfile` (image Lambda Python 3.13, ARM) et le premier envoi dans ECR.*

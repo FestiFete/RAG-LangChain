@@ -93,10 +93,11 @@ flowchart TB
         M3["frontend"]
         M4["observability"]
         M5["github-oidc"]
+        M6["container-registry"]
     end
 
-    BS["infra/bootstrap<br/>bucket d'état (état local, une seule fois)"]
-    SH["infra/shared<br/>OIDC, ECR"]
+    BS["infra/bootstrap<br/>bucket d'état (amorcé en local, puis migré)"]
+    SH["infra/shared<br/>ECR rag-api (P3.2), OIDC (P6)"]
 
     subgraph dev["infra/envs/dev (un état par couche)"]
         D1["data"] --> D2["app"] --> D3["edge"]
@@ -111,7 +112,7 @@ flowchart TB
     M2 -.-> D2 & P2
     M3 -.-> D3 & P3
     M4 -.-> D4 & P4
-    M5 -.-> SH
+    M5 & M6 -.-> SH
     BS --> SH --> dev & prod
 ```
 
