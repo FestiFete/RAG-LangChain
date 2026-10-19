@@ -2815,4 +2815,54 @@ Haiku 4.5 + Cohere Embed v4 + S3 Vectors
 
 ---
 
-*Prochaine étape : P3 — l'API (image conteneur, registre ECR, module `rag-api`, augmentation du quota Lambda).*
+## 30. P3.1 — Le quota d'exécutions simultanées de Lambda
+
+**ADR :** [0043](docs/adr/0043-quota-lambda-retour-a-la-valeur-par-defaut-et-reservation-differee.md) (précise [0026](docs/adr/0026-defense-en-profondeur-contre-les-abus-et-l-emballement-des-c.md))
+
+### Le concept : concurrence et réservation
+
+Une **exécution simultanée** (*concurrency*) = un environnement Lambda occupé à traiter **une** requête. Dix visiteurs en même temps → dix environnements. Deux réglages :
+
+| Réglage | Portée | Rôle |
+|---|---|---|
+| Quota « Concurrent executions » | **compte + région** | plafond total de toutes les fonctions |
+| *Reserved concurrency* | **une fonction** | lui garantit N exécutions **et** l'empêche d'en dépasser N |
+
+C'est le second effet qui nous intéresse : réserver **1** exécution en dev, c'est garantir qu'il n'y aura **jamais** plus d'un appel Bedrock en cours pour cette fonction (couche 3 de la défense contre l'emballement des coûts). Règle d'AWS : il faut toujours laisser **10 exécutions non réservées** pour les autres fonctions du compte.
+
+### Ce qu'on observe
+
+```bash
+aws service-quotas get-service-quota --service-code lambda --quota-code L-B99A9384 --region eu-west-3
+#   Concurrent executions : 10   (ajustable)
+aws service-quotas get-aws-default-service-quota --service-code lambda --quota-code L-B99A9384 --region eu-west-3
+#   1000
+```
+
+**Valeur par défaut ≠ valeur appliquée.** AWS affiche 1000 comme valeur standard, mais **bride les comptes récents** (ici à 10) pour limiter la fraude (identifiants volés utilisés pour miner de la cryptomonnaie). Avec 10 au total et 10 à laisser libres, **réserver est impossible**.
+
+Première tentative, une demande d'augmentation à 100 :
+
+```
+An error occurred (IllegalArgumentException) when calling the RequestServiceQuotaIncrease operation:
+You must provide a quota value greater than the default quota value of 1000.0
+```
+
+Le formulaire *Service Quotas* sert à **dépasser** la valeur par défaut, pas à y **revenir**. Le bon canal : un **ticket au support** (*Support Center → Create case → Service limit increase*, gratuit même avec le support Basic), en demandant **1000** (le retour au standard, le plus simple à accorder) avec un cas d'usage clair.
+
+### La décision : ne pas bloquer
+
+On ne reste pas bloqué en attendant le support :
+- le module Terraform aura une variable `reserved_concurrency` **facultative** (`null` = pas de réservation) ; on la renseignera quand le ticket sera accordé ;
+- en attendant, la limite de 10 du compte **est déjà un plafond** (grossier), et les autres couches (limites du code, WAF, budgets, coupe-circuit) restent prévues.
+
+> **Pièges :**
+> 1. Dimensionner sur la valeur **par défaut** affichée dans la documentation : toujours lire la valeur **appliquée** au compte (`get-service-quota`).
+> 2. Croire qu'un quota élevé coûte de l'argent : seul l'usage est facturé. C'est la **réservation par fonction** qui borne la dépense.
+> 3. Le quota est **par région** : une demande faite en `us-east-1` ne change rien à `eu-west-3`.
+
+> **Exercice :** une fois le ticket accordé, relance `get-service-quota` et `aws lambda get-account-settings` : compare `ConcurrentExecutions` et `UnreservedConcurrentExecutions` avant et après la réservation de P3.4.
+
+---
+
+*Prochaine étape : P3.2 — le registre d'images ECR dans la couche `infra/shared`.*

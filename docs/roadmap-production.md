@@ -9,7 +9,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) |
 | P1. Application prête pour la production | ✅ |
 | P2. Socle Terraform et données | ✅ |
-| P3. API | À faire |
+| P3. API | En cours |
 | P4. Façade web et sécurité | À faire |
 | P5. Exploitation | À faire |
 | P6. CI/CD | À faire |
@@ -40,7 +40,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Appels Bedrock | ✅ après vérification du compte : Haiku 4.5, Sonnet 4.6, embeddings ; ❌ Claude 5.5 « not available for this account » (formulaire de cas d'usage Anthropic à soumettre) |
 | S3 Vectors | ✅ accessible en `eu-west-3` |
 | Offre du compte | ✅ `PAID` : éligible au forfait gratuit CloudFront |
-| Lambda | ⚠️ 10 exécutions simultanées pour le compte : réservation impossible → **demande d'augmentation de quota en P3** |
+| Lambda | ⚠️ 10 exécutions simultanées pour le compte : réservation impossible → **ticket au support pour revenir à 1000 (P3.1, ADR-0043)** |
 | Dépôt | ✅ lié à `FestiFete/RAG-LangChain` (fusion du commit initial, tags poussés) |
 | MCP AWS | ✅ serveur managé, lecture seule, point d'accès UE, configuré dans `.mcp.json` (ADR-0035) |
 
@@ -86,10 +86,18 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 **Livrables**
 - `Dockerfile` (image de base Lambda Python 3.13), registre ECR (`infra/shared`).
 - Module `rag-api` + couche `envs/dev/app` : Lambda, Function URL (auth IAM), rôle IAM au plus juste (Bedrock, S3 Vectors, SSM, journaux), plafond d'exécutions simultanées, journaux structurés.
-- **Augmentation du quota Lambda** (soumise dès la vérification du compte) puis réservation : 2 en prod, 1 en dev (ADR-0026).
+- **Quota Lambda** : retour à la valeur par défaut (1000) par ticket au support, puis réservation : 2 en prod, 1 en dev (ADR-0026, ADR-0043).
 - Premier déploiement en dev (manuel, identifiants SSO).
 
 **Critère de fin** : une question envoyée à la Lambda (signée SigV4) renvoie une réponse sourcée ; démarrage à froid mesuré.
+
+| Brique | Statut |
+|---|---|
+| P3.1 Quota Lambda | ⏳ Service Quotas refuse 100 (< valeur par défaut 1000) → ticket au support « retour à 1000 » soumis ; réservation différée (ADR-0043) |
+| P3.2 Registre ECR (`infra/shared`) | À faire |
+| P3.3 `Dockerfile` (image Lambda Python 3.13, ARM) | À faire |
+| P3.4 Module `rag-api` + couche `envs/dev/app` | À faire |
+| P3.5 Déploiement dev, requête signée, démarrage à froid | À faire |
 
 ## P4 — Façade web et sécurité
 
