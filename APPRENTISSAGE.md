@@ -39,6 +39,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [25. P1.4 — Le point d'entrée Lambda](#25-p14--le-point-dentrée-lambda)
 - [26. P2.1 — Outillage IaC et contrôles automatiques](#26-p21--outillage-iac-et-contrôles-automatiques)
 - [27. P2.2 — Le bootstrap de l'état Terraform](#27-p22--le-bootstrap-de-létat-terraform)
+- [28. P2.3 — Premier module et première couche : la base vectorielle](#28-p23--premier-module-et-première-couche--la-base-vectorielle)
 
 ---
 
@@ -2674,4 +2675,74 @@ Depuis la version 4 du fournisseur AWS, chaque réglage est une **ressource dist
 
 ---
 
-*Prochaine étape : P2.3 — conventions communes et module `vector-store` (S3 Vectors).*
+## 28. P2.3 — Premier module et première couche : la base vectorielle
+
+**Code :** [`infra/modules/vector-store/`](infra/modules/vector-store/README.md), [`infra/envs/dev/data/`](infra/envs/dev/data/README.md)
+
+### Concept : module et couche
+
+| | **Module** (`infra/modules/…`) | **Couche** (`infra/envs/<env>/<couche>`) |
+|---|---|---|
+| Rôle | Brique **réutilisable** : décrit *comment* créer une ressource | **Instance** pour un environnement : *quelles valeurs* et *où* |
+| Connaît l'environnement, le compte ? | Non (tout passe par des variables) | Oui (nommage, étiquettes, backend) |
+| A un état Terraform ? | Non | **Oui**, une clé par couche (`dev/data/terraform.tfstate`) |
+| Fige la version du fournisseur ? | Non : version **minimale** (`>= 6.69`) | Oui (`~> 6.69` + `.terraform.lock.hcl`) |
+
+```hcl
+module "vector_store" {
+  source          = "../../../modules/vector-store"
+  bucket_name     = "${local.prefix}-vectors"          # rag-dev-vectors
+  index_name      = "constitution-articles"
+  dimension       = var.embedding_dimension            # 1536 (Cohere Embed v4)
+  distance_metric = "cosine"
+  non_filterable_metadata_keys = ["_page_content", "titre", "pages", "alineas", "source"]
+}
+```
+
+**Variables validées** dans le module : nom de bucket (format S3), dimension entière entre 1 et 4096, métrique `cosine` ou `euclidean`. Une erreur est détectée au `plan`, pas au milieu d'un `apply`.
+
+### Vérifier le fournisseur avant d'écrire
+
+S3 Vectors est récent : on a vérifié dans le **schéma du fournisseur installé** (`terraform providers schema -json`) que les ressources existent et quelle est leur forme exacte (`encryption_configuration` est une **liste d'objets**, `metadata_configuration` un **bloc**). Plus fiable qu'un souvenir ou un tutoriel.
+
+### Concept : le contrat inter-couches
+
+La couche `app` (P3) a besoin du nom de l'index. Deux façons de le lui donner :
+
+| Option | Couplage |
+|---|---|
+| `terraform_remote_state` (lire l'état de la couche `data`) | **Fort** : `app` dépend de la structure interne de l'état de `data` et doit pouvoir le lire |
+| **Paramètres SSM publiés par `data`** | **Faible** : `app` ne connaît que des noms de paramètres (un « contrat ») |
+
+```hcl
+resource "aws_ssm_parameter" "contract" {
+  for_each = local.contract                                     # 5 paramètres, une seule déclaration
+  name     = "/${var.project}/${var.environment}/vector-store/${each.key}"
+  type     = "String"                                           # valeurs non secrètes
+  value    = each.value
+}
+```
+
+Le contrat inclut le **modèle d'embedding** : l'index n'a de sens qu'avec le modèle qui l'a construit (ADR-0037). La couche `app` pourra le vérifier.
+
+### Ce qu'on observe
+
+```
+Plan: 7 to add  →  Apply complete! Resources: 7 added  →  plan : No changes
+index : dimension 1536, cosine, float32, non filtrables [_page_content, alineas, pages, source, titre]
+/rag/dev/vector-store/bucket-name      rag-dev-vectors
+/rag/dev/vector-store/embedding-model  eu.cohere.embed-v4:0
+/rag/dev/vector-store/index-arn        arn:aws:s3vectors:eu-west-3:…:bucket/rag-dev-vectors/index/constitution-articles
+```
+
+Contrôles : tflint sans remarque, checkov 18 réussis / 0 échec.
+
+> **Leçons :**
+> 1. **Module = comment, couche = quoi et où** : le même module servira à `prod` avec d'autres valeurs.
+> 2. **Valider les variables d'un module** : les erreurs remontent au `plan`.
+> 3. **Coupler les couches par un contrat explicite** (SSM), pas par leur état interne.
+> 4. **Dimension et métrique d'un index sont définitives** : choisir l'embedding avant de créer l'infrastructure.
+
+---
+
+*Prochaine étape : P2.4 — `S3VectorsArticleStore` dans le paquet et ingestion du corpus dans S3 Vectors.*

@@ -8,7 +8,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 |---|---|
 | P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) |
 | P1. Application prête pour la production | ✅ |
-| P2. Socle Terraform et données | ⏳ En cours (P2.1, P2.2 ✅) |
+| P2. Socle Terraform et données | ⏳ En cours (P2.1, P2.2, P2.3 ✅) |
 | P3. API | À faire |
 | P4. Façade web et sécurité | À faire |
 | P5. Exploitation | À faire |
@@ -78,7 +78,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 |---|---|
 | P2.1 Outillage (tflint, checkov, terraform-docs, pre-commit, gitleaks, MCP Terraform HashiCorp) | ✅ ADR-0040 |
 | P2.2 Bootstrap de l'état | ✅ `rag-tfstate-069295248429-eu-west-3`, état migré, « No changes » (ADR-0041) |
-| P2.3 Conventions et module `vector-store` | À faire |
+| P2.3 Conventions et module `vector-store` | ✅ `rag-dev-vectors` / `constitution-articles` (1536, cosinus), contrat SSM `/rag/dev/vector-store/*`, « No changes » |
 | P2.4 Ingestion dans S3 Vectors | À faire |
 
 ## P3 — API
