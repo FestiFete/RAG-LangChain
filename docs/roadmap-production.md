@@ -10,7 +10,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P1. Application prête pour la production | ✅ |
 | P2. Socle Terraform et données | ✅ |
 | P3. API | ✅ (réservation d'exécutions en attente du quota, ADR-0043) |
-| P4. Façade web et sécurité | En cours |
+| P4. Façade web et sécurité | ✅ |
 | P5. Exploitation | À faire |
 | P6. CI/CD | À faire |
 | P7. Production et audit | À faire |
@@ -113,7 +113,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P4.1 Page statique | ✅ `web/` (sans dépendance, rendu sans HTML, empreinte SHA-256 du corps), `serve_web.py` (imite CloudFront) (ADR-0049) |
 | P4.2 Module `frontend` + couche `envs/dev/edge` (S3 privé, CloudFront, OAC S3 et Lambda) | ✅ `https://d2e6vd0076frv.cloudfront.net` ; accès direct S3 et Function URL → 403, POST sans empreinte → 403 ; CSP, HSTS ; « No changes » (ADR-0050) |
 | P4.3 WAF (limite par IP, règles managées), forfait CloudFront | ✅ WAF 4 règles (réputation IP, 30 req./IP/5 min, OWASP, entrées malveillantes) ; forfait Free `ACTIVE` (souscrit en console, importé) ; politiques gérées, CSP en `<meta>`, `PriceClass_All` (ADR-0051) |
-| P4.4 Vérifications de fin | À faire |
+| P4.4 Vérifications de fin | ✅ démo dans le navigateur ; accès direct S3 et Function URL → 403 ; limite par IP : `BLOCK` par `rate-limit` après ~40 requêtes, déblocage en ~4,5 min |
 
 ## P5 — Exploitation
 

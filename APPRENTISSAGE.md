@@ -3457,4 +3457,55 @@ Le plan d'import est un **révélateur** : il montre tout écart entre le code e
 
 ---
 
-*Prochaine étape : P4.4 — vérifications de fin (démo via CloudFront, accès direct refusé, limite par IP bloquante).*
+## 39. P4.4 — Vérifications de fin de P4
+
+| Critère | Test | Résultat |
+|---|---|---|
+| La démo fonctionne via CloudFront | question posée dans le navigateur (https://d2e6vd0076frv.cloudfront.net) | ✅ réponse et sources, aucune erreur CSP |
+| Accès direct refusé | `curl` sur le bucket S3 et sur la Function URL | ✅ **403** et **403** |
+| La limite par IP bloque | requêtes répétées sur `/api/health` (aucun appel Bedrock) | ✅ `BLOCK` par la règle `rate-limit` |
+
+### Ce qu'on observe : le blocage par le WAF
+
+- Échantillons du WAF : ~45 requêtes `ALLOW` (`/api/health` ×38, `/`, `/app.js`, `/style.css`, `/api/ask`), puis **`BLOCK` par `rate-limit`** sur `/api/health` **et** `/` : la règle porte sur tous les chemins (§38).
+- Le visiteur bloqué reçoit la page **403 « Request blocked »** de CloudFront (le forfait gratuit n'autorise pas de réponse personnalisée) ; la page de démo affiche alors « patientez quelques minutes » (§36).
+- Le seuil réel (~40) dépasse un peu 30 : le WAF **agrège ses compteurs avec un décalage** (de l'ordre de la dizaine de secondes). C'est un plafond **approximatif**, pas un compteur exact.
+- **Déblocage automatique** en ~4,5 min : dès que le débit de l'IP repasse sous le seuil sur la fenêtre glissante de 5 minutes.
+- Les métriques CloudWatch du WAF (`AWS/WAFV2`, us-east-1) et la liste des adresses bloquées (`get-rate-based-statement-managed-keys`) arrivent **avec retard** : les **échantillons de requêtes** sont l'outil le plus immédiat pour vérifier un blocage.
+
+```bash
+aws wafv2 get-sampled-requests --region us-east-1 --scope CLOUDFRONT \
+  --web-acl-arn <arn> --rule-metric-name rag-dev-web-rate-limit \
+  --time-window StartTime=<t-1800>,EndTime=<t> --max-items 100
+```
+
+> **Piège :** tester la limite par IP depuis son poste bloque **aussi son navigateur** (même adresse IP) : prévenir, ou tester en dernier.
+
+---
+
+## Bilan de P4
+
+| Brique | Résultat |
+|---|---|
+| P4.1 | Page statique sans dépendance, rendu sans HTML (XSS impossible), empreinte SHA-256 du corps, serveur local imitant CloudFront (ADR-0049) |
+| P4.2 | CloudFront devant deux origines privées (OAC S3 et Lambda), accès directs refusés (ADR-0050) |
+| P4.3 | WAF à 4 règles et forfait CloudFront **gratuit** (CDN + WAF à 0 $), après cinq obstacles résolus ; import Terraform (ADR-0051) |
+| P4.4 | Critères de fin vérifiés, y compris le blocage par IP |
+
+**La défense en profondeur (ADR-0026), état réel :**
+
+| Couche | État |
+|---|---|
+| 1. CloudFront + WAF (réputation IP, limite par IP, OWASP) | ✅ |
+| 2. Origines verrouillées (OAC, `aws:SourceArn`) | ✅ |
+| 3. Plafond d'exécutions Lambda | ⏳ limite du compte (10) ; réservation en attente du quota (ADR-0043) |
+| 4. Limites dans le code (500 caractères, 10 étapes, 800 tokens, refus sans sources) | ✅ |
+| 5. Budgets et alarmes | P5 |
+| 6. Coupe-circuit budgétaire (Budgets Action → refus Bedrock) | P5 |
+| + Forfait CloudFront sans dépassement facturé | ✅ |
+
+**Critère de fin atteint :** la démo fonctionne via l'URL CloudFront ; un appel direct à la Function URL est refusé ; un dépassement de la limite par IP est bloqué.
+
+---
+
+*Prochaine étape : P5 — l'exploitation (alarmes, tableau de bord, budgets, coupe-circuit budgétaire, LangFuse en production).*
