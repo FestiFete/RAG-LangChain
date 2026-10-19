@@ -3153,4 +3153,95 @@ image_tag = "fa84b260431c"
 
 ---
 
-*Prochaine étape : P3.5 — appel signé à la Function URL, mesure du démarrage à froid, lecture des journaux.*
+## 35. P3.5 — Premier vrai appel, démarrage à froid, journaux
+
+**Code :** [`call_api.py`](call_api.py), [`evaluate.py`](evaluate.py) (pipeline `lambda`) · **ADR :** [0048](docs/adr/0048-memoire-lambda-1024-mo-conservee-apres-mesure.md) · **Schéma :** [démarrage à froid](docs/architecture/07-production-aws.md#démarrage-à-froid-mesuré-p35-adr-0048)
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python call_api.py --show-signature "Que dit le 49.3 ?"
+uv run python evaluate.py lambda
+```
+
+### Le concept : une requête signée (SigV4)
+
+La Function URL refuse les appels anonymes (403, §34). Signer, c'est prouver **qui** appelle et que la requête **n'a pas été modifiée** :
+
+1. on forme une **requête canonique** : méthode, chemin, en-têtes, **empreinte SHA-256 du corps** ;
+2. on dérive une clé de signature à partir du secret, de la **date**, de la **région** et du **service** (`lambda`) ;
+3. on signe et on ajoute les en-têtes `X-Amz-Date`, `X-Amz-Security-Token` (identifiants SSO temporaires) et `Authorization: AWS4-HMAC-SHA256 Credential=…/20261019/eu-west-3/lambda/aws4_request, Signature=…`.
+
+Le secret ne voyage **jamais** : le service recalcule la signature et compare. Une signature est valable 15 minutes, pour cette requête précise. `botocore.auth.SigV4Auth` fait tout cela en une ligne ; c'est aussi ce que fera CloudFront (OAC) en P4, d'où l'empreinte du corps exigée pour les POST.
+
+### Ce qu'on observe : le démarrage à froid
+
+Lu dans les lignes `REPORT` (que Logs Insights découpe automatiquement en `@initDuration`, `@duration`, `@maxMemoryUsed`) :
+
+| Démarrage | Init | 1ʳᵉ invocation | Facturé | Vu du client |
+|---|---|---|---|---|
+| **Tout premier** après déploiement | 7,2 s | 7,1 s | 14,3 s | 15,0 s |
+| **À froid** (3 requêtes simultanées → nouveaux environnements) | 0,9 à 1,1 s | 2,3 à 2,5 s | 3,2 à 3,6 s | 3,4 à 3,9 s |
+| **À chaud** | — | 1,5 à 2,2 s | 1,5 à 2,2 s | 1,6 à 2,3 s |
+
+**Pourquoi le tout premier est si lent ?** Lambda charge une image **par blocs, à la demande** : au tout premier démarrage, chaque fichier lu (chaque module Python importé) est récupéré depuis le stockage de l'image ; ensuite, ces blocs restent en cache. Un démarrage à froid ordinaire ne coûte qu'**environ 1 s** de plus qu'un appel chaud.
+
+**Mémoire :** 209 Mo utilisés sur 1024. Réduire ? Le calcul coûte ≈ 0,00003 $ par question, Bedrock ≈ 0,0027 $ : le calcul pèse **1 %**. Et la puissance de calcul suit la mémoire (imports plus lents). **On garde 1024 Mo** : on optimise ce qui domine la facture (ADR-0048).
+
+**La facture de l'initialisation :** `Billed Duration` (14,3 s) = init + invocation. La phase d'initialisation est facturée.
+
+### Ce qu'on observe : nos journaux dans Logs Insights
+
+Nos lignes sont du texte suivi de JSON (`[INFO] <date> <id> {"event": "answered", …}`) : Logs Insights n'en découvre pas les champs seul, mais `parse` les extrait :
+
+```
+filter @message like /"event": "answered"/
+| parse @message /"latency_ms": (?<latency>\d+)/
+| parse @message /"refused": (?<refused>true|false)/
+| parse @message /"input_tokens": (?<tin>\d+), "output_tokens": (?<tout>\d+)/
+| stats count() as questions, avg(latency), max(latency), sum(refused = "true") as refus, sum(tin), sum(tout)
+```
+
+```
+questions 18 · latence moyenne 2118 ms · max 7129 ms · refus 2 · tokens 36 122 en entrée, 1 554 en sortie
+```
+
+Soit (36 122 × 1,10 + 1 554 × 5,50) / 10⁶ ≈ **0,048 $ pour 18 questions ≈ 0,0027 $ par question**, l'estimation de P1.3 confirmée. Le format JSON natif des journaux Lambda (champs découverts automatiquement) sera mis en place en P5.
+
+### Ce qu'on observe : l'évaluation de la Lambda déployée
+
+`evaluate.py lambda` pose les 13 questions **à travers HTTPS, IAM, l'image et la configuration réelles** (les sources de l'API sont reconverties en documents) :
+
+```
+RÉSULTATS — Lambda déployée (Function URL, appels signés)  (27 s)
+  Recherche  — bonne page transmise : 11/11 (100%)   MRR : 1.00
+  Génération — mots-clés présents : 13/13 (100%)
+  Citations  — pages correctes : 10/10
+```
+
+Exactement les scores du code local : rien ne s'est perdu entre le poste et le service.
+
+> **Pièges :**
+> 1. Mesurer le démarrage à froid **une seule fois**, juste après le déploiement : on mesure le cas exceptionnel (7 s d'init), pas le cas courant (~1 s).
+> 2. Réduire la mémoire parce qu'elle est peu utilisée, sans regarder **ce qui domine le coût** ni l'effet sur la puissance de calcul.
+> 3. Afficher un jeton de session en entier pour « déboguer » : `call_api.py --show-signature` le tronque.
+
+> **Exercice :** dans la console CloudWatch → *Logs Insights*, groupe `/aws/lambda/rag-dev-api`, lance `filter @type = "REPORT" | stats count(), avg(@duration), max(@initDuration), max(@maxMemoryUsed / 1000000)`. Puis pose une question hors sujet avec `call_api.py` et retrouve-la avec `filter @message like /"refused": true/`.
+
+---
+
+## Bilan de P3
+
+| Brique | Résultat |
+|---|---|
+| P3.1 | Quota Lambda à 10 (valeur par défaut 1000) : ticket au support, réservation différée (ADR-0043) |
+| P3.2 | Dépôt ECR partagé `rag-api` : étiquettes immuables, analyse, KMS, cycle de vie, politique limitée (ADR-0044) |
+| P3.3 | Image ARM64 de 256 Mo, 49 paquets de production, testée avec l'émulateur, construction reproductible (ADR-0045) |
+| P3.3 bis | Refus pur sans sources ; régression détectée par l'évaluation, puis règle corrigée (ADR-0046) |
+| P3.4 | Lambda `rag-dev-api`, rôle IAM à 4 droits (résidence UE imposée), Function URL IAM (ADR-0047) |
+| P3.5 | Appel signé, démarrage à froid ~1 s, `evaluate.py lambda` : 100 % / 13/13 / 10/10 (ADR-0048) |
+
+**Critère de fin atteint :** une question signée SigV4 renvoie une réponse sourcée ; démarrage à froid mesuré. **Reste ouvert :** la réservation d'exécutions (1 en dev), dès que le support aura rétabli le quota.
+
+---
+
+*Prochaine étape : P4 — la façade web (page statique, CloudFront, OAC vers S3 et vers la Function URL, WAF).*

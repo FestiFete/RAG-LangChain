@@ -12,6 +12,7 @@ Usage :
     uv run python evaluate.py agentic      # V3 (graphe agentique)
     uv run python evaluate.py tools        # V3 bis (agent à outils)
     uv run python evaluate.py app          # paquet de production rag_app (variables RAG_*)
+    AWS_PROFILE=rag-dev uv run python evaluate.py lambda   # la Lambda DÉPLOYÉE (appels signés, P3.5)
 """
 
 import json
@@ -91,6 +92,7 @@ PIPELINES = {
     "agentic": v3_pipeline,
     "tools": tools_pipeline,
     "app": lambda: app_pipeline(),  # paquet de production (src/rag_app), configuré par RAG_*
+    "lambda": lambda: lambda_pipeline(),  # la Lambda déployée, via sa Function URL (appels signés SigV4)
 }
 
 
@@ -107,6 +109,30 @@ def app_pipeline():
     def answer(question: str, config: dict | None = None):
         result = ask(graph, question, settings, config)
         return result.documents, result.answer, "outils : " + (", ".join(result.tool_calls) or "aucun")
+
+    return answer
+
+
+def lambda_pipeline():
+    """La Lambda DÉPLOYÉE : même jeu de questions, mais à travers HTTPS, IAM, l'image et la configuration réelles.
+
+    L'API renvoie des sources {texte, article, alineas, pages} : on les convertit en documents dont la
+    « page » est la première page de l'article, comme dans les métadonnées des chunks.
+    """
+    import boto3
+    from langchain_core.documents import Document
+
+    from call_api import ask as call_lambda
+
+    session = boto3.Session()
+
+    def answer(question: str, config: dict | None = None):
+        status, body, _ = call_lambda(session, question)
+        if status != 200:
+            return [], f"HTTP {status} : {body.get('error')}", "erreur"
+        docs = [Document(page_content="", metadata={**s, "page": int(str(s["pages"]).split("-")[0])})
+                for s in body["sources"]]
+        return docs, body["answer"], f"request_id {body['request_id'][:8]}"
 
     return answer
 
@@ -170,6 +196,8 @@ if __name__ == "__main__":
         evaluate(tools_pipeline(), "V3 bis agent à outils")
     elif arg == "app":
         evaluate(PIPELINES[arg](), "paquet rag_app (agent à outils)")
+    elif arg == "lambda":
+        evaluate(PIPELINES[arg](), "Lambda déployée (Function URL, appels signés)")
     elif arg == "v1-articles":
         evaluate(PIPELINES[arg](), f"V1 LCEL, découpage par article, k = {K}")
     else:

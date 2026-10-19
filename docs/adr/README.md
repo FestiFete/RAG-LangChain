@@ -53,3 +53,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0045](0045-image-lambda-arm64-dependances-de-production-separees.md) | Image de la Lambda : ARM64, base figée, dépendances de production séparées | Accepté | Production (P3.3) |
 | [ADR-0046](0046-refus-pur-sans-sources-regle-deterministe.md) | Refus pur sans sources : règle déterministe | Accepté | Production (P3.3 bis) |
 | [ADR-0047](0047-module-rag-api-iam-au-plus-juste-function-url-iam-image-par-empreinte.md) | Module `rag-api` : IAM au plus juste, Function URL IAM, image par empreinte | Accepté | Production (P3.4) |
+| [ADR-0048](0048-memoire-lambda-1024-mo-conservee-apres-mesure.md) | Mémoire de la Lambda : 1024 Mo conservés après mesure | Accepté | Production (P3.5) |

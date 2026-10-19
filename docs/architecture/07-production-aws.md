@@ -101,6 +101,27 @@ flowchart LR
     U["Appel non signé<br/>à la Function URL"] -.->|403| L
 ```
 
+## Démarrage à froid mesuré (P3.5, ADR-0048)
+
+```mermaid
+sequenceDiagram
+    participant C as Client (call_api.py, SigV4)
+    participant U as Function URL (IAM)
+    participant L as Lambda rag-dev-api
+    participant B as Bedrock + S3 Vectors
+    C->>U: POST /api/ask (signé)
+    U->>U: vérifie la signature (sinon 403)
+    alt environnement à froid
+        U->>L: INIT : image (blocs à la demande) + imports Python
+        Note over L: ~1 s (7 s au tout premier démarrage après déploiement)
+        L->>L: construction du graphe (1ʳᵉ invocation)
+    end
+    U->>L: invocation
+    L->>B: embeddings, recherche, génération
+    B-->>L: extraits, réponse
+    L-->>C: 200 {answer, sources}  (~2 s à chaud)
+```
+
 ## Organisation Terraform (ADR-0027, ADR-0028)
 
 ```mermaid

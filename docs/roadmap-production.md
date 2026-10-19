@@ -9,7 +9,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) |
 | P1. Application prête pour la production | ✅ |
 | P2. Socle Terraform et données | ✅ |
-| P3. API | En cours |
+| P3. API | ✅ (réservation d'exécutions en attente du quota, ADR-0043) |
 | P4. Façade web et sécurité | À faire |
 | P5. Exploitation | À faire |
 | P6. CI/CD | À faire |
@@ -98,7 +98,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P3.3 `Dockerfile` (image Lambda Python 3.13, ARM) | ✅ dépendances de production séparées (49 paquets sur 128), image ARM64 de 256 Mo, testée avec l'émulateur Lambda, envoyée dans ECR `rag-api:ce74cf2fd7b9` (construction reproductible ; système : 12 CVE élevées dans la base AWS, Python : 0) (ADR-0045) |
 | P3.3 bis Refus sans sources | ✅ refus pur (sans citation après la phrase de refus) → phrase seule, sans sources ; évaluation inchangée (100 %, 13/13, 10/10), 42 tests (ADR-0046) |
 | P3.4 Module `rag-api` + couche `envs/dev/app` | ✅ `rag-dev-api` (ARM64, 1024 Mo, image par empreinte), rôle IAM à 4 droits (Bedrock `eu-*` via profils, index S3 Vectors), Function URL IAM (non signé → 403), contrat `/rag/dev/api/*`, « No changes » (ADR-0047) |
-| P3.5 Déploiement dev, requête signée, démarrage à froid | À faire |
+| P3.5 Déploiement dev, requête signée, démarrage à froid | ✅ appel SigV4 (`call_api.py`) ; froid typique ~1 s d'init (7 s au tout premier) ; 209 Mo / 1024 ; `evaluate.py lambda` : 100 %, 13/13, 10/10 (ADR-0048) |
 
 ## P4 — Façade web et sécurité
 
