@@ -127,7 +127,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | Brique | Statut |
 |---|---|
 | P5.1 Journaux JSON natifs | ✅ champs `extra` au premier niveau, tiers en WARNING ; **correction de confidentialité** (la question était journalisée via `tool_calls`) ; image `2366dd943938` (ADR-0052) |
-| P5.2 Module `observability` (alarmes, tableau de bord, SNS) | À faire |
+| P5.2 Module `observability` (alarmes, tableau de bord, SNS) | ✅ 5 métriques tirées des journaux, 6 alarmes dont coût Bedrock estimé, SNS e-mail (adresse en SSM), tableau de bord ; validé par un incident réel (ADR-0053) |
 | P5.3 Budgets et coupe-circuit budgétaire | À faire |
 | P5.4 LangFuse en production | À faire ; **avec** la correction du refus hors sujet (le modèle refuse avec ses propres mots → sources sans rapport ; prompt + question hors sujet dans le jeu d'évaluation) |
 

@@ -58,3 +58,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0050](0050-facade-cloudfront-deux-origines-privees-oac-en-tetes-de-securite.md) | Façade CloudFront : deux origines privées (OAC), en-têtes de sécurité | Accepté (modifié par ADR-0051) | Production (P4.2) |
 | [ADR-0051](0051-waf-et-forfait-cloudfront-gratuit.md) | WAF et forfait CloudFront gratuit | Accepté (modifie ADR-0050) | Production (P4.3) |
 | [ADR-0052](0052-journaux-json-natifs-sans-contenu-des-questions.md) | Journaux JSON natifs, sans contenu des questions | Accepté (précise ADR-0039, ADR-0047) | Production (P5.1) |
+| [ADR-0053](0053-observabilite-metriques-metier-alarmes-sns-tableau-de-bord.md) | Observabilité : métriques métier tirées des journaux, alarmes, SNS, tableau de bord | Accepté (précise ADR-0031) | Production (P5.2) |

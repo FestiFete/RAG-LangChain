@@ -3569,4 +3569,63 @@ Vérifié en production : `filter-log-events` sur les journaux récents → **0*
 
 ---
 
-*Prochaine étape : P5.2 — le module `observability` (alarmes, tableau de bord, notifications SNS).*
+## 41. P5.2 — Alarmes, notifications et tableau de bord
+
+**Code :** [`infra/modules/observability/`](infra/modules/observability/), [`infra/envs/dev/observability/`](infra/envs/dev/observability/) · **ADR :** [0053](docs/adr/0053-observabilite-metriques-metier-alarmes-sns-tableau-de-bord.md) · **Tableau de bord :** CloudWatch → *Dashboards* → `rag-dev`
+
+### Le concept : des journaux aux alertes
+
+```mermaid
+flowchart LR
+    L["Journaux JSON<br/>« answered », « internal_error »"] -->|filtres de métriques| M["Métriques RAG/rag-dev<br/>Questions, Refusals, InternalErrors,<br/>InputTokens, OutputTokens"]
+    LM["Métriques Lambda<br/>Errors, Throttles, Duration, Invocations"] --> A
+    M --> A["6 alarmes"]
+    M -->|calcul de métriques| C["Coût Bedrock estimé<br/>(input × 1,10 + output × 5,50) / 10⁶"]
+    C --> A
+    A -->|changement d'état| S["SNS rag-dev-alerts"] -->|e-mail| U["Toi"]
+    M & LM --> D["Tableau de bord rag-dev<br/>+ CloudFront, WAF (us-east-1)"]
+```
+
+| Notion | Ici |
+|---|---|
+| **Filtre de métriques** | `{ $.message = "answered" && $.refused IS TRUE }` → +1 sur `Refusals` ; `$.input_tokens` → somme des tokens |
+| **Calcul de métriques** (*metric math*) | une alarme sur une **expression** : le coût en dollars sur 24 h, à partir des tokens |
+| **Alarme** | états `OK`, `ALARM`, `INSUFFICIENT_DATA` ; notification à chaque **changement d'état** (vers `ALARM` et retour à `OK`) |
+| **SNS** | sujet auquel s'abonnent des destinataires ; un abonnement e-mail doit être **confirmé** |
+
+**Pourquoi deux alarmes d'erreurs ?** La métrique `Errors` de Lambda ne compte que les **plantages** (timeout, mémoire, échec d'initialisation). Le gestionnaire **intercepte** les exceptions et renvoie un 500 : pour Lambda, l'invocation a réussi. Seule la métrique tirée des journaux (`InternalErrors`) les voit.
+
+**L'adresse e-mail** est lue dans `/rag/shared/alert-email`, un paramètre SSM créé une fois à la main : elle n'apparaît ni dans le dépôt public, ni dans le plan (valeur sensible).
+
+### Ce qu'on observe : un incident réel, dès le premier jour
+
+Juste après l'`apply` (17 ressources, « No changes » ensuite), trois questions de test → **HTTP 500**. Le tableau de bord n'avait pas encore de données, mais les journaux JSON donnaient la cause en une requête :
+
+```
+filter level = "ERROR"
+→ internal_error · ValidationException · "Error 002: Access to Bedrock models is not allowed for this account"
+```
+
+Même erreur avec l'identité administrateur depuis le poste : ce n'est ni le code ni l'IAM de la Lambda, mais une **restriction posée par AWS au niveau du compte** (Bedrock fonctionnait à 19 h 06, plus à 19 h 24). Et l'alarme :
+
+```
+rag-dev-internal-errors  ALARM  Threshold Crossed: 1 datapoint [3.0] was greater than or equal to the threshold (1.0)
+```
+
+La chaîne complète (journaux → filtre → métrique → alarme → SNS) a fonctionné **sur un vrai incident**, quelques minutes après sa création.
+
+> **Leçons :**
+> 1. Les journaux structurés donnent la **cause** (`errorType`, `errorMessage`, pile d'appels) ; les alarmes signalent le **symptôme**.
+> 2. Tester avec deux identités (la Lambda, l'administrateur) sépare un problème d'IAM d'un problème de compte.
+> 3. Une dépendance externe (ici, l'accès au service lui-même) peut tomber sans changement de notre côté : c'est pour cela qu'on surveille.
+
+> **Pièges :**
+> 1. Un abonnement e-mail non confirmé ne reçoit rien (`PendingConfirmation`).
+> 2. Une alarme ne notifie qu'au **changement d'état** : si elle était déjà en `ALARM` avant la confirmation de l'abonnement, l'e-mail ne part pas.
+> 3. Les métriques des filtres n'existent qu'à partir du premier événement correspondant : `INSUFFICIENT_DATA` au départ est normal.
+
+> **Exercice :** ouvre le tableau de bord `rag-dev` ; dans le widget « Dernières erreurs », retrouve l'erreur `Error 002`. Puis teste la chaîne de notification sans incident : `aws cloudwatch set-alarm-state --alarm-name rag-dev-lambda-throttles --state-value ALARM --state-reason "test"` (elle reviendra seule à `OK`).
+
+---
+
+*Prochaine étape : rétablir l'accès à Bedrock (support AWS), puis P5.3 — budgets et coupe-circuit budgétaire.*
