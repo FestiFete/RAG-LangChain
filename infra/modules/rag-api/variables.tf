@@ -83,3 +83,9 @@ variable "vector_index_arn" {
   description = "ARN de l'index S3 Vectors interrogé par la fonction (lecture seule)."
   type        = string
 }
+
+variable "readable_ssm_parameter_arns" {
+  description = "Paramètres SSM (ex. clés LangFuse en SecureString) que la fonction peut lire au démarrage. Vide = aucun."
+  type        = list(string)
+  default     = []
+}

@@ -43,3 +43,9 @@ variable "memory_size" {
   type        = number
   default     = 1024
 }
+
+variable "langfuse_enabled" {
+  description = "Traçage LangFuse sans contenu (ADR-0055) ; les clés doivent exister dans SSM (scripts/put_langfuse_keys.py)."
+  type        = bool
+  default     = true
+}

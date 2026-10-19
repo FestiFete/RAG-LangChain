@@ -21,6 +21,7 @@ from rag_app.agent import Answer, ask, build_agent
 from rag_app.config import get_settings
 from rag_app.providers import build_chat_model
 from rag_app.store import build_store
+from rag_app.tracing import build_tracer
 
 MAX_BODY_BYTES = 4096  # un corps plus gros ne peut pas être une question légitime
 
@@ -31,6 +32,7 @@ logger.setLevel(logging.INFO)
 for _name in ("langchain_aws", "botocore", "boto3", "urllib3", "httpx"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 _graph = None  # construit une seule fois par environnement d'exécution (réutilisé entre les invocations)
+_tracer = False  # False = pas encore construit ; None = traçage désactivé
 
 
 def get_graph():
@@ -41,6 +43,14 @@ def get_graph():
         settings = get_settings()
         _graph = build_agent(build_chat_model(settings), build_store(settings), settings)
     return _graph
+
+
+def get_tracer():
+    """Le client LangFuse (et la lecture des clés dans SSM) : une fois par démarrage à froid."""
+    global _tracer
+    if _tracer is False:
+        _tracer = build_tracer(get_settings())
+    return _tracer
 
 
 def log(event: str, **fields) -> None:
@@ -123,15 +133,20 @@ def handler(event: dict, context) -> dict:
         return error(405, "Méthode non autorisée.", request_id)
 
     start = time.time()
+    tracer = get_tracer()
     try:
         question = parse_question(event)
-        result = ask(get_graph(), question, get_settings())  # ask() valide aussi la longueur (couche 4)
+        config = tracer.config() if tracer else None
+        result = ask(get_graph(), question, get_settings(), config)  # ask() valide aussi la longueur (couche 4)
     except ValueError as exc:  # erreur du client : message explicite
         log("bad_request", request_id=request_id, reason=str(exc))
         return error(400, str(exc), request_id)
     except Exception:  # erreur interne : détail dans les journaux, jamais exposé au visiteur
         logger.exception("internal_error", extra={"request_id": request_id})
         return error(500, "Erreur interne. Réessayez plus tard.", request_id)
+    finally:
+        if tracer:
+            tracer.flush()
 
     log("answered", request_id=request_id, latency_ms=round((time.time() - start) * 1000),
         question_chars=len(question),  # la longueur, pas le contenu (confidentialité des visiteurs)

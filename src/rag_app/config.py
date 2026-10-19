@@ -11,6 +11,7 @@ Exemples :
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +48,16 @@ class Settings(BaseSettings):
     retrieval_k: int = 4
     max_question_chars: int = 500
     max_graph_steps: int = 10  # garde-fou de LangGraph (recursion_limit) : borne les allers-retours agent ↔ outils
+
+    # --- Traçage LangFuse, SANS contenu (ADR-0031, ADR-0055) ---
+    langfuse_enabled: bool = False
+    langfuse_base_url: str = "https://cloud.langfuse.com"  # région UE
+    langfuse_environment: str = "local"  # « dev », « prod » : séparés dans LangFuse
+    # Clés : en local, directement ; sur Lambda, NOMS de paramètres SSM SecureString (jamais la valeur dans Terraform)
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_public_key_parameter: str | None = None
+    langfuse_secret_key_parameter: str | None = None
 
 
 @lru_cache

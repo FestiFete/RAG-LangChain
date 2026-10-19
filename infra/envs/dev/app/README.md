@@ -49,6 +49,7 @@ terraform -chdir=infra/envs/dev/app plan -out=app.tfplan
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | `"dev"` | no |
 | <a name="input_image_tag"></a> [image\_tag](#input\_image\_tag) | Étiquette de l'image à déployer (SHA du commit, ADR-0045). Résolue en empreinte avant le déploiement. | `string` | n/a | yes |
+| <a name="input_langfuse_enabled"></a> [langfuse\_enabled](#input\_langfuse\_enabled) | Traçage LangFuse sans contenu (ADR-0055) ; les clés doivent exister dans SSM (scripts/put\_langfuse\_keys.py). | `bool` | `true` | no |
 | <a name="input_llm_model"></a> [llm\_model](#input\_llm\_model) | Profil d'inférence du modèle de génération (ADR-0038). | `string` | `"eu.anthropic.claude-haiku-4-5-20251001-v1:0"` | no |
 | <a name="input_memory_size"></a> [memory\_size](#input\_memory\_size) | Mémoire de la Lambda, en Mo. | `number` | `1024` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |

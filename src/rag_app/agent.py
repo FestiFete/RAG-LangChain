@@ -24,6 +24,7 @@ REFUSAL = "Je ne sais pas : cette information n'est pas dans la Constitution."
 
 SYSTEM_PROMPT = (
     "Tu es un assistant qui répond à des questions sur la Constitution française de 1958.\n"
+    f"Si la question ne porte pas sur la Constitution (cuisine, actualité, culture générale…), réponds exactement : « {REFUSAL} »\n"
     "Pour toute question sur la Constitution, utilise d'abord tes outils pour trouver le texte.\n"
     "Si un outil renvoie une erreur ou rien d'utile, lis son message et essaie une autre approche "
     "(autre paramètre ou autre outil) avant de conclure.\n"

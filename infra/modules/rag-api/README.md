@@ -68,6 +68,7 @@ No modules.
 | <a name="input_image_uri"></a> [image\_uri](#input\_image\_uri) | Image de conteneur, désignée par EMPREINTE (<dépôt>@sha256:…) : ce qui est déployé ne peut pas changer. | `string` | n/a | yes |
 | <a name="input_log_retention_days"></a> [log\_retention\_days](#input\_log\_retention\_days) | Conservation des journaux, en jours. | `number` | `30` | no |
 | <a name="input_memory_size"></a> [memory\_size](#input\_memory\_size) | Mémoire en Mo ; la puissance de calcul allouée est proportionnelle. | `number` | `1024` | no |
+| <a name="input_readable_ssm_parameter_arns"></a> [readable\_ssm\_parameter\_arns](#input\_readable\_ssm\_parameter\_arns) | Paramètres SSM (ex. clés LangFuse en SecureString) que la fonction peut lire au démarrage. Vide = aucun. | `list(string)` | `[]` | no |
 | <a name="input_reserved_concurrency"></a> [reserved\_concurrency](#input\_reserved\_concurrency) | Exécutions simultanées réservées ET plafond (défense en profondeur, couche 3). null = pas de réservation (ADR-0043). | `number` | `null` | no |
 | <a name="input_timeout"></a> [timeout](#input\_timeout) | Durée maximale d'une invocation, en secondes (CloudFront attend l'origine 30 s par défaut). | `number` | `30` | no |
 | <a name="input_vector_index_arn"></a> [vector\_index\_arn](#input\_vector\_index\_arn) | ARN de l'index S3 Vectors interrogé par la fonction (lecture seule). | `string` | n/a | yes |

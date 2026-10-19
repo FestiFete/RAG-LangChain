@@ -33,6 +33,15 @@ data "aws_ecr_image" "api" {
   image_tag       = var.image_tag
 }
 
+# Clés LangFuse : SecureString créés HORS de Terraform (scripts/put_langfuse_keys.py). Terraform ne connaît que
+# leur NOM et leur ARN : la valeur n'entre jamais dans l'état (ADR-0055).
+locals {
+  langfuse_parameters = {
+    public = "/${var.project}/${var.environment}/langfuse/public-key"
+    secret = "/${var.project}/${var.environment}/langfuse/secret-key"
+  }
+}
+
 locals {
   image_uri       = "${local.registry["repository-url"]}@${data.aws_ecr_image.api.image_digest}"
   embedding_model = local.vector_store["embedding-model"]
@@ -54,6 +63,7 @@ module "api" {
   bedrock_inference_profile_arns = local.inference_profile_arns
   bedrock_foundation_model_arns  = local.foundation_model_arns
   vector_index_arn               = local.vector_store["index-arn"]
+  readable_ssm_parameter_arns    = [for p in values(local.langfuse_parameters) : "arn:aws:ssm:${var.region}:${local.account_id}:parameter${p}"]
 
   # Configuration 12-factor du paquet (rag_app.config, préfixe RAG_). AWS_REGION est fourni par Lambda.
   environment_variables = {
@@ -67,6 +77,11 @@ module "api" {
     RAG_MAX_OUTPUT_TOKENS  = "800"
     RAG_MAX_QUESTION_CHARS = "500"
     RAG_MAX_GRAPH_STEPS    = "10"
+    # Traçage sans contenu (ADR-0055) : les clés sont lues dans SSM au démarrage à froid.
+    RAG_LANGFUSE_ENABLED              = tostring(var.langfuse_enabled)
+    RAG_LANGFUSE_ENVIRONMENT          = var.environment
+    RAG_LANGFUSE_PUBLIC_KEY_PARAMETER = local.langfuse_parameters.public
+    RAG_LANGFUSE_SECRET_KEY_PARAMETER = local.langfuse_parameters.secret
   }
 }
 

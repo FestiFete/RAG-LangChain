@@ -73,6 +73,17 @@ data "aws_iam_policy_document" "permissions" {
     actions   = ["s3vectors:QueryVectors", "s3vectors:GetVectors"]
     resources = [var.vector_index_arn]
   }
+
+  # Secrets lus au démarrage (SecureString chiffrés par la clé gérée aws/ssm : la politique de cette clé autorise
+  # le déchiffrement via SSM pour les identités du compte, aucun droit KMS n'est nécessaire ici).
+  dynamic "statement" {
+    for_each = length(var.readable_ssm_parameter_arns) > 0 ? [1] : []
+    content {
+      sid       = "ReadOwnParameters"
+      actions   = ["ssm:GetParameter"]
+      resources = var.readable_ssm_parameter_arns
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "this" {

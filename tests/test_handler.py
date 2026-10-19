@@ -20,6 +20,7 @@ def fake_graph(monkeypatch, settings):
     graph = build_agent(FakeChatModel(), store, settings)
     monkeypatch.setattr(h, "get_graph", lambda: graph)
     monkeypatch.setattr(h, "get_settings", lambda: settings)
+    monkeypatch.setattr(h, "_tracer", None)  # traçage désactivé (testé à part, test_tracing.py)
 
 
 def call(event):
