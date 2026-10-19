@@ -2,7 +2,7 @@
 
 | Statut | Date | Phase |
 |---|---|---|
-| Accepté | 2026-10-15 | V4 |
+| Accepté, modifié par ADR-0038 (comparaison exacte) | 2026-10-15 | V4 |
 
 ## Contexte
 

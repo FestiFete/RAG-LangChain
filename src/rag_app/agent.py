@@ -28,6 +28,7 @@ SYSTEM_PROMPT = (
     "Si un outil renvoie une erreur ou rien d'utile, lis son message et essaie une autre approche "
     "(autre paramètre ou autre outil) avant de conclure.\n"
     "Réponds UNIQUEMENT à partir des résultats des outils, jamais avec tes propres connaissances.\n"
+    "N'ajoute aucune information absente des extraits, même exacte : ni date, ni historique, ni interprétation.\n"
     f"Si les outils ne donnent pas la réponse, réponds exactement : « {REFUSAL} »\n"
     "Réponds en français, de façon concise, et cite la ou les pages utilisées, par exemple (page 3)."
 )
@@ -62,6 +63,8 @@ class Answer:
     answer: str
     documents: list[Document] = field(default_factory=list)
     tool_calls: list[str] = field(default_factory=list)
+    input_tokens: int = 0  # somme sur tous les appels au LLM (suivi des coûts)
+    output_tokens: int = 0
 
 
 def build_agent(llm: BaseChatModel, store: ArticleStore, settings: Settings):
@@ -112,13 +115,17 @@ def ask(graph, question: str, settings: Settings, config: dict | None = None) ->
         {"messages": [("human", question)]},
         {**(config or {}), "recursion_limit": settings.max_graph_steps},
     )
-    documents, tool_calls = [], []
+    documents, tool_calls, input_tokens, output_tokens = [], [], 0, 0
     for message in result["messages"]:
         if isinstance(message, AIMessage):
             tool_calls += [f"{c['name']}({c['args']})" for c in message.tool_calls]
+            usage = message.usage_metadata or {}  # absent pour l'appel fabriqué par force_search
+            input_tokens += usage.get("input_tokens", 0)
+            output_tokens += usage.get("output_tokens", 0)
         elif isinstance(message, ToolMessage):
             documents += message.artifact or []
     content = result["messages"][-1].content
     if isinstance(content, list):  # certains modèles (Bedrock) renvoient une liste de blocs de contenu
         content = "".join(block.get("text", "") for block in content if isinstance(block, dict))
-    return Answer(answer=content, documents=documents, tool_calls=tool_calls)
+    return Answer(answer=content, documents=documents, tool_calls=tool_calls,
+                  input_tokens=input_tokens, output_tokens=output_tokens)

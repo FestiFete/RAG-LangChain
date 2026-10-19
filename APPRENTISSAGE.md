@@ -35,6 +35,7 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [21. P0 — Prérequis : outils, identité AWS, vérifications](#21-p0--prérequis--outils-identité-aws-vérifications)
 - [22. P1.1 — Le paquet de production `rag_app`](#22-p11--le-paquet-de-production-rag_app)
 - [23. P1.2 — Choisir l'embedding Bedrock par la mesure](#23-p12--choisir-lembedding-bedrock-par-la-mesure)
+- [24. P1.3 — Choisir le modèle de génération : qualité, fidélité, latence, coût](#24-p13--choisir-le-modèle-de-génération--qualité-fidélité-latence-coût)
 
 ---
 
@@ -2436,4 +2437,73 @@ Le **jeu difficile** (paraphrases éloignées du texte, 5 questions en anglais, 
 
 ---
 
-*Prochaine étape : P1.3 — évaluer l'agent avec Claude Haiku 4.5 et Sonnet 4.6 (embeddings Cohere v4) face à qwen3:8b.*
+## 24. P1.3 — Choisir le modèle de génération : qualité, fidélité, latence, coût
+
+**Script :** [`compare_models.py`](compare_models.py) · **ADR :** [0038](docs/adr/0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md)
+
+### Obstacle : le formulaire Anthropic
+
+Tous les modèles **Claude** sur Bedrock exigent un **formulaire de cas d'usage** (une fois par compte). Les premiers appels réussis bénéficiaient d'une tolérance, puis : `Model use case details have not been submitted for this account`. Un **particulier** peut le remplir honnêtement : nom (individuel), URL du dépôt GitHub ou du profil LinkedIn, usage « projet personnel d'apprentissage ». Après soumission, l'accès a pris **une minute** à se propager. Les modèles 5.5 restent « not available for this account » (restriction distincte).
+
+### Concept : choisir un modèle, c'est arbitrer entre quatre critères
+
+| Critère | Mesure |
+|---|---|
+| Qualité | Recherche, mots-clés, citations (`evaluate.py`) |
+| **Fidélité** | Juge qwen3:8b méta-évalué (V4) |
+| Latence | Médiane par question (une démo doit répondre en quelques secondes) |
+| **Coût** | Tokens consommés × tarif officiel (API AWS Pricing) |
+
+L'agent remonte désormais `input_tokens` et `output_tokens` (somme des `usage_metadata` des messages du LLM) : utile aussi pour suivre les coûts en production.
+
+### Tarifs officiels (eu-west-3, profil géographique, $ par million de tokens)
+
+```bash
+aws pricing get-products --region us-east-1 --service-code AmazonBedrockFoundationModels \
+    --filters "Type=TERM_MATCH,Field=regionCode,Value=eu-west-3"
+```
+
+| Modèle | Entrée | Sortie |
+|---|---|---|
+| Claude Haiku 4.5 | 1.10 | 5.50 |
+| Claude Sonnet 4.6 | 3.30 | 16.50 |
+| Cohere Embed v4 | 0.12 | — |
+
+Piège : les modèles Claude récents ne sont **pas** dans le code de service `AmazonBedrock` mais dans **`AmazonBedrockFoundationModels`** (vendus via AWS Marketplace).
+
+### Ce qu'on observe
+
+| Modèle | Mots-clés | Fidélité | Latence | Tokens (entrée/sortie) | Coût / 1000 q |
+|---|---|---|---|---|---|
+| qwen3:8b (local) | 12/13 | 13/13 | 4.1 s | 1371 / 49 | — |
+| Claude Haiku 4.5 | 13/13 | 13/13 | 2.1 s | 1961 / 100 | 2.71 $ |
+| Claude Sonnet 4.6 | 13/13 | **11/13** | 2.1 s | 1895 / **149** | **8.71 $** |
+
+1. **L'entrée domine** (~2000 tokens par question : articles récupérés + description des outils + historique) : c'est le prix des tokens d'entrée qui fait la facture.
+2. **Sonnet complète avec sa mémoire** : « depuis la révision constitutionnelle **de 2024** », « **depuis 2000** ». Justes, mais absents du contexte → **infidèles**. Il écrit aussi 50 % plus long (titres, emojis).
+3. **Une faille dans notre règle des refus.** La réponse de Haiku à la fausse prémisse commençait par « Je ne sais pas… » puis ajoutait « avant 2000, le mandat était de sept ans » : `startswith("Je ne sais pas")` l'avait déclarée fidèle **sans la juger**. **Une règle de code trop large crée un angle mort.**
+
+### Deux corrections, puis nouvelle mesure
+
+1. **Règle des refus stricte** : seule une réponse **exactement** égale au message de refus est fidèle d'office.
+2. **Prompt de production** : « N'ajoute aucune information absente des extraits, même exacte : ni date, ni historique, ni interprétation. »
+
+| Claude Haiku 4.5 | Mots-clés | Fidélité | Latence | Sortie | Coût / 1000 q |
+|---|---|---|---|---|---|
+| Avant | 13/13 | 13/13 (dont 1 faux positif) | 2.1 s | 100 tokens | 2.71 $ |
+| **Après** | **13/13** | **13/13** (jugées) | **1.7 s** | **82 tokens** | **2.65 $** |
+
+> « Je ne sais pas : cette information n'est pas dans la Constitution. La Constitution indique que le Président de la République est élu pour **cinq ans** (article 6), non sept ans. La Constitution ne fournit pas les raisons ou justifications de cette durée de mandat. »
+
+Plus de date extérieure ; et pour l'IVG, Haiku parle désormais de « **liberté** constitutionnelle » (le terme exact) et non de « droit ».
+
+**Décision : Claude Haiku 4.5** (ADR-0038) — qualité maximale mesurée, 1.7 s, ~0.003 $ par question.
+
+> **Leçons :**
+> 1. **Le moins cher qui atteint le niveau visé** : le modèle le plus capable (Sonnet) n'est pas le meilleur choix ici ; il est plus cher et plus enclin à compléter avec sa mémoire.
+> 2. **Ouvrir les cas qui réussissent, pas seulement ceux qui échouent** : le faux positif de la règle des refus n'apparaissait dans aucun tableau.
+> 3. **Mesurer après chaque correction** : la consigne anti-ajouts a aussi raccourci les réponses (moins de tokens de sortie, donc moins cher et plus rapide).
+
+---
+
+*Prochaine étape : P1.4 — point d'entrée Lambda et limites applicatives.*

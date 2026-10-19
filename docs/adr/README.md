@@ -22,7 +22,7 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0014](0014-agent-a-outils-avec-premier-appel-impose-par-le-graphe.md) | Agent à outils avec premier appel imposé par le graphe | Accepté | V3 bis |
 | [ADR-0015](0015-langfuse-cloud-plutot-qu-auto-heberge.md) | LangFuse Cloud plutôt qu'auto-hébergé | Accepté | V4 |
 | [ADR-0016](0016-llm-juge-de-fidelite-sans-la-question-meta-evalue.md) | LLM juge de fidélité sans la question, méta-évalué | Accepté | V4 |
-| [ADR-0017](0017-refus-traites-de-facon-deterministe-dans-le-juge.md) | Refus traités de façon déterministe dans le juge | Accepté | V4 |
+| [ADR-0017](0017-refus-traites-de-facon-deterministe-dans-le-juge.md) | Refus traités de façon déterministe dans le juge | Accepté, modifié par ADR-0038 | V4 |
 | [ADR-0018](0018-decoupage-structurel-un-chunk-par-article-alineas-numerotes-.md) | Découpage structurel : un chunk par article, alinéas numérotés (pymupdf4llm) | Accepté | Piste 1 |
 | [ADR-0019](0019-rejet-de-la-recherche-hybride-bm25-embeddings.md) | Rejet de la recherche hybride BM25 + embeddings | Rejeté | Piste 1 |
 | [ADR-0020](0020-recherche-exacte-d-article-par-filtre-de-metadonnee.md) | Recherche exacte d'article par filtre de métadonnée | Accepté | Piste 1 |
@@ -43,3 +43,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0035](0035-serveur-mcp-aws-manage-en-lecture-seule-point-d-acces-ue.md) | Serveur MCP AWS managé, en lecture seule, point d'accès UE | Accepté | Production (P0) |
 | [ADR-0036](0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md) | Code de production dans un paquet `src/rag_app`, à côté du laboratoire | Accepté | Production (P1) |
 | [ADR-0037](0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md) | Embeddings de production : Cohere Embed v4 via profil `eu.` | Accepté (précise ADR-0022) | Production (P1.2) |
+| [ADR-0038](0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md) | Modèle de génération : Claude Haiku 4.5 via profil `eu.` | Accepté (précise ADR-0022, ADR-0033) | Production (P1.3) |
