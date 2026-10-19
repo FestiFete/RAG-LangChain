@@ -12,7 +12,7 @@ La couche 6 de la défense en profondeur (ADR-0026) doit arrêter la dépense **
 
 Module `infra/modules/budget-guard`, appelé par la couche `envs/dev/observability` :
 
-- **budget mensuel du compte** `rag-dev-monthly` : 20 $ ; alertes SNS à 50 % et 80 % de la dépense réelle et à 100 % de la prévision ;
+- **budget mensuel du compte** `rag-dev-monthly` : 20 $, en consommation **brute** (`include_credit = false`, `include_refund = false` : des crédits masqueraient la dépense réelle) ; alertes SNS à 50 % et 80 % de la dépense réelle et à 100 % de la prévision ;
 - politique **`rag-dev-deny-bedrock`** (`Deny` sur `bedrock:InvokeModel*`, `Converse*`), attachée à rien par défaut ;
 - **Budgets Action** `APPLY_IAM_POLICY`, approbation **AUTOMATIC**, à 100 % de la dépense réelle : attache la politique au rôle `rag-dev-api` (contrat `/rag/dev/api/role-name`) ; notification SNS ;
 - rôle d'exécution endossé par `budgets.amazonaws.com` (`aws:SourceAccount`), dont l'**unique** droit est `iam:AttachRolePolicy`/`DetachRolePolicy` sur le rôle protégé, **condition** `iam:PolicyARN` = la politique de refus ;

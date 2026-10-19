@@ -2,7 +2,7 @@
 
 | Statut | Date | Phase |
 |---|---|---|
-| Accepté (précise ADR-0026) | 2026-10-19 | Production (P3.1) |
+| Accepté (précise ADR-0026) — **réalisé** : quota rétabli à 1000, réservation de 1 en dev appliquée | 2026-10-19 | Production (P3.1) |
 
 ## Contexte
 

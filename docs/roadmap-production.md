@@ -9,7 +9,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P0. Prérequis | ✅ (Claude 5.5 en attente du formulaire Anthropic) — ⚠️ 2026-10-19 : Bedrock suspendu sur le compte (vérification AWS, ticket au support) |
 | P1. Application prête pour la production | ✅ |
 | P2. Socle Terraform et données | ✅ |
-| P3. API | ✅ (réservation d'exécutions en attente du quota, ADR-0043) |
+| P3. API | ✅ |
 | P4. Façade web et sécurité | ✅ |
 | P5. Exploitation | ✅ (tests du coupe-circuit et des traces complètes en attente du rétablissement de Bedrock) |
 | P6. CI/CD | À faire |
@@ -93,7 +93,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 
 | Brique | Statut |
 |---|---|
-| P3.1 Quota Lambda | ⏳ Service Quotas refuse 100 (< valeur par défaut 1000) → ticket au support « retour à 1000 » soumis ; réservation différée (ADR-0043) |
+| P3.1 Quota Lambda | ✅ ticket au support → quota rétabli à 1000 ; réservation de **1** en dev appliquée, testée (6 requêtes simultanées → 1 traitée, 5 refusées en 429) (ADR-0043) |
 | P3.2 Registre ECR (`infra/shared`) | ✅ dépôt `rag-api` (immuable, analyse à l'envoi, KMS `aws/ecr`, cycle de vie, politique Lambda `rag-*`), contrat `/rag/shared/container-registry/*`, « No changes » (ADR-0044) |
 | P3.3 `Dockerfile` (image Lambda Python 3.13, ARM) | ✅ dépendances de production séparées (49 paquets sur 128), image ARM64 de 256 Mo, testée avec l'émulateur Lambda, envoyée dans ECR `rag-api:ce74cf2fd7b9` (construction reproductible ; système : 12 CVE élevées dans la base AWS, Python : 0) (ADR-0045) |
 | P3.3 bis Refus sans sources | ✅ refus pur (sans citation après la phrase de refus) → phrase seule, sans sources ; évaluation inchangée (100 %, 13/13, 10/10), 42 tests (ADR-0046) |

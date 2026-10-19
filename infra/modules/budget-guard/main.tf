@@ -85,6 +85,13 @@ resource "aws_budgets_budget" "monthly" {
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
+  # Consommation BRUTE : des crédits (promotion, geste commercial) masqueraient la dépense réelle et
+  # empêcheraient le coupe-circuit de se déclencher.
+  cost_types {
+    include_credit = false
+    include_refund = false
+  }
+
   # Alertes précoces sur la dépense réelle.
   dynamic "notification" {
     for_each = var.alert_thresholds_percent

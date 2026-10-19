@@ -3777,4 +3777,41 @@ Prompt : « Si la question ne porte pas sur la Constitution (cuisine, actualité
 
 ---
 
-*Prochaine étape : P6 — CI/CD (GitHub Actions, OIDC, plan sur PR, évaluation avant la production). En parallèle : rétablissement de Bedrock (ticket AWS), puis tests en attente (coupe-circuit, trace réussie, évaluation Haiku).*
+## 44. Les tests en attente (Bedrock toujours suspendu)
+
+### Bedrock : toujours suspendu, partout
+
+`Error 002` en eu-west-3, eu-central-1 et us-east-1, pour la génération comme pour les embeddings : la suspension porte sur **le compte**, pas sur une région. Seul le support AWS peut la lever (examen de la vérification du compte).
+
+### Le quota Lambda est rétabli : la couche 3 devient réelle
+
+`get-service-quota` → **1000** (le ticket de P3.1 a abouti). D'où, dans `infra/envs/dev/app/terraform.tfvars` :
+
+```hcl
+reserved_concurrency = 1   # jamais plus d'une question traitée à la fois en dev
+```
+
+**Test :** 6 requêtes signées **simultanées** :
+
+```
+HTTP 500 en 4.3 s   (la seule traitée : échoue sur Bedrock)
+HTTP 429 en 0.2 s   ReservedFunctionConcurrentInvocationLimitExceeded   ×5
+```
+
+Une seule exécution à la fois, les autres refusées **instantanément** et **sans coût** (Bedrock n'est jamais appelé). Et l'alarme de P5.2 a suivi : `rag-dev-lambda-throttles` → **ALARM** (« 5.0 ≥ 1.0 »).
+
+### Le coupe-circuit : un garde-fou qui doit mesurer la consommation brute
+
+Pour le tester, le budget est abaissé temporairement à 0,01 $ (`terraform apply -var monthly_budget_usd=0.01`). Constat : Budgets affiche une dépense réelle de **0,0 $**. Deux raisons :
+1. Budgets ne recalcule la dépense que **quelques fois par jour** (le budget venait d'être créé) : c'est la latence connue du coupe-circuit, observée en vrai ;
+2. par défaut, un budget compte la dépense **après crédits** (`IncludeCredit: true`). Le compte n'en a pas (`aws freetier get-account-plan-state` → 0 $), mais des crédits futurs **masqueraient** la consommation et empêcheraient le coupe-circuit de se déclencher.
+
+**Correction :** `cost_types { include_credit = false, include_refund = false }` : le garde-fou mesure la consommation **brute**.
+
+Le déclenchement est surveillé (toutes les 10 min) ; la suite du test (politique attachée, refus IAM, réinitialisation, budget remis à 20 $) est consignée ci-dessous dès qu'il a lieu.
+
+> **Leçon :** un garde-fou budgétaire se règle sur ce qu'on **consomme**, pas sur ce qu'on **paie** : les crédits, remboursements et remises ne doivent pas l'aveugler.
+
+---
+
+*Prochaine étape : fin du test du coupe-circuit, puis P6 — CI/CD. Tests restant liés à Bedrock : trace réussie dans LangFuse, `evaluate.py lambda` sur Haiku (14 questions).*
