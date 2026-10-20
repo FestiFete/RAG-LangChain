@@ -34,6 +34,12 @@ repos:
       - id: terraform_checkov
         args: [--args=--quiet, --args=--compact]
 
+  # Workflows GitHub Actions : syntaxe, expressions, scripts shell (shellcheck)
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
   # Tests unitaires du paquet de production
   - repo: local
     hooks:

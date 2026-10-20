@@ -1,0 +1,112 @@
+# Pull requests (P6.2, ADR-0057) : contrôles identiques au poste (pre-commit) et plan Terraform de chaque couche,
+# publié en commentaire. Aucune clé AWS : rôle LECTURE SEULE obtenu par OIDC (ADR-0056).
+# Actions figées par SHA de commit (une étiquette comme « v4 » peut être déplacée vers un autre code).
+name: pull-request
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # un nouveau commit annule l'exécution précédente
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: eu-west-3
+  AWS_ACCOUNT_ID: "069295248429"
+  TERRAFORM_VERSION: 1.16.6
+  TFLINT_VERSION: v0.64.0
+  TERRAFORM_DOCS_VERSION: v0.24.0
+
+jobs:
+  controles:
+    name: Contrôles (pre-commit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.13.0"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - name: Outils des hooks Terraform (terraform-docs, checkov)
+        run: |
+          curl -sSLo /tmp/tfdocs.tgz "https://github.com/terraform-docs/terraform-docs/releases/download/${TERRAFORM_DOCS_VERSION}/terraform-docs-${TERRAFORM_DOCS_VERSION}-linux-amd64.tar.gz"
+          tar -xzf /tmp/tfdocs.tgz -C /tmp terraform-docs && sudo mv /tmp/terraform-docs /usr/local/bin/
+          uv tool install checkov==3.3.20
+      - name: Dépendances Python (versions exactes de uv.lock)
+        run: uv sync --frozen
+      - name: pre-commit sur tout le dépôt
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # téléchargement des greffons tflint sans limite de débit
+        run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
+
+  plan:
+    name: Plan ${{ matrix.layer }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # permet à GitHub d'émettre le jeton OIDC
+      pull-requests: write # commentaire du plan
+    strategy:
+      fail-fast: false
+      matrix:
+        layer: [shared, envs/dev/data, envs/dev/app, envs/dev/edge, envs/dev/observability]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-rag-ci-plan
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: terraform init
+        run: terraform -chdir=infra/${{ matrix.layer }} init -input=false -no-color
+      - name: terraform plan
+        id: plan
+        # -lock=false : le rôle est en lecture seule (pas d'écriture du verrou) ; un plan ne modifie pas l'état.
+        # -detailed-exitcode : 0 = aucun changement, 2 = changements, 1 = erreur.
+        run: |
+          set +e
+          terraform -chdir=infra/${{ matrix.layer }} plan -lock=false -input=false -no-color -detailed-exitcode > plan.txt 2>&1
+          code=$?
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          tail -40 plan.txt
+          [ "$code" -ne 1 ]
+      - name: Commentaire du plan
+        if: always() && steps.plan.outputs.exitcode != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          LAYER: ${{ matrix.layer }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+        with:
+          script: |
+            const fs = require('fs');
+            const layer = process.env.LAYER;
+            const code = process.env.EXITCODE;
+            const text = fs.readFileSync('plan.txt', 'utf8');
+            const summary = (text.match(/^(Plan: .*|No changes\..*)$/m) || ['(voir le détail)'])[0];
+            const status = { '0': '✅ aucun changement', '2': '📝 changements', '1': '❌ erreur' }[code] || code;
+            const marker = `<!-- plan:${layer} -->`;
+            const body = `${marker}\n### Plan \`${layer}\` : ${status}\n\n\`${summary}\`\n\n<details><summary>Détail</summary>\n\n\`\`\`\n${text.slice(-60000)}\n\`\`\`\n</details>`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const previous = comments.find(c => c.body.startsWith(marker));
+            if (previous) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: previous.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
