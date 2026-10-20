@@ -9,6 +9,12 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
   issuer     = "token.actions.githubusercontent.com"
+
+  # Sujet IMMUABLE (réglage du dépôt « use_immutable_subject ») : propriétaire et dépôt suivis de leurs
+  # identifiants numériques. Un dépôt renommé, ou supprimé puis recréé sous le même nom, ne correspond plus.
+  repo_parts = split("/", var.github_repository)
+  subject_prefix = format("repo:%s@%d/%s@%d", local.repo_parts[0], var.github_repository_ids.owner,
+  local.repo_parts[1], var.github_repository_ids.repository)
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -20,8 +26,8 @@ resource "aws_iam_openid_connect_provider" "github" {
 # --- Confiance : quel jeton GitHub peut endosser quel rôle ----------------------------------------------------
 data "aws_iam_policy_document" "trust" {
   for_each = {
-    plan   = ["repo:${var.github_repository}:pull_request"]
-    deploy = [for e in var.deploy_environments : "repo:${var.github_repository}:environment:${e}"]
+    plan   = ["${local.subject_prefix}:pull_request"]
+    deploy = [for e in var.deploy_environments : "${local.subject_prefix}:environment:${e}"]
   }
 
   statement {
@@ -77,6 +83,31 @@ resource "aws_iam_role_policy" "plan_deny_secrets" {
   name   = "deny-secrets"
   role   = aws_iam_role.plan.id
   policy = data.aws_iam_policy_document.plan_deny_secrets[0].json
+}
+
+# ReadOnlyAccess ne couvre pas les services récents : Terraform ne pourrait pas rafraîchir leurs ressources.
+# S3 Vectors : métadonnées seulement (ni GetVectors, ni QueryVectors, ni ListVectors : pas de contenu).
+data "aws_iam_policy_document" "plan_read_recent_services" {
+  statement {
+    sid = "ReadRecentServicesMetadata"
+    actions = [
+      "s3vectors:GetVectorBucket",
+      "s3vectors:GetVectorBucketPolicy",
+      "s3vectors:GetIndex",
+      "s3vectors:ListVectorBuckets",
+      "s3vectors:ListIndexes",
+      "s3vectors:ListTagsForResource",
+      "pricingplanmanager:Get*", # forfaits CloudFront : abonnement et palier, sans donnée sensible
+      "pricingplanmanager:List*",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_read_recent_services" {
+  name   = "read-recent-services"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_read_recent_services.json
 }
 
 # --- Rôle de DÉPLOIEMENT (environnements GitHub protégés) ------------------------------------------------------

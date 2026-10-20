@@ -8,6 +8,14 @@ variable "github_repository" {
   }
 }
 
+variable "github_repository_ids" {
+  description = "Identifiants numériques du propriétaire et du dépôt (gh api repos/<propriétaire>/<nom> --jq '.owner.id, .id'), présents dans le sujet immuable du jeton."
+  type = object({
+    owner      = number
+    repository = number
+  })
+}
+
 variable "name_prefix" {
   description = "Préfixe des rôles de la CI. Différent du préfixe des ressources (rag-) : le rôle déployeur ne peut pas modifier ses propres droits."
   type        = string

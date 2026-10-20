@@ -48,6 +48,7 @@ module "budget_guard" {
 
 # --- Contrat publié (CI P6) ----------------------------------------------------------------
 resource "aws_ssm_parameter" "contract" {
+  # checkov:skip=CKV2_AWS_34:Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
   for_each = {
     "alerts-topic-arn" = module.observability.alerts_topic_arn
     "dashboard-name"   = module.observability.dashboard_name

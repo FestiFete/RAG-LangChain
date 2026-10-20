@@ -3885,4 +3885,62 @@ Ce dernier point est assumé et documenté (ADR-0056) : la parade complète, les
 
 ---
 
-*Prochaine étape : P6.2 — le workflow des pull requests. En attente : données de coût (test du coupe-circuit), rétablissement de Bedrock (trace réussie, évaluation Haiku).*
+## 46. P6.2 — Le workflow des pull requests
+
+**Code :** [`.github/workflows/pull-request.yml`](.github/workflows/pull-request.yml), [`infra/modules/github-oidc/`](infra/modules/github-oidc/) · **ADR :** [0057](docs/adr/0057-ci-workflow-des-pull-requests-pre-commit-et-plan-par-couche.md) · **PR :** #1
+
+### Le concept : vérifier avant la revue humaine
+
+```mermaid
+flowchart LR
+    PR["Pull request<br/>vers develop ou main"] --> C["Contrôles<br/>pre-commit --all-files"]
+    PR --> M["Plan × 5 couches<br/>(en parallèle)"]
+    M --> O["OIDC → github-rag-ci-plan<br/>(lecture seule)"]
+    O --> P["terraform plan -lock=false<br/>-detailed-exitcode"]
+    P --> K["Commentaire par couche<br/>mis à jour à chaque commit"]
+```
+
+- **Mêmes contrôles qu'au poste** : la CI lance `pre-commit`, le même fichier que le hook local. Une seule définition, pas deux qui divergent.
+- **Un plan par couche** : chaque couche a son état (ADR-0027), donc son plan, et une couche en erreur n'arrête pas les autres (`fail-fast: false`).
+- **`-detailed-exitcode`** : 0 = rien à faire, 2 = changements, 1 = erreur. Seul 1 fait échouer le job ; des changements sont une information, pas une faute.
+- **`-lock=false`** : le rôle ne peut pas écrire le verrou dans le bucket d'état ; un plan ne modifie pas l'état.
+- **Actions figées par SHA** : `actions/checkout@v7` est une étiquette que son auteur peut déplacer vers un autre code ; un SHA de commit, non.
+
+### Ce qu'on a observé : trois exécutions pour arriver au vert
+
+| Exécution | Échec | Cause | Correction |
+|---|---|---|---|
+| 1 | OIDC refusé (×5) | Sujet **immuable** : `repo:FestiFete@1170742/RAG-LangChain@1425609029:pull_request` | Le module construit ce sujet (`github_repository_ids`) |
+| 1 | `validate` : fichiers modifiés | Verrous avec la seule empreinte `darwin_arm64` | `terraform providers lock -platform=…` (3 plateformes) |
+| 1 | checkov : 37 échecs (0 en local) | checkov **Homebrew** : contrôles de graphe absents | checkov **PyPI** au poste ; 49 exceptions motivées |
+| 2 | Disque plein | 14 × 775 Mo de fournisseur AWS | `TF_PLUGIN_CACHE_DIR` : une copie partagée |
+| 2 | Plan data/edge : `AccessDenied` | `ReadOnlyAccess` ignore S3 Vectors et les forfaits CloudFront | Politique `read-recent-services` |
+| 3 | ✅ 6 jobs verts | | |
+
+Résultat de la 3ᵉ exécution, comme prévu : 4 couches « aucun changement », `observability` « 0 to add, **1 to change** » avec `limit_amount = "0.01" -> "20"`. C'est le budget laissé à 0,01 $ pour le test du coupe-circuit (§44) : **le plan rend visible un écart entre le code et le compte**.
+
+### Le sujet immuable
+
+Avec `repo:<propriétaire>/<nom>`, la confiance porte sur un **nom**. Si le dépôt est supprimé puis recréé sous ce nom, par toi ou par quelqu'un qui récupère le nom, le nouveau dépôt hérite de l'accès. Le sujet immuable ajoute les **identifiants numériques**, qui ne sont jamais réattribués :
+
+```bash
+gh api repos/FestiFete/RAG-LangChain/actions/oidc/customization/sub
+# {"use_immutable_subject":true,"sub_claim_prefix":"repo:FestiFete@1170742/RAG-LangChain@1425609029"}
+```
+
+### Un outil local plus faible que la CI, sans le savoir
+
+Même version de checkov (3.3.20), résultats différents : le paquet Homebrew n'exécutait aucun contrôle de **graphe** (ceux qui relient plusieurs ressources, comme « ce bucket a-t-il une configuration de cycle de vie ? »). Aucun message, aucun avertissement : seulement **205 contrôles au lieu de 238**. Les risques étaient bien acceptés, mais en commentaire ; ils sont maintenant des exceptions `checkov:skip=<id>:<raison>` posées **à côté de la ressource**.
+
+> **Pièges :**
+> 1. Copier le format `repo:<propriétaire>/<nom>` d'un tutoriel sans vérifier le réglage du dépôt : c'est le jeton réel qui fait foi.
+> 2. Des fichiers de verrouillage générés sur un seul système : la CI (Linux) les modifie et le contrôle échoue.
+> 3. Croire que `ReadOnlyAccess` lit tout : la politique gérée par AWS a du retard sur les nouveaux services.
+> 4. Une action IAM mal orthographiée est **ignorée sans erreur** : `aws accessanalyzer validate-policy` la détecte (ici `pricingplanmanager:ListTagsForResource`, qui n'existe pas).
+> 5. Comparer deux outils « de même version » sans comparer **le nombre de contrôles exécutés**.
+
+> **Exercice :** sur une branche, change la valeur par défaut de `daily_cost_threshold_usd` dans `infra/envs/dev/observability/variables.tf`, pousse et ouvre une PR : observe quel commentaire change, et vérifie qu'il est **mis à jour** (pas dupliqué) quand tu pousses un second commit. Puis ferme la PR sans la fusionner.
+
+---
+
+*Prochaine étape : P6.3 — le workflow de déploiement en dev (environnement GitHub protégé `dev`). En attente : données de coût (test du coupe-circuit), rétablissement de Bedrock (trace réussie, évaluation Haiku).*

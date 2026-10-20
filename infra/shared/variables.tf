@@ -21,3 +21,15 @@ variable "github_repository" {
   type        = string
   default     = "FestiFete/RAG-LangChain"
 }
+
+variable "github_repository_ids" {
+  description = "Identifiants numériques de FestiFete et de RAG-LangChain (sujet OIDC immuable, ADR-0057)."
+  type = object({
+    owner      = number
+    repository = number
+  })
+  default = {
+    owner      = 1170742
+    repository = 1425609029
+  }
+}

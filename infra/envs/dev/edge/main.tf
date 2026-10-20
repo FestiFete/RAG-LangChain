@@ -59,6 +59,7 @@ locals {
 }
 
 resource "aws_ssm_parameter" "contract" {
+  # checkov:skip=CKV2_AWS_34:Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
   for_each = local.contract
 
   name        = "/${var.project}/${var.environment}/edge/${each.key}"

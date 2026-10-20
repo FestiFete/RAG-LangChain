@@ -21,6 +21,7 @@ module "github_oidc" {
   source = "../modules/github-oidc"
 
   github_repository         = var.github_repository
+  github_repository_ids     = var.github_repository_ids
   deploy_environments       = ["dev"]
   protected_parameter_paths = ["/${var.project}/*/langfuse/*"]
 }
@@ -40,6 +41,7 @@ locals {
 }
 
 resource "aws_ssm_parameter" "ci_contract" {
+  # checkov:skip=CKV2_AWS_34:Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
   for_each = local.ci_contract
 
   name        = "/${var.project}/shared/ci/${each.key}"
@@ -49,6 +51,7 @@ resource "aws_ssm_parameter" "ci_contract" {
 }
 
 resource "aws_ssm_parameter" "contract" {
+  # checkov:skip=CKV2_AWS_34:Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
   for_each = local.contract
 
   name        = "/${var.project}/shared/container-registry/${each.key}"

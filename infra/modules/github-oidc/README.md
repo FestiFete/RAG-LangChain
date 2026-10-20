@@ -6,11 +6,14 @@ les conditions de confiance correspondent.
 
 | Rôle | Endossable par (`sub` du jeton) | Droits |
 |---|---|---|
-| `<prefix>-plan` | `repo:<dépôt>:pull_request` | `ReadOnlyAccess`, sauf les secrets (`protected_parameter_paths`) |
-| `<prefix>-deploy` | `repo:<dépôt>:environment:<env>` (environnements GitHub protégés) | `PowerUserAccess` + IAM limité aux rôles et politiques `<managed_resource_prefix>*` |
+| `<prefix>-plan` | `repo:<propriétaire>@<id>/<nom>@<id>:pull_request` | `ReadOnlyAccess`, sauf les secrets (`protected_parameter_paths`) |
+| `<prefix>-deploy` | `repo:<propriétaire>@<id>/<nom>@<id>:environment:<env>` (environnements GitHub protégés) | `PowerUserAccess` + IAM limité aux rôles et politiques `<managed_resource_prefix>*` |
 
 Le préfixe des rôles de la CI (`github-rag-ci`) diffère de celui du projet (`rag-`) : le rôle déployeur ne peut
-pas modifier ses propres droits. Dans un workflow :
+pas modifier ses propres droits.
+
+Le `sub` est le **sujet immuable** de GitHub (ADR-0057) : il contient les identifiants numériques du propriétaire
+et du dépôt (`gh api repos/<propriétaire>/<nom>/actions/oidc/customization/sub` donne le préfixe). Dans un workflow :
 
 ```yaml
 permissions:
@@ -50,11 +53,13 @@ No modules.
 | [aws_iam_role.plan](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.deploy_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy.plan_deny_secrets](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
+| [aws_iam_role_policy.plan_read_recent_services](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy_attachment.deploy_power_user](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.plan_read_only](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.deploy_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.plan_deny_secrets](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.plan_read_recent_services](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.trust](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_partition.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/partition) | data source |
 
@@ -64,6 +69,7 @@ No modules.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_deploy_environments"></a> [deploy\_environments](#input\_deploy\_environments) | Environnements GitHub (protégés) autorisés à endosser le rôle déployeur. | `list(string)` | <pre>[<br/>  "dev"<br/>]</pre> | no |
 | <a name="input_github_repository"></a> [github\_repository](#input\_github\_repository) | Dépôt GitHub autorisé, « propriétaire/nom » (les jetons des autres dépôts sont refusés). | `string` | n/a | yes |
+| <a name="input_github_repository_ids"></a> [github\_repository\_ids](#input\_github\_repository\_ids) | Identifiants numériques du propriétaire et du dépôt (gh api repos/<propriétaire>/<nom> --jq '.owner.id, .id'), présents dans le sujet immuable du jeton. | <pre>object({<br/>    owner      = number<br/>    repository = number<br/>  })</pre> | n/a | yes |
 | <a name="input_managed_resource_prefix"></a> [managed\_resource\_prefix](#input\_managed\_resource\_prefix) | Préfixe des rôles et politiques IAM que le rôle déployeur peut gérer (ceux du projet). | `string` | `"rag-"` | no |
 | <a name="input_max_session_seconds"></a> [max\_session\_seconds](#input\_max\_session\_seconds) | Durée maximale d'une session de la CI. | `number` | `3600` | no |
 | <a name="input_name_prefix"></a> [name\_prefix](#input\_name\_prefix) | Préfixe des rôles de la CI. Différent du préfixe des ressources (rag-) : le rôle déployeur ne peut pas modifier ses propres droits. | `string` | `"github-rag-ci"` | no |
