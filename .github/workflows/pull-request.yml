@@ -43,6 +43,12 @@ jobs:
           curl -sSLo /tmp/tfdocs.tgz "https://github.com/terraform-docs/terraform-docs/releases/download/${TERRAFORM_DOCS_VERSION}/terraform-docs-${TERRAFORM_DOCS_VERSION}-linux-amd64.tar.gz"
           tar -xzf /tmp/tfdocs.tgz -C /tmp terraform-docs && sudo mv /tmp/terraform-docs /usr/local/bin/
           uv tool install checkov==3.3.20
+      # validate initialise 14 répertoires : sans cache, 14 copies du fournisseur AWS (~700 Mo chacune)
+      # remplissent le disque du runner. Avec le cache, une seule copie, et des liens dans chaque répertoire.
+      - name: Cache partagé des fournisseurs Terraform
+        run: |
+          mkdir -p "$HOME/.terraform.d/plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
       - name: Dépendances Python (versions exactes de uv.lock)
         run: uv sync --frozen
       - name: pre-commit sur tout le dépôt

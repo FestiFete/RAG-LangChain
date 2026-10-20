@@ -85,6 +85,31 @@ resource "aws_iam_role_policy" "plan_deny_secrets" {
   policy = data.aws_iam_policy_document.plan_deny_secrets[0].json
 }
 
+# ReadOnlyAccess ne couvre pas les services récents : Terraform ne pourrait pas rafraîchir leurs ressources.
+# S3 Vectors : métadonnées seulement (ni GetVectors, ni QueryVectors, ni ListVectors : pas de contenu).
+data "aws_iam_policy_document" "plan_read_recent_services" {
+  statement {
+    sid = "ReadRecentServicesMetadata"
+    actions = [
+      "s3vectors:GetVectorBucket",
+      "s3vectors:GetVectorBucketPolicy",
+      "s3vectors:GetIndex",
+      "s3vectors:ListVectorBuckets",
+      "s3vectors:ListIndexes",
+      "s3vectors:ListTagsForResource",
+      "pricingplanmanager:Get*", # forfaits CloudFront : abonnement et palier, sans donnée sensible
+      "pricingplanmanager:List*",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_read_recent_services" {
+  name   = "read-recent-services"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_read_recent_services.json
+}
+
 # --- Rôle de DÉPLOIEMENT (environnements GitHub protégés) ------------------------------------------------------
 resource "aws_iam_role" "deploy" {
   name                 = "${var.name_prefix}-deploy"
