@@ -13,6 +13,7 @@ Usage :
     uv run python evaluate.py tools        # V3 bis (agent à outils)
     uv run python evaluate.py app          # paquet de production rag_app (variables RAG_*)
     AWS_PROFILE=rag-dev uv run python evaluate.py lambda   # la Lambda DÉPLOYÉE (appels signés, P3.5)
+    uv run python evaluate.py lambda --gate                # garde-fou de la CI : code de sortie 1 sous les seuils (P6.3)
 """
 
 import json
@@ -137,16 +138,23 @@ def lambda_pipeline():
     return answer
 
 
-def evaluate(answer_fn, label: str) -> None:
+# Seuils du garde-fou (P6.3, ADR-0058). Mesure de référence sur la Lambda (P3.5) : 100 % / 100 % / 100 %.
+# Un peu de marge : le LLM n'est pas parfaitement déterministe ; une vraie régression passe largement dessous.
+GATE = {"recherche": 0.90, "mots_cles": 0.85, "citations": 0.90}
+
+
+def evaluate(answer_fn, label: str) -> dict:
     reciprocal_ranks = []  # pour le MRR (questions ayant une page attendue)
     keyword_passes = 0
     citation_checks = []  # True si toutes les pages citées sont attendues
+    errors = 0  # réponses en erreur (HTTP ≠ 200)
     start = time.time()
 
     for item in QUESTIONS:
         question, expected = item["question"], set(item["expected_pages"])
         t = time.time()
         docs, answer, detail = answer_fn(question)
+        errors += detail == "erreur"
         pages = [doc.metadata["page"] for doc in docs]
         duration = time.time() - t
 
@@ -186,6 +194,25 @@ def evaluate(answer_fn, label: str) -> None:
           f"   MRR : {sum(reciprocal_ranks) / n_retrieval:.2f}")
     print(f"  Génération — mots-clés présents : {keyword_passes}/{len(QUESTIONS)} ({keyword_passes / len(QUESTIONS):.0%})")
     print(f"  Citations  — pages correctes : {sum(citation_checks)}/{len(citation_checks)}")
+    print(f"  Erreurs    — {errors}/{len(QUESTIONS)}")
+
+    return {
+        "recherche": hits / n_retrieval,
+        "mots_cles": keyword_passes / len(QUESTIONS),
+        "citations": sum(citation_checks) / len(citation_checks) if citation_checks else 0.0,
+        "erreurs": errors,
+    }
+
+
+def gate(scores: dict) -> bool:
+    """Garde-fou : aucune erreur, et chaque score au moins égal à son seuil. Affiche chaque verdict."""
+    checks = [("erreurs", scores["erreurs"], "= 0", scores["erreurs"] == 0)]
+    checks += [(name, scores[name], f"≥ {GATE[name]:.0%}", scores[name] >= GATE[name]) for name in GATE]
+    print("\nGARDE-FOU")
+    for name, value, rule, ok in checks:
+        shown = value if name == "erreurs" else f"{value:.0%}"
+        print(f"  {'✅' if ok else '❌'} {name} : {shown} (attendu {rule})")
+    return all(ok for *_, ok in checks)
 
 
 if __name__ == "__main__":
@@ -197,7 +224,9 @@ if __name__ == "__main__":
     elif arg == "app":
         evaluate(PIPELINES[arg](), "paquet rag_app (agent à outils)")
     elif arg == "lambda":
-        evaluate(PIPELINES[arg](), "Lambda déployée (Function URL, appels signés)")
+        scores = evaluate(PIPELINES[arg](), "Lambda déployée (Function URL, appels signés)")
+        if "--gate" in sys.argv and not gate(scores):
+            sys.exit(1)  # la CI s'arrête : une régression de qualité ne passe pas
     elif arg == "v1-articles":
         evaluate(PIPELINES[arg](), f"V1 LCEL, découpage par article, k = {K}")
     else:

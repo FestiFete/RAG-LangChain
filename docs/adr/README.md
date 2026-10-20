@@ -63,3 +63,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0055](0055-langfuse-en-production-traces-sans-contenu.md) | LangFuse en production : traces sans contenu | Accepté (précise ADR-0031) | Production (P5.4) |
 | [ADR-0056](0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md) | CI : GitHub Actions par OIDC, deux rôles (plan et déploiement) | Accepté (précise ADR-0029) | Production (P6.1) |
 | [ADR-0057](0057-ci-workflow-des-pull-requests-pre-commit-et-plan-par-couche.md) | CI : workflow des pull requests (pre-commit et plan par couche) | Accepté (précise ADR-0029, ADR-0056) | Production (P6.2) |
+| [ADR-0058](0058-ci-deploiement-en-dev-gitops-garde-fou-qualite.md) | CI : déploiement en dev (GitOps, garde-fou qualité) | Accepté (précise ADR-0029, ADR-0045) | Production (P6.3) |
