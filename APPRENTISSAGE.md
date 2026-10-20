@@ -3943,4 +3943,57 @@ Même version de checkov (3.3.20), résultats différents : le paquet Homebrew n
 
 ---
 
-*Prochaine étape : P6.3 — le workflow de déploiement en dev (environnement GitHub protégé `dev`). En attente : données de coût (test du coupe-circuit), rétablissement de Bedrock (trace réussie, évaluation Haiku).*
+## 47. P6.3 — Déployer en dev, et laisser le garde-fou dire non
+
+**Code :** [`.github/workflows/deploy-dev.yml`](.github/workflows/deploy-dev.yml), [`scripts/apply-layer.sh`](scripts/apply-layer.sh), [`evaluate.py`](evaluate.py) (`--gate`) · **ADR :** [0058](docs/adr/0058-ci-deploiement-en-dev-gitops-garde-fou-qualite.md) · **PR :** #2
+
+### Le concept : GitOps, le dépôt dit ce qui tourne
+
+```mermaid
+flowchart LR
+    F["Fusion d'une PR<br/>dans develop"] --> I["Image<br/>image_tag de terraform.tfvars<br/>construite si absente (ARM)"]
+    I --> T["Terraform<br/>data → app → edge<br/>plan enregistré puis appliqué"]
+    T --> E{"Garde-fou<br/>evaluate.py lambda --gate"}
+    E -- "scores ≥ seuils" --> OK["✅ candidat à la prod (P6.4)"]
+    E -- "sinon" --> KO["❌ promotion bloquée"]
+```
+
+- **On ne déploie pas « le dernier commit »** : on déploie ce que le dépôt **désigne**. Changer `image_tag` dans un commit, c'est demander le déploiement d'une autre image ; revenir en arrière, c'est un `git revert`.
+- **Plan enregistré** (`plan -out`, puis `apply <fichier>`) : ce qui est appliqué est exactement ce qui a été affiché, même si le code ou le compte bouge entre les deux.
+- **Environnement GitHub `dev`** : seul `develop` peut y entrer, et seul un job de cet environnement peut endosser le rôle de déploiement (`sub = …:environment:dev`). Une PR ou une autre branche ne déploie rien.
+
+### Le garde-fou : un test qui peut échouer
+
+Une évaluation qui **affiche** des scores n'arrête rien. Le garde-fou les compare à des seuils et rend un **code de sortie** : 0 = on continue, 1 = on s'arrête. C'est ce code que la CI lit.
+
+| Mesure | Seuil | Référence (P3.5) |
+|---|---|---|
+| Réponses en erreur | 0 | 0 |
+| Bonne page transmise | ≥ 90 % | 100 % |
+| Mots-clés présents | ≥ 85 % | 100 % |
+| Citations correctes | ≥ 90 % | 100 % |
+
+La marge absorbe le léger non-déterminisme du LLM ; une vraie régression (mauvais découpage, mauvais modèle, prompt cassé) passe largement dessous.
+
+### Ce qu'on a observé : la 1ʳᵉ exécution
+
+| Job | Durée | Résultat |
+|---|---|---|
+| Image (ARM64) | 9 s | ✅ `d2613f048540` déjà dans ECR : rien à construire |
+| Terraform | 44 s | ✅ data, app, edge : aucun changement, rien appliqué, pas d'invalidation |
+| Évaluation | 34 s | ❌ 14/14 HTTP 500 → code de sortie 1 |
+
+Les journaux de la Lambda contiennent l'erreur Bedrock « Error 002 » (compte suspendu) : **le déploiement est sain, le service ne l'est pas**, et le garde-fou le dit. Un workflow rouge n'est pas un échec de la CI : c'est la CI qui fait son travail.
+
+> **Pièges :**
+> 1. Une évaluation sans code de sortie : la CI reste verte quelle que soit la qualité.
+> 2. `tee` dans une étape sans `set -o pipefail` : le code de sortie est celui de `tee` (0), l'échec disparaît.
+> 3. `plan` puis `apply` sans fichier de plan : l'apply recalcule, et peut faire autre chose que ce qu'on a relu.
+> 4. Interrompre un apply (`cancel-in-progress: true`) : l'état et le verrou peuvent rester incohérents.
+> 5. Construire « HEAD » quand le dépôt désigne une autre image : ce qui tourne ne correspond plus à rien de lisible.
+
+> **Exercice :** dans `evaluate.py`, monte provisoirement le seuil `mots_cles` à `1.01`, puis lance `uv run python -c "import evaluate as e; print(e.gate({'recherche':1,'mots_cles':1,'citations':1,'erreurs':0}))"` : qu'affiche le garde-fou, et pourquoi un seuil > 100 % est-il un test utile du garde-fou lui-même ? Remets ensuite `0.85`.
+
+---
+
+*Prochaine étape : P6.4 — promotion en prod (approbation manuelle), avec P7. En attente : données de coût (test du coupe-circuit, puis observability dans `deploy-dev`), rétablissement de Bedrock (garde-fou vert, trace LangFuse réussie).*

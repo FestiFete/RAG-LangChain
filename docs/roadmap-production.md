@@ -143,7 +143,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 |---|---|
 | P6.1 OIDC et rôles de la CI | ✅ fournisseur OIDC ; `github-rag-ci-plan` (PR, lecture seule, secrets refusés) ; `github-rag-ci-deploy` (environnement `dev`, PowerUser + IAM `rag-*`) ; vérifié par simulation IAM (ADR-0056) |
 | P6.2 Workflow des pull requests (contrôles, tests, plan en commentaire) | ✅ pre-commit identique au poste + plan des 5 couches commenté dans la PR (PR #1) ; sujet OIDC immuable, verrous multi-plateformes, checkov PyPI, cache des fournisseurs, lecture des services récents pour le rôle de plan (ADR-0057) |
-| P6.3 Workflow de déploiement en dev (image, Terraform, invalidation, évaluation) | À faire |
+| P6.3 Workflow de déploiement en dev (image, Terraform, invalidation, évaluation) | ✅ `deploy-dev` sur push `develop` (environnement `dev` réservé à `develop`) : image GitOps (runner ARM), data → app → edge par plan enregistré, garde-fou `evaluate.py lambda --gate` ; 1ʳᵉ exécution : déploiement ✅, garde-fou ❌ (Bedrock suspendu, 14/14 HTTP 500) (ADR-0058) |
 | P6.4 Promotion en prod (approbation manuelle) | Avec P7 |
 
 ## P7 — Production et audit

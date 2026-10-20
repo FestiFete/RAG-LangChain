@@ -16,7 +16,7 @@ Workflow `.github/workflows/deploy-dev.yml`, déclenché par un **push sur `deve
 - **GitOps** : la CI lit `image_tag` dans `terraform.tfvars`, construit l'image **de ce commit** (`git worktree`) si elle manque dans ECR, sur un runner **ARM natif** (`ubuntu-24.04-arm`), puis applique. Le dépôt dit toujours ce qui tourne ; revenir en arrière = un commit ;
 - **`scripts/apply-layer.sh`** : plan enregistré, puis application de **ce** plan ; couches dans l'ordre des contrats SSM, **data → app → edge** ; invalidation du cache CloudFront si edge a changé ;
 - **garde-fou qualité** : `evaluate.py lambda --gate` sort en erreur si une réponse échoue ou si un score passe sous son seuil (recherche ≥ 90 %, mots-clés ≥ 85 %, citations ≥ 90 % ; mesure de référence : 100 % partout). Il ne défait pas le déploiement en dev : il **bloque la promotion en prod** (P6.4) ;
-- `concurrency` sans annulation : un apply n'est jamais interrompu ;
+- `concurrency` sans annulation : un apply n'est jamais interrompu ; un commit de **documentation seule** (`*.md`, `docs/`) ne déclenche pas de déploiement ;
 - **observability exclue** tant que le test du coupe-circuit est en cours (budget à 0,01 $) ; ajoutée ensuite (une étape).
 
 ## Options écartées
