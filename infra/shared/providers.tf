@@ -5,7 +5,7 @@ provider "aws" {
     tags = {
       Project     = var.project
       Environment = "shared"
-      Component   = "registry"
+      Component   = "shared"
       ManagedBy   = "terraform"
       Repository  = "github.com/FestiFete/RAG-LangChain"
     }

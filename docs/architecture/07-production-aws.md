@@ -137,7 +137,7 @@ flowchart TB
     end
 
     BS["infra/bootstrap<br/>bucket d'état (amorcé en local, puis migré)"]
-    SH["infra/shared<br/>ECR rag-api (P3.2), OIDC (P6)"]
+    SH["infra/shared<br/>ECR rag-api (P3.2), OIDC GitHub (P6.1)"]
 
     subgraph dev["infra/envs/dev (un état par couche)"]
         D1["data"] --> D2["app"] --> D3["edge"]

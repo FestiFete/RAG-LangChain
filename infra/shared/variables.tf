@@ -15,3 +15,9 @@ variable "max_image_count" {
   type        = number
   default     = 10
 }
+
+variable "github_repository" {
+  description = "Dépôt GitHub autorisé à utiliser les rôles de la CI (ADR-0056)."
+  type        = string
+  default     = "FestiFete/RAG-LangChain"
+}

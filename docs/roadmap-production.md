@@ -12,7 +12,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P3. API | ✅ |
 | P4. Façade web et sécurité | ✅ |
 | P5. Exploitation | ✅ (tests du coupe-circuit et des traces complètes en attente du rétablissement de Bedrock) |
-| P6. CI/CD | À faire |
+| P6. CI/CD | En cours |
 | P7. Production et audit | À faire |
 
 ---
@@ -138,6 +138,13 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 - Workflows GitHub Actions : contrôles et `terraform plan` sur PR ; build, déploiement dev et **évaluation** sur `main` ; prod après validation manuelle.
 
 **Critère de fin** : une PR affiche son plan ; une régression de qualité bloque le déploiement en prod.
+
+| Brique | Statut |
+|---|---|
+| P6.1 OIDC et rôles de la CI | ✅ fournisseur OIDC ; `github-rag-ci-plan` (PR, lecture seule, secrets refusés) ; `github-rag-ci-deploy` (environnement `dev`, PowerUser + IAM `rag-*`) ; vérifié par simulation IAM (ADR-0056) |
+| P6.2 Workflow des pull requests (contrôles, tests, plan en commentaire) | À faire |
+| P6.3 Workflow de déploiement en dev (image, Terraform, invalidation, évaluation) | À faire |
+| P6.4 Promotion en prod (approbation manuelle) | Avec P7 |
 
 ## P7 — Production et audit
 

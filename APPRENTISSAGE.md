@@ -3824,4 +3824,65 @@ Autre constat de la nuit : la surveillance lancée en arrière-plan a perdu ses 
 
 ---
 
-*Prochaine étape : fin du test du coupe-circuit, puis P6 — CI/CD. Tests restant liés à Bedrock : trace réussie dans LangFuse, `evaluate.py lambda` sur Haiku (14 questions).*
+## 45. P6.1 — GitHub Actions sans clé : l'OIDC
+
+**Code :** [`infra/modules/github-oidc/`](infra/modules/github-oidc/), [`infra/shared/main.tf`](infra/shared/main.tf) · **ADR :** [0056](docs/adr/0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md)
+
+### Le concept : échanger un jeton signé contre un rôle
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub Actions (exécution)
+    participant OIDC as Émetteur OIDC de GitHub
+    participant STS as AWS STS
+    participant AWS as Ressources AWS
+    GH->>OIDC: demande un jeton (permission id-token: write)
+    OIDC-->>GH: jeton signé : aud=sts.amazonaws.com, sub=repo:FestiFete/RAG-LangChain:pull_request
+    GH->>STS: AssumeRoleWithWebIdentity(rôle github-rag-ci-plan, jeton)
+    STS->>STS: signature valide ? aud et sub conformes aux conditions du rôle ?
+    STS-->>GH: identifiants temporaires (1 h au plus)
+    GH->>AWS: terraform plan (lecture seule)
+```
+
+Aucune clé n'est stockée dans GitHub : chaque exécution obtient des identifiants **neufs et courts**. Rien à voler, rien à faire tourner, et pas de session qui expire en pleine nuit (§44).
+
+### La condition `sub` : toute la sécurité est là
+
+Tous les jetons de GitHub Actions, de **tous les dépôts du monde**, sont signés par le même émetteur. Sans condition sur `sub`, n'importe quel dépôt pourrait endosser nos rôles. `sub` décrit le contexte : `repo:<dépôt>:pull_request`, `repo:<dépôt>:environment:dev`, `repo:<dépôt>:ref:refs/heads/main`…
+
+### Deux rôles, deux niveaux de confiance
+
+| | `github-rag-ci-plan` | `github-rag-ci-deploy` |
+|---|---|---|
+| Qui | toute pull request du dépôt | un job dans l'environnement GitHub **protégé** `dev` |
+| Droits | lecture seule, **sauf** les secrets LangFuse (refus explicite) | tout sauf IAM, + IAM sur `rag-*` seulement |
+| Pourquoi | une PR, c'est du code **non encore relu** | le déploiement a passé la revue |
+
+Le nom des rôles de la CI (`github-rag-ci-*`) ne commence **pas** par `rag-` : le déployeur gère les rôles du projet, pas les siens.
+
+### Ce qu'on observe : la simulation IAM
+
+`aws iam simulate-principal-policy` évalue une action **sans l'exécuter** :
+
+| Rôle | Action | Décision |
+|---|---|---|
+| plan | lire `/rag/dev/langfuse/secret-key` | **explicitDeny** |
+| plan | modifier la Lambda | implicitDeny |
+| deploy | modifier la Lambda, pousser une image | allowed |
+| deploy | attacher `AdministratorAccess` à `rag-dev-api` | implicitDeny |
+| deploy | modifier son **propre** rôle | implicitDeny |
+| deploy | politique **en ligne** sur `rag-dev-api` | **allowed** ← risque résiduel |
+
+Ce dernier point est assumé et documenté (ADR-0056) : la parade complète, les **limites de permissions**, sera examinée à l'audit (P7).
+
+> **Pièges :**
+> 1. Oublier la condition `sub` (ou mettre un joker trop large comme `repo:*`).
+> 2. Donner au rôle des PR des droits d'écriture : une PR malveillante modifierait l'infrastructure avant toute revue.
+> 3. `ReadOnlyAccess` lit **aussi** les SecureString : refuser explicitement les secrets.
+> 4. Un script shell avec plusieurs blocs `<<'EOF'` imbriqués : zsh analyse tout avant d'exécuter, et un délimiteur répété coupe le bloc (rien ne s'exécute).
+
+> **Exercice :** console IAM → rôle `github-rag-ci-deploy` → *Trust relationships* : repère `aud` et `sub`. Puis simule toi-même `iam:AttachRolePolicy` avec la clé de contexte `iam:PolicyARN` = `arn:aws:iam::aws:policy/AdministratorAccess`.
+
+---
+
+*Prochaine étape : P6.2 — le workflow des pull requests. En attente : données de coût (test du coupe-circuit), rétablissement de Bedrock (trace réussie, évaluation Haiku).*

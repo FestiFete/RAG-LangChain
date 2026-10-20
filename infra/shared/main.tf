@@ -16,6 +16,15 @@ module "registry" {
   lambda_source_arn_patterns = ["arn:aws:lambda:${var.region}:${local.account_id}:function:${var.project}-*"]
 }
 
+# --- CI/CD : GitHub Actions par OIDC, sans clé stockée (ADR-0029, ADR-0056) ----------------------------------
+module "github_oidc" {
+  source = "../modules/github-oidc"
+
+  github_repository         = var.github_repository
+  deploy_environments       = ["dev"]
+  protected_parameter_paths = ["/${var.project}/*/langfuse/*"]
+}
+
 # --- Contrat inter-couches (ADR-0027) ---------------------------------------------------------------
 # Les couches « app » de chaque environnement lisent l'adresse du dépôt ici, sans dépendre de cet état.
 locals {
@@ -24,6 +33,19 @@ locals {
     "repository-url"  = module.registry.repository_url
     "repository-arn"  = module.registry.repository_arn
   }
+  ci_contract = {
+    "plan-role-arn"   = module.github_oidc.plan_role_arn
+    "deploy-role-arn" = module.github_oidc.deploy_role_arn
+  }
+}
+
+resource "aws_ssm_parameter" "ci_contract" {
+  for_each = local.ci_contract
+
+  name        = "/${var.project}/shared/ci/${each.key}"
+  description = "Contrat de la couche shared : ${each.key}"
+  type        = "String"
+  value       = each.value
 }
 
 resource "aws_ssm_parameter" "contract" {

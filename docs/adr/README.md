@@ -61,3 +61,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0053](0053-observabilite-metriques-metier-alarmes-sns-tableau-de-bord.md) | Observabilité : métriques métier tirées des journaux, alarmes, SNS, tableau de bord | Accepté (précise ADR-0031) | Production (P5.2) |
 | [ADR-0054](0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md) | Coupe-circuit budgétaire : AWS Budgets Action qui refuse Bedrock | Accepté (précise ADR-0026) | Production (P5.3) |
 | [ADR-0055](0055-langfuse-en-production-traces-sans-contenu.md) | LangFuse en production : traces sans contenu | Accepté (précise ADR-0031) | Production (P5.4) |
+| [ADR-0056](0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md) | CI : GitHub Actions par OIDC, deux rôles (plan et déploiement) | Accepté (précise ADR-0029) | Production (P6.1) |
