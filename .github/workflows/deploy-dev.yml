@@ -1,0 +1,127 @@
+# Déploiement en dev (P6.3, ADR-0058) : à chaque push sur develop, c'est-à-dire à chaque fusion d'une PR.
+# GitOps : infra/envs/dev/app/terraform.tfvars désigne l'image (image_tag = SHA d'un commit). La CI construit
+# l'image de CE commit si elle manque, applique les couches data → app → edge, invalide le cache de la page si
+# edge a changé, puis évalue la Lambda déployée (garde-fou qualité, bloquant pour la prod).
+# Rôle github-rag-ci-deploy, endossable seulement depuis l'environnement GitHub « dev », lui-même réservé à
+# la branche develop (ADR-0056). La couche observability reste manuelle (test du coupe-circuit en cours).
+name: deploy-dev
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch: # relancer à la main (ex. après le rétablissement de Bedrock)
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false # ne jamais interrompre un apply : on attend la fin du précédent
+
+permissions:
+  contents: read
+  id-token: write # permet à GitHub d'émettre le jeton OIDC
+
+env:
+  AWS_REGION: eu-west-3
+  AWS_ACCOUNT_ID: "069295248429"
+  TERRAFORM_VERSION: 1.16.6
+
+jobs:
+  image:
+    name: Image (ARM64)
+    runs-on: ubuntu-24.04-arm # même architecture que la Lambda : construction native, sans émulation
+    environment: dev
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # tout l'historique : le commit désigné n'est pas forcément HEAD
+      - name: Étiquette désignée par terraform.tfvars
+        id: tag
+        run: |
+          tag="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' infra/envs/dev/app/terraform.tfvars)"
+          [[ -n "$tag" ]] || { echo "::error::image_tag introuvable dans terraform.tfvars"; exit 1; }
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-rag-ci-deploy
+          aws-region: ${{ env.AWS_REGION }}
+      - name: L'image existe-t-elle déjà dans ECR ?
+        id: ecr
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          url="$(aws ssm get-parameter --name /rag/shared/container-registry/repository-url --query Parameter.Value --output text)"
+          echo "url=$url" >>"$GITHUB_OUTPUT"
+          if aws ecr describe-images --repository-name "${url##*/}" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+            echo "exists=true" >>"$GITHUB_OUTPUT"
+            echo "Image $TAG déjà présente : rien à construire (étiquettes immuables)."
+          else
+            echo "exists=false" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Construire et envoyer l'image du commit désigné
+        if: steps.ecr.outputs.exists == 'false'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          URL: ${{ steps.ecr.outputs.url }}
+        run: |
+          git worktree add "$RUNNER_TEMP/image" "$TAG" # les fichiers de CE commit, pas ceux de HEAD
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${URL%%/*}"
+          docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t "$URL:$TAG" --push "$RUNNER_TEMP/image"
+
+  deploy:
+    name: Terraform (data → app → edge)
+    needs: image
+    runs-on: ubuntu-24.04
+    environment: dev
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-rag-ci-deploy
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Cache partagé des fournisseurs Terraform
+        run: |
+          mkdir -p "$HOME/.terraform.d/plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >>"$GITHUB_ENV"
+      # Ordre imposé par les contrats SSM : chaque couche lit ceux des couches précédentes (ADR-0027).
+      - name: data
+        run: scripts/apply-layer.sh envs/dev/data
+      - name: app
+        run: scripts/apply-layer.sh envs/dev/app
+      - name: edge
+        id: edge
+        run: scripts/apply-layer.sh envs/dev/edge
+      - name: Invalidation du cache de la page
+        if: steps.edge.outputs.changed == 'true'
+        run: scripts/invalidate-web.sh dev
+
+  evaluate:
+    name: Évaluation (garde-fou qualité)
+    needs: deploy
+    runs-on: ubuntu-24.04
+    environment: dev
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.13.0"
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-rag-ci-deploy
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Dépendances Python (versions exactes de uv.lock)
+        run: uv sync --frozen
+      - name: Évaluation de la Lambda déployée
+        run: |
+          set -o pipefail
+          uv run python evaluate.py lambda --gate | tee evaluation.txt
+      - name: Récapitulatif
+        if: always()
+        run: |
+          [[ -f evaluation.txt ]] || exit 0
+          { echo '### Évaluation de la Lambda déployée'; echo '```'; sed -n '/^RÉSULTATS/,$p' evaluation.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
