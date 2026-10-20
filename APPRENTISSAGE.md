@@ -3808,9 +3808,19 @@ Pour le tester, le budget est abaissé temporairement à 0,01 $ (`terraform appl
 
 **Correction :** `cost_types { include_credit = false, include_refund = false }` : le garde-fou mesure la consommation **brute**.
 
-Le déclenchement est surveillé (toutes les 10 min) ; la suite du test (politique attachée, refus IAM, réinitialisation, budget remis à 20 $) est consignée ci-dessous dès qu'il a lieu.
+### Douze heures plus tard : un prérequis caché
 
-> **Leçon :** un garde-fou budgétaire se règle sur ce qu'on **consomme**, pas sur ce qu'on **paie** : les crédits, remboursements et remises ne doivent pas l'aveugler.
+Le lendemain, le budget affiche toujours **0,0 $**, et **aucune prévision**. Cost Explorer répond : « Data is not available… If just enabled Cost Explorer, data might not be ingested yet ». Dans la console : « Welcome to AWS Cost Management. Since this is your first visit, it will take some time to prepare your cost and usage data. Please check back in 24 hours ».
+
+**Cost Explorer n'avait jamais été ouvert** : les données de coût du compte n'étaient pas préparées. Or AWS Budgets s'appuie sur ces mêmes données. **Jusqu'ici, la couche 6 était inopérante sans qu'on le sache** : un budget à 20 $ n'aurait jamais rien mesuré, donc jamais rien coupé. C'est précisément ce que le test devait révéler.
+
+Correction : première visite de Cost Explorer (pas d'API pour l'activer), données sous ~24 h ; prérequis ajouté à l'ADR-0054. Le budget reste à 0,01 $ pour terminer le test dès l'arrivée des données (politique attachée, refus IAM, réinitialisation, retour à 20 $).
+
+Autre constat de la nuit : la surveillance lancée en arrière-plan a perdu ses identifiants à l'expiration de la session SSO (4 h). Une tâche longue a besoin d'identifiants qui se renouvellent seuls : c'est ce qu'apportera l'OIDC de la CI (P6).
+
+> **Leçons :**
+> 1. Un garde-fou budgétaire se règle sur ce qu'on **consomme**, pas sur ce qu'on **paie** : les crédits, remboursements et remises ne doivent pas l'aveugler.
+> 2. Un garde-fou **non testé** n'est qu'une hypothèse : sans le test, on aurait cru la couche 6 active alors qu'elle n'avait aucune donnée à surveiller.
 
 ---
 

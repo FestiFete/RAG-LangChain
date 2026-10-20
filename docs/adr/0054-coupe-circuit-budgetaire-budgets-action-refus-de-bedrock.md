@@ -18,6 +18,10 @@ Module `infra/modules/budget-guard`, appelé par la couche `envs/dev/observabili
 - rôle d'exécution endossé par `budgets.amazonaws.com` (`aws:SourceAccount`), dont l'**unique** droit est `iam:AttachRolePolicy`/`DetachRolePolicy` sur le rôle protégé, **condition** `iam:PolicyARN` = la politique de refus ;
 - rétablissement après déclenchement : `aws budgets execute-budget-action --execution-type RESET_BUDGET_ACTION`.
 
+## Prérequis (découvert au test, 2026-10-20)
+
+**Les données de coût du compte doivent être disponibles** : AWS Budgets s'appuie sur les mêmes données que Cost Explorer. Sur un compte où Cost Explorer n'a **jamais été ouvert**, ces données ne sont pas préparées : le budget reste à 0 $ (sans prévision) et **le coupe-circuit ne peut pas se déclencher**. Activation : console *Billing and Cost Management* → *Cost Explorer* (première visite ; données prêtes sous ~24 h ; aucune API pour l'activer). À inclure dans la procédure de création de tout nouveau compte.
+
 ## Options écartées
 
 | Option | Raison |
@@ -35,7 +39,7 @@ Module `infra/modules/budget-guard`, appelé par la couche `envs/dev/observabili
 - + Gratuit (2 premiers budgets avec action)
 - - Données de Budgets mises à jour quelques fois par jour : délai de plusieurs heures (l'alarme de coût estimé, ADR-0053, prévient en minutes)
 - - Le budget couvre tout le compte : avec la prod (P7), il passera dans une couche de compte protégeant les deux rôles
-- - **Test de déclenchement en attente** : Bedrock est suspendu sur le compte (vérification AWS) ; le test (budget abaissé à 0,01 $) sera fait au rétablissement
+- - **Test de déclenchement en cours** : budget abaissé à 0,01 $ ; en attente des données de coût (Cost Explorer activé le 2026-10-20)
 
 ## Références
 
