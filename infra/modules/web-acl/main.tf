@@ -113,5 +113,5 @@ resource "aws_wafv2_web_acl" "this" {
     sampled_requests_enabled   = true
   }
 
-  # Risque accepté : pas encore de journalisation des requêtes (prévue en P5) ; métriques et échantillons actifs.
+  # checkov:skip=CKV2_AWS_31:Pas de journalisation des requêtes (coût, adresses IP = données personnelles) ; métriques et échantillons actifs ; réexaminé à l'audit (P7).
 }

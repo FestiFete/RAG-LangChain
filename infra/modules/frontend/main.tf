@@ -35,9 +35,12 @@ resource "aws_s3_bucket" "site" {
   bucket = var.bucket_name
 
   # Risques acceptés par conception (journal §37) :
-  # - pas de journaux d'accès S3 : seul CloudFront lit le bucket ;
-  # - pas de versionnage ni de réplication : Git (web/) est la source de vérité, le contenu se reconstruit ;
-  # - SSE-S3 plutôt que KMS : page publique ; SSE-KMS imposerait une politique de clé pour CloudFront.
+  # checkov:skip=CKV_AWS_18:Pas de journaux d'accès S3 : seul CloudFront lit le bucket.
+  # checkov:skip=CKV_AWS_21:Pas de versionnage : Git (web/) est la source de vérité, le contenu se reconstruit.
+  # checkov:skip=CKV_AWS_144:Pas de réplication inter-régions : le contenu se reconstruit depuis Git.
+  # checkov:skip=CKV_AWS_145:SSE-S3 plutôt que KMS : page publique ; SSE-KMS imposerait une politique de clé pour CloudFront.
+  # checkov:skip=CKV2_AWS_61:Pas de cycle de vie : quelques fichiers remplacés à chaque déploiement, sans version ancienne.
+  # checkov:skip=CKV2_AWS_62:Aucun traitement à déclencher au dépôt d'un fichier ; pas de notification d'événements.
 }
 
 resource "aws_s3_bucket_public_access_block" "site" {
@@ -206,6 +209,8 @@ resource "aws_cloudfront_distribution" "this" {
   # checkov:skip=CKV_AWS_86:Journaux d'accès CloudFront non activés à ce stade (coût, données personnelles : IP) ; métriques CloudWatch en P5.
   # checkov:skip=CKV_AWS_310:Pas de bascule d'origine : une seule région, démo sans engagement de disponibilité.
   # checkov:skip=CKV_AWS_374:Pas de restriction géographique : démo publique.
+  # checkov:skip=CKV2_AWS_42:Certificat par défaut *.cloudfront.net : pas de domaine propre pour la démo (ADR-0032).
+  # checkov:skip=CKV2_AWS_47:Faux positif : la règle Log4j (AWSManagedRulesKnownBadInputsRuleSet) est dans modules/web-acl, reliée par la variable web_acl_arn que checkov ne suit pas.
   # checkov:skip=CKV_AWS_174:Certificat par défaut *.cloudfront.net : la version TLS minimale n'est pas réglable sans domaine propre (ADR-0032).
 }
 

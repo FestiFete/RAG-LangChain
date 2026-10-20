@@ -12,9 +12,10 @@ resource "aws_s3_bucket" "state" {
   bucket = local.bucket_name
 
   # Risques acceptés par conception (journal §27) :
-  # - pas de journalisation des accès S3 : bucket mono-utilisateur, CloudTrail trace déjà les appels d'API ;
-  # - pas de réplication inter-régions : le versionnage suffit pour une démo ;
-  # - chiffrement SSE-S3 plutôt que KMS : l'état ne contient aucun secret (règle du projet), ~1 $/mois évité.
+  # checkov:skip=CKV_AWS_18:Pas de journaux d'accès S3 : bucket mono-utilisateur, CloudTrail trace déjà les appels d'API.
+  # checkov:skip=CKV_AWS_144:Pas de réplication inter-régions : le versionnage suffit pour une démo.
+  # checkov:skip=CKV_AWS_145:SSE-S3 plutôt que KMS : l'état ne contient aucun secret (règle du projet), ~1 $/mois évité.
+  # checkov:skip=CKV2_AWS_62:Aucun traitement à déclencher à l'écriture de l'état ; pas de notification d'événements.
 
   lifecycle {
     prevent_destroy = true # un `terraform destroy` accidentel ne doit pas effacer l'état de tout le projet

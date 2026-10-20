@@ -9,6 +9,12 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   partition  = data.aws_partition.current.partition
   issuer     = "token.actions.githubusercontent.com"
+
+  # Sujet IMMUABLE (réglage du dépôt « use_immutable_subject ») : propriétaire et dépôt suivis de leurs
+  # identifiants numériques. Un dépôt renommé, ou supprimé puis recréé sous le même nom, ne correspond plus.
+  repo_parts = split("/", var.github_repository)
+  subject_prefix = format("repo:%s@%d/%s@%d", local.repo_parts[0], var.github_repository_ids.owner,
+  local.repo_parts[1], var.github_repository_ids.repository)
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -20,8 +26,8 @@ resource "aws_iam_openid_connect_provider" "github" {
 # --- Confiance : quel jeton GitHub peut endosser quel rôle ----------------------------------------------------
 data "aws_iam_policy_document" "trust" {
   for_each = {
-    plan   = ["repo:${var.github_repository}:pull_request"]
-    deploy = [for e in var.deploy_environments : "repo:${var.github_repository}:environment:${e}"]
+    plan   = ["${local.subject_prefix}:pull_request"]
+    deploy = [for e in var.deploy_environments : "${local.subject_prefix}:environment:${e}"]
   }
 
   statement {
