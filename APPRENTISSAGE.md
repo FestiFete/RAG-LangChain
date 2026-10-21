@@ -4027,4 +4027,58 @@ L'action est **automatique** : elle se déclenche dès que la dépense dépasse 
 
 ---
 
-*Prochaine étape : P6.4 — promotion en prod (approbation manuelle), avec P7. En attente : rétablissement de Bedrock (garde-fou vert, trace LangFuse réussie). À décider : observability appliquée par `deploy-dev`, ou gardée manuelle (elle peut couper Bedrock).*
+## 49. P6.5 — Des dépendances figées, mais pas oubliées
+
+**Code :** [`.github/dependabot.yml`](.github/dependabot.yml), [`.pre-commit-config.yaml`](.pre-commit-config.yaml) (hook `pip-audit`), [`deploy-dev.yml`](.github/workflows/deploy-dev.yml) (job Image) · **ADR :** [0059](docs/adr/0059-dependances-a-jour-et-sures-dependabot-pip-audit.md)
+
+### Le concept : figer ET suivre
+
+Figer les versions rend chaque construction **reproductible**. Le revers : une version figée ne bouge plus, même quand une faille y est publiée. Il faut donc deux outils complémentaires :
+
+| Outil | Question posée | Quand |
+|---|---|---|
+| `pip-audit` (hook pre-commit) | « Une de nos bibliothèques **de production** a-t-elle une faille connue ? » | à chaque modification de `uv.lock`, et dans chaque PR |
+| Alertes Dependabot | « Une faille vient d'être publiée sur une dépendance, quel que soit son groupe ? » | en continu |
+| Mises à jour Dependabot | « Une version plus récente existe-t-elle ? » | chaque semaine, après **7 jours** de délai |
+
+Le délai (`cooldown`) est une protection de la chaîne d'approvisionnement : une version piégée publiée sur un registre est souvent détectée et retirée en quelques jours. Les correctifs de **sécurité**, eux, n'attendent pas.
+
+### Ce qu'on a observé : une faille réelle dès le premier lancement
+
+```text
+certifi 2026.7.22  PYSEC-2026-4320 (GHSA-6q48-6c7w-9gw2)  corrigé en 2026.10.19
+```
+
+`certifi` fournit la liste des autorités de certification auxquelles Python fait confiance. Elle contenait une racine dont **huit intermédiaires ont des clés privées compromises** : avec l'une d'elles, un attaquant placé sur le réseau peut présenter un certificat « valide » pour n'importe quel site, et lire le trafic TLS. Dans notre image, `httpx` (LangChain, LangFuse) s'appuie sur `certifi`.
+
+Correction : `uv lock --upgrade-package certifi`. Contre-épreuve : le hook **échoue** sur l'ancien `uv.lock` et **passe** sur le nouveau.
+
+### Construire, puis désigner
+
+Une PR ne peut désigner (`image_tag`) qu'une image **qui existe déjà** : le plan de la couche `app` lit son empreinte dans ECR. D'où deux temps :
+
+```mermaid
+flowchart LR
+    A["PR 1 : modifie uv.lock<br/>(ou Dockerfile, src/rag_app)"] -->|fusion| B["deploy-dev construit<br/>l'image du commit fusionné"]
+    B --> C["PR 2 : image_tag = ce commit<br/>(plan app : nouvelle empreinte)"]
+    C -->|fusion| D["deploy-dev applique<br/>et évalue"]
+```
+
+La PR 2 est minuscule (une ligne), mais c'est elle qui **décide** du déploiement, et son plan montre l'empreinte qui va changer.
+
+### La branche par défaut
+
+Dependabot lit sa configuration sur la branche **par défaut** du dépôt. C'était `main`, restée au commit initial : le fichier aurait été ignoré sans aucun message. La branche par défaut est maintenant `develop` ; `main` sera la branche des versions de prod (P6.4).
+
+> **Pièges :**
+> 1. Figer sans suivre : la reproductibilité devient de l'obsolescence.
+> 2. Croire que l'analyse d'ECR suffit : elle ne voit que les paquets du système, pas les bibliothèques Python.
+> 3. Une configuration Dependabot sur une autre branche que la branche par défaut : ignorée, sans erreur.
+> 4. Désigner une image dans la PR qui la crée : le plan échoue, l'image n'existe pas encore.
+> 5. Fusionner automatiquement les mises à jour : une mise à jour change le code exécuté.
+
+> **Exercice :** onglet *Security* du dépôt → *Dependabot alerts* : y a-t-il des alertes sur les groupes `local` ou `lab`, que `pip-audit` (production seule) ne voit pas ? Puis *Insights* → *Dependency graph* → *Dependabot* : vérifie que les cinq écosystèmes apparaissent, avec la date de leur dernière vérification.
+
+---
+
+*Prochaine étape : désigner l'image corrigée (PR 2), puis P7 — production et audit (avec P6.4). En attente : rétablissement de Bedrock (garde-fou vert, trace LangFuse réussie).*

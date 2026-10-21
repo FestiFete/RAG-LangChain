@@ -35,38 +35,48 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # tout l'historique : le commit désigné n'est pas forcément HEAD
-      - name: Étiquette désignée par terraform.tfvars
-        id: tag
+      # Deux images peuvent être nécessaires :
+      # - celle que terraform.tfvars DÉSIGNE (à déployer), reconstruite si elle manque ;
+      # - celle du commit poussé, si ce push modifie les fichiers de l'image : elle sera désignée par une PR
+      #   suivante (image_tag), dont le plan peut alors la lire dans ECR.
+      - name: Images à garantir dans ECR
+        id: tags
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          tag="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' infra/envs/dev/app/terraform.tfvars)"
-          [[ -n "$tag" ]] || { echo "::error::image_tag introuvable dans terraform.tfvars"; exit 1; }
-          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          deployed="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' infra/envs/dev/app/terraform.tfvars)"
+          [[ -n "$deployed" ]] || { echo "::error::image_tag introuvable dans terraform.tfvars"; exit 1; }
+          tags="$deployed"
+          if [[ "$EVENT" == push ]] && ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- Dockerfile .dockerignore pyproject.toml uv.lock src/rag_app; then
+            head="$(git rev-parse --short=12 "$GITHUB_SHA")"
+            tags="$tags $head"
+            # shellcheck disable=SC2016  # accents graves voulus : code Markdown dans le récapitulatif
+            printf '### Nouvelle image `%s`\n\nPour la déployer : `image_tag = "%s"` dans `infra/envs/dev/app/terraform.tfvars` (PR).\n' "$head" "$head" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          echo "tags=$tags" >>"$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-rag-ci-deploy
           aws-region: ${{ env.AWS_REGION }}
-      - name: L'image existe-t-elle déjà dans ECR ?
-        id: ecr
+      - name: Construire et envoyer les images absentes
         env:
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAGS: ${{ steps.tags.outputs.tags }}
         run: |
           url="$(aws ssm get-parameter --name /rag/shared/container-registry/repository-url --query Parameter.Value --output text)"
-          echo "url=$url" >>"$GITHUB_OUTPUT"
-          if aws ecr describe-images --repository-name "${url##*/}" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
-            echo "exists=true" >>"$GITHUB_OUTPUT"
-            echo "Image $TAG déjà présente : rien à construire (étiquettes immuables)."
-          else
-            echo "exists=false" >>"$GITHUB_OUTPUT"
-          fi
-      - name: Construire et envoyer l'image du commit désigné
-        if: steps.ecr.outputs.exists == 'false'
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          URL: ${{ steps.ecr.outputs.url }}
-        run: |
-          git worktree add "$RUNNER_TEMP/image" "$TAG" # les fichiers de CE commit, pas ceux de HEAD
-          aws ecr get-login-password | docker login --username AWS --password-stdin "${URL%%/*}"
-          docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t "$URL:$TAG" --push "$RUNNER_TEMP/image"
+          logged_in=false
+          for tag in $TAGS; do
+            if aws ecr describe-images --repository-name "${url##*/}" --image-ids imageTag="$tag" >/dev/null 2>&1; then
+              echo "Image $tag déjà présente : rien à construire (étiquettes immuables)."
+              continue
+            fi
+            if [[ "$logged_in" == false ]]; then
+              aws ecr get-login-password | docker login --username AWS --password-stdin "${url%%/*}"
+              logged_in=true
+            fi
+            git worktree add "$RUNNER_TEMP/$tag" "$tag" # les fichiers de CE commit
+            docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t "$url:$tag" --push "$RUNNER_TEMP/$tag"
+          done
 
   deploy:
     name: Terraform (data → app → edge)
