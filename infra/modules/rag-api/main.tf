@@ -34,9 +34,10 @@ data "aws_iam_policy_document" "assume" {
 }
 
 resource "aws_iam_role" "this" {
-  name               = var.function_name
-  description        = "Rôle d'exécution de la Lambda ${var.function_name} (moindre privilège)"
-  assume_role_policy = data.aws_iam_policy_document.assume.json
+  name                 = var.function_name
+  description          = "Rôle d'exécution de la Lambda ${var.function_name} (moindre privilège)"
+  assume_role_policy   = data.aws_iam_policy_document.assume.json
+  permissions_boundary = var.permissions_boundary_arn # plafond imposé par la CI (ADR-0060)
 }
 
 data "aws_iam_policy_document" "permissions" {

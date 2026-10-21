@@ -45,3 +45,26 @@ variable "max_session_seconds" {
   type        = number
   default     = 3600
 }
+
+variable "workload_boundary_policy_json" {
+  description = "Limite de permissions (document JSON) imposée à tout rôle du projet créé ou modifié par la CI : le plafond de ce que ces rôles pourront jamais faire."
+  type        = string
+}
+
+variable "protected_policy_arn_patterns" {
+  description = "Politiques que la CI ne doit jamais détacher ni réécrire (coupe-circuit budgétaire), motifs d'ARN."
+  type        = list(string)
+  default     = []
+}
+
+variable "pass_role_services" {
+  description = "Services auxquels la CI peut confier un rôle du projet (iam:PassedToService)."
+  type        = list(string)
+  default     = ["lambda.amazonaws.com"]
+}
+
+variable "managed_role_name_patterns" {
+  description = "Motifs des noms de rôles que la CI peut créer et modifier (null : <managed_resource_prefix>*). À restreindre aux rôles couverts par le coupe-circuit."
+  type        = list(string)
+  default     = null
+}

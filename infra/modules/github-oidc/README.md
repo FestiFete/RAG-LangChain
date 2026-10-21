@@ -49,6 +49,7 @@ No modules.
 | Name | Type |
 | ---- | ---- |
 | [aws_iam_openid_connect_provider.github](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_openid_connect_provider) | resource |
+| [aws_iam_policy.workload_boundary](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_policy) | resource |
 | [aws_iam_role.deploy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.plan](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.deploy_iam](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
@@ -71,9 +72,13 @@ No modules.
 | <a name="input_github_repository"></a> [github\_repository](#input\_github\_repository) | Dépôt GitHub autorisé, « propriétaire/nom » (les jetons des autres dépôts sont refusés). | `string` | n/a | yes |
 | <a name="input_github_repository_ids"></a> [github\_repository\_ids](#input\_github\_repository\_ids) | Identifiants numériques du propriétaire et du dépôt (gh api repos/<propriétaire>/<nom> --jq '.owner.id, .id'), présents dans le sujet immuable du jeton. | <pre>object({<br/>    owner      = number<br/>    repository = number<br/>  })</pre> | n/a | yes |
 | <a name="input_managed_resource_prefix"></a> [managed\_resource\_prefix](#input\_managed\_resource\_prefix) | Préfixe des rôles et politiques IAM que le rôle déployeur peut gérer (ceux du projet). | `string` | `"rag-"` | no |
+| <a name="input_managed_role_name_patterns"></a> [managed\_role\_name\_patterns](#input\_managed\_role\_name\_patterns) | Motifs des noms de rôles que la CI peut créer et modifier (null : <managed\_resource\_prefix>*). À restreindre aux rôles couverts par le coupe-circuit. | `list(string)` | `null` | no |
 | <a name="input_max_session_seconds"></a> [max\_session\_seconds](#input\_max\_session\_seconds) | Durée maximale d'une session de la CI. | `number` | `3600` | no |
 | <a name="input_name_prefix"></a> [name\_prefix](#input\_name\_prefix) | Préfixe des rôles de la CI. Différent du préfixe des ressources (rag-) : le rôle déployeur ne peut pas modifier ses propres droits. | `string` | `"github-rag-ci"` | no |
+| <a name="input_pass_role_services"></a> [pass\_role\_services](#input\_pass\_role\_services) | Services auxquels la CI peut confier un rôle du projet (iam:PassedToService). | `list(string)` | <pre>[<br/>  "lambda.amazonaws.com"<br/>]</pre> | no |
 | <a name="input_protected_parameter_paths"></a> [protected\_parameter\_paths](#input\_protected\_parameter\_paths) | Chemins SSM (secrets) que le rôle de plan ne doit jamais lire, ex. /rag/*/langfuse/*. | `list(string)` | `[]` | no |
+| <a name="input_protected_policy_arn_patterns"></a> [protected\_policy\_arn\_patterns](#input\_protected\_policy\_arn\_patterns) | Politiques que la CI ne doit jamais détacher ni réécrire (coupe-circuit budgétaire), motifs d'ARN. | `list(string)` | `[]` | no |
+| <a name="input_workload_boundary_policy_json"></a> [workload\_boundary\_policy\_json](#input\_workload\_boundary\_policy\_json) | Limite de permissions (document JSON) imposée à tout rôle du projet créé ou modifié par la CI : le plafond de ce que ces rôles pourront jamais faire. | `string` | n/a | yes |
 
 ## Outputs
 
@@ -82,4 +87,5 @@ No modules.
 | <a name="output_deploy_role_arn"></a> [deploy\_role\_arn](#output\_deploy\_role\_arn) | Rôle de déploiement (environnements protégés) : à mettre dans le workflow. |
 | <a name="output_plan_role_arn"></a> [plan\_role\_arn](#output\_plan\_role\_arn) | Rôle des pull requests (terraform plan, lecture seule) : à mettre dans le workflow. |
 | <a name="output_provider_arn"></a> [provider\_arn](#output\_provider\_arn) | Fournisseur OIDC de GitHub Actions. |
+| <a name="output_workload_boundary_arn"></a> [workload\_boundary\_arn](#output\_workload\_boundary\_arn) | Limite de permissions à poser sur chaque rôle du projet (permissions\_boundary). |
 <!-- END_TF_DOCS -->

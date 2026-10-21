@@ -89,3 +89,9 @@ variable "readable_ssm_parameter_arns" {
   type        = list(string)
   default     = []
 }
+
+variable "permissions_boundary_arn" {
+  description = "Limite de permissions du rôle d'exécution (null : aucune). La CI refuse de gérer un rôle du projet sans elle (ADR-0060)."
+  type        = string
+  default     = null
+}

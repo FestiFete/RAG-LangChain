@@ -19,6 +19,11 @@ data "aws_ssm_parameter" "registry" {
   name     = "/${var.project}/shared/container-registry/${each.key}"
 }
 
+# Limite de permissions imposée par la CI à tout rôle du projet (ADR-0060).
+data "aws_ssm_parameter" "workload_boundary" {
+  name = "/${var.project}/shared/ci/workload-boundary-arn"
+}
+
 # Le fournisseur marque toute valeur SSM comme sensible, même de type String. Les contrats sont NON secrets
 # par conception (ADR-0027) : on le déclare, pour que le plan affiche les vraies valeurs et reste relisible.
 locals {
@@ -59,6 +64,8 @@ module "api" {
   image_uri            = local.image_uri
   memory_size          = var.memory_size
   reserved_concurrency = var.reserved_concurrency
+
+  permissions_boundary_arn = nonsensitive(data.aws_ssm_parameter.workload_boundary.value)
 
   bedrock_inference_profile_arns = local.inference_profile_arns
   bedrock_foundation_model_arns  = local.foundation_model_arns
