@@ -65,6 +65,7 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_api_function_alias"></a> [api\_function\_alias](#input\_api\_function\_alias) | Alias de la fonction servi par sa Function URL (ADR-0065) : les autorisations portent sur lui. | `string` | n/a | yes |
 | <a name="input_api_function_name"></a> [api\_function\_name](#input\_api\_function\_name) | Nom de la fonction Lambda derrière /api/* (pour lui accorder l'invocation par CETTE distribution). | `string` | n/a | yes |
 | <a name="input_api_function_url"></a> [api\_function\_url](#input\_api\_function\_url) | Function URL de l'API (https://<id>.lambda-url.<région>.on.aws/), en authentification AWS\_IAM. | `string` | n/a | yes |
 | <a name="input_api_path_pattern"></a> [api\_path\_pattern](#input\_api\_path\_pattern) | Chemins routés vers l'API. | `string` | `"/api/*"` | no |

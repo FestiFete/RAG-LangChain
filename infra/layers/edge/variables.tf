@@ -31,3 +31,9 @@ variable "pricing_plan_tier" {
     error_message = "FREE, PRO, BUSINESS, PREMIUM ou null."
   }
 }
+
+variable "api_function_alias" {
+  description = "Alias de la Lambda servi par sa Function URL : même valeur que alias_name du module rag-api (« live », ADR-0065)."
+  type        = string
+  default     = "live"
+}

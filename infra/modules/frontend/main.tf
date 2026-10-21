@@ -220,6 +220,7 @@ resource "aws_lambda_permission" "invoke_url" {
   statement_id           = "AllowCloudFrontInvokeFunctionUrl"
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = var.api_function_name
+  qualifier              = var.api_function_alias # la Function URL porte sur l'alias (ADR-0065)
   principal              = "cloudfront.amazonaws.com"
   source_arn             = aws_cloudfront_distribution.this.arn
   function_url_auth_type = "AWS_IAM"
@@ -229,6 +230,7 @@ resource "aws_lambda_permission" "invoke" {
   statement_id             = "AllowCloudFrontInvokeFunctionViaUrl"
   action                   = "lambda:InvokeFunction"
   function_name            = var.api_function_name
+  qualifier                = var.api_function_alias
   principal                = "cloudfront.amazonaws.com"
   source_arn               = aws_cloudfront_distribution.this.arn
   invoked_via_function_url = true # uniquement à travers la Function URL, pas en appel direct

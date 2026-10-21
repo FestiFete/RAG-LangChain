@@ -4352,4 +4352,55 @@ Une panne de Bedrock passait par `internal_error`, donc par son alarme. Classée
 
 ---
 
-*Prochaine étape : déployer l'image (P7.3 modifie le code), puis P7.4 — versions et alias `live`.*
+### Vérifié en conditions réelles (image `5aebb2f0027e`)
+
+Par CloudFront, comme un visiteur, avec Bedrock toujours suspendu :
+
+```text
+HTTP/2 503
+retry-after: 3600
+{"error": "Le service est en pause. Réessayez plus tard.", "request_id": "…"}
+```
+
+Dans les journaux : `upstream_unavailable` (`reason: paused`, `errorCode: ValidationException`), et **plus aucun** `internal_error`.
+
+## 56. P7.4 — Évaluer une version avant de la servir
+
+**Code :** [`infra/modules/rag-api/main.tf`](infra/modules/rag-api/main.tf) (`publish`, alias `live`), [`scripts/lambda-release.sh`](scripts/lambda-release.sh) · **ADR :** [0065](docs/adr/0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md)
+
+### Le concept : version, alias, bascule
+
+```mermaid
+flowchart LR
+    A["terraform apply<br/>(nouvelle image)"] --> V["version N publiée<br/>(pas encore servie)"]
+    V --> E{"évaluation de N<br/>appel par son numéro"}
+    E --> P["alias live → N<br/>(Function URL, CloudFront)"]
+    P -. "retour arrière :<br/>live → N-1" .-> R["version N-1"]
+```
+
+- Une **version** est un instantané immuable (image et configuration), numéroté.
+- Un **alias** est un nom qui pointe vers une version ; le déplacer change ce que voient les visiteurs, en quelques secondes.
+- La Function URL sert l'alias `live` : ce n'est plus `terraform apply` qui met en service, c'est la **bascule**.
+
+### Pourquoi Terraform ne déplace pas l'alias
+
+Si Terraform suivait la dernière version, l'alias basculerait **pendant l'apply**, avant l'évaluation : on retomberait dans le problème. `ignore_changes = [function_version]` lui fait créer l'alias, puis l'oublier. C'est la CI qui le déplace, après l'évaluation.
+
+### Dev et prod : même mécanisme, politique différente
+
+| | Évaluation | Bascule |
+|---|---|---|
+| dev | avant la bascule | **toujours** (le workflow reste rouge si l'évaluation échoue) |
+| prod (P7.5) | avant la bascule | **seulement si vert** |
+
+> **Pièges :**
+> 1. Laisser l'outil de déploiement déplacer l'alias : la mise en service précède l'évaluation.
+> 2. Évaluer par la Function URL : on évalue la version **servie**, pas la candidate.
+> 3. Oublier que les autorisations de CloudFront visent l'alias : sans elles, une URL d'alias refuse CloudFront.
+> 4. Compter sur un retour arrière vers une version dont l'image a expiré d'ECR.
+
+> **Exercice :** après le déploiement, lance `AWS_PROFILE=rag-dev scripts/lambda-release.sh status dev`. Quelle version est servie ? Fais un retour arrière vers la précédente avec `rollback`, vérifie avec `status`, puis remets la dernière avec `promote`.
+
+---
+
+*Prochaine étape : P7.5 — l'environnement prod et sa promotion.*

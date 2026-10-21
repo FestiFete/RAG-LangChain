@@ -27,3 +27,13 @@ output "log_group_name" {
   description = "Groupe de journaux CloudWatch de la fonction."
   value       = aws_cloudwatch_log_group.this.name
 }
+
+output "alias_name" {
+  description = "Alias servi par la Function URL ; la CI le déplace vers la version évaluée."
+  value       = aws_lambda_alias.live.name
+}
+
+output "published_version" {
+  description = "Dernière version publiée (candidate, pas forcément servie)."
+  value       = aws_lambda_function.this.version
+}

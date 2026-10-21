@@ -23,6 +23,11 @@ variable "api_function_name" {
   type        = string
 }
 
+variable "api_function_alias" {
+  description = "Alias de la fonction servi par sa Function URL (ADR-0065) : les autorisations portent sur lui."
+  type        = string
+}
+
 variable "api_function_url" {
   description = "Function URL de l'API (https://<id>.lambda-url.<région>.on.aws/), en authentification AWS_IAM."
   type        = string

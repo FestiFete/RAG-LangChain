@@ -166,6 +166,6 @@ Ordre décidé le 2026-10-21 : **audit d'abord** (sur dev, mêmes modules que la
 | P7.2a Identité des couches vérifiée | ✅ `scripts/check_layer_identity.py` en pre-commit (clé d'état = chemin, `environment` sans défaut = chemin, aucun `import`), `edge/imports.tf` supprimé ; contre-épreuve : copie brute vers prod refusée, 8 erreurs (ADR-0062) |
 | P7.2b Modules de couche (racines réduites aux valeurs, contrats SSM factorisés) | ✅ `infra/layers/{data,app,edge,observability}`, modules `contract-publish`/`contract-read` ; racines dev : 274 → 49 lignes de `main.tf` ; blocs `moved` : 58 déplacements, aucune ressource recréée (ADR-0063) |
 | P7.3 Robustesse de l'application (délais, 503, LangFuse protégé, `BadRequest`, index protégé) | ✅ délais AWS explicites (3 s / 10 s, mode standard, 2 tentatives), erreurs classées 400 / 503 + Retry-After / 500, journal, métrique et alarme `upstream_unavailable`, `flush()` protégé, `prevent_destroy` sur l'index et ECR ; 63 tests (ADR-0064) |
-| P7.4 Versions et alias `live`, évaluation avant bascule | À faire |
+| P7.4 Versions et alias `live`, évaluation avant bascule | ✅ `publish = true`, alias `live` porté par la Function URL (déplacé par la CI, jamais par Terraform), `scripts/lambda-release.sh` (candidate, promote, rollback, status), évaluation de la version par son numéro avant bascule ; dev bascule toujours, prod seulement si vert (ADR-0065) |
 | P7.5 Environnement prod (data, app, edge, observability) et promotion (= P6.4) | À faire |
 | P7.6 Documentation finale (exploitation, coûts constatés, limites) | À faire |

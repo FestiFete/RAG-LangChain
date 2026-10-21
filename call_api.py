@@ -60,6 +60,24 @@ def ask(session: boto3.Session, question: str) -> tuple[int, dict, float]:
     return call(session, "POST", "/api/ask", {"question": question})
 
 
+def invoke(session: boto3.Session, question: str, qualifier: str) -> tuple[int, dict, float]:
+    """Appel DIRECT d'une version précise (P7.4, ADR-0065), sans passer par la Function URL : on évalue une
+    version candidate AVANT qu'elle soit servie. L'événement a le format d'une Function URL (2.0)."""
+    from rag_app.handler import make_event
+
+    ssm = session.client("ssm", region_name=REGION)
+    name = ssm.get_parameter(Name=f"/rag/{ENVIRONMENT}/api/function-name")["Parameter"]["Value"]
+    start = time.time()
+    result = session.client("lambda", region_name=REGION).invoke(
+        FunctionName=name, Qualifier=qualifier,
+        Payload=json.dumps(make_event("POST", "/api/ask", {"question": question})).encode(),
+    )
+    payload = json.loads(result["Payload"].read() or b"{}")
+    if "FunctionError" in result:  # exception non interceptée par le gestionnaire
+        return 500, {"error": payload.get("errorType", "FunctionError")}, time.time() - start
+    return payload["statusCode"], json.loads(payload.get("body") or "{}"), time.time() - start
+
+
 if __name__ == "__main__":
     session = boto3.Session()
     args = sys.argv[1:]
