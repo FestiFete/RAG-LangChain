@@ -5,9 +5,13 @@ variable "project" {
 }
 
 variable "environment" {
-  description = "Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM)."
+  description = "Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). Fixé dans terraform.tfvars, jamais par défaut : une couche copiée vers un autre environnement doit le déclarer (ADR-0062)."
   type        = string
-  default     = "dev"
+
+  validation {
+    condition     = contains(["dev", "prod"], var.environment)
+    error_message = "dev ou prod."
+  }
 }
 
 variable "region" {

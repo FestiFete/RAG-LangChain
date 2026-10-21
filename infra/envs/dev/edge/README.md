@@ -45,7 +45,7 @@ terraform -chdir=infra/envs/dev/edge plan -out=edge.tfplan
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | `"dev"` | no |
+| <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). Fixé dans terraform.tfvars, jamais par défaut : une couche copiée vers un autre environnement doit le déclarer (ADR-0062). | `string` | n/a | yes |
 | <a name="input_pricing_plan_tier"></a> [pricing\_plan\_tier](#input\_pricing\_plan\_tier) | Forfait CloudFront à prix fixe (FREE, PRO…) ; null = paiement à l'usage (ADR-0051). | `string` | `"FREE"` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
 | <a name="input_rate_limit"></a> [rate\_limit](#input\_rate\_limit) | Requêtes autorisées par adresse IP sur 5 minutes, tous chemins (ADR-0051) : une visite = 3 requêtes, puis 1 par question. | `number` | `30` | no |
