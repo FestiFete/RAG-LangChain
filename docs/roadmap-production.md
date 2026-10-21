@@ -11,7 +11,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P2. Socle Terraform et données | ✅ |
 | P3. API | ✅ |
 | P4. Façade web et sécurité | ✅ |
-| P5. Exploitation | ✅ (tests du coupe-circuit et des traces complètes en attente du rétablissement de Bedrock) |
+| P5. Exploitation | ✅ (coupe-circuit testé le 2026-10-21 ; traces complètes en attente du rétablissement de Bedrock) |
 | P6. CI/CD | En cours |
 | P7. Production et audit | À faire |
 
@@ -128,7 +128,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 |---|---|
 | P5.1 Journaux JSON natifs | ✅ champs `extra` au premier niveau, tiers en WARNING ; **correction de confidentialité** (la question était journalisée via `tool_calls`) ; image `2366dd943938` (ADR-0052) |
 | P5.2 Module `observability` (alarmes, tableau de bord, SNS) | ✅ 5 métriques tirées des journaux, 6 alarmes dont coût Bedrock estimé, SNS e-mail (adresse en SSM), tableau de bord ; validé par un incident réel (ADR-0053) |
-| P5.3 Budgets et coupe-circuit budgétaire | ✅ budget 20 $/mois (alertes 50 %, 80 %, prévision 100 %) ; Budgets Action automatique → `rag-dev-deny-bedrock` sur `rag-dev-api` à 100 %, `STANDBY` ; **prérequis découvert** : données de coût (Cost Explorer activé le 2026-10-20) ; test en cours, budget temporaire à 0,01 $ (ADR-0054) |
+| P5.3 Budgets et coupe-circuit budgétaire | ✅ budget 20 $/mois (alertes 50 %, 80 %, prévision 100 %) ; Budgets Action automatique → `rag-dev-deny-bedrock` sur `rag-dev-api` à 100 %, `STANDBY` ; **prérequis découvert** : données de coût (Cost Explorer activé le 2026-10-20) ; **testé de bout en bout le 2026-10-21** (déclenchement, e-mail, refus IAM, réinitialisation) (ADR-0054) |
 | P5.4 LangFuse en production | ✅ traces **sans contenu** (masquage vérifié en production), clés en SSM SecureString hors Terraform ; règle hors sujet (validée en local) ; image `d2613f048540` ; ⏳ trace réussie et évaluation Haiku après Bedrock (ADR-0055) |
 
 ## P6 — CI/CD

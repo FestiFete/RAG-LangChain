@@ -39,7 +39,8 @@ Module `infra/modules/budget-guard`, appelé par la couche `envs/dev/observabili
 - + Gratuit (2 premiers budgets avec action)
 - - Données de Budgets mises à jour quelques fois par jour : délai de plusieurs heures (l'alarme de coût estimé, ADR-0053, prévient en minutes)
 - - Le budget couvre tout le compte : avec la prod (P7), il passera dans une couche de compte protégeant les deux rôles
-- - **Test de déclenchement en cours** : budget abaissé à 0,01 $ ; en attente des données de coût (Cost Explorer activé le 2026-10-20)
+- + **Testé de bout en bout (2026-10-21)** : budget abaissé à 0,01 $ pour 0,66 $ dépensés → action `EXECUTION_SUCCESS`, e-mail de Budgets reçu, `rag-dev-deny-bedrock` attachée, Lambda refusée par IAM (`explicit deny in an identity-based policy`) ; puis budget remis à 20 $ **et ensuite** `RESET_BUDGET_ACTION` → `STANDBY`, politique détachée
+- - **Ordre de remise en état** : remonter le budget AVANT de réinitialiser l'action ; dans l'ordre inverse, l'action automatique se redéclenche aussitôt (dépense > limite)
 
 ## Références
 

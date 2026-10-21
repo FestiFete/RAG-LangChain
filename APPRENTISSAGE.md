@@ -3996,4 +3996,35 @@ Les journaux de la Lambda contiennent l'erreur Bedrock « Error 002 » (compte s
 
 ---
 
-*Prochaine étape : P6.4 — promotion en prod (approbation manuelle), avec P7. En attente : données de coût (test du coupe-circuit, puis observability dans `deploy-dev`), rétablissement de Bedrock (garde-fou vert, trace LangFuse réussie).*
+## 48. Le coupe-circuit testé de bout en bout
+
+**ADR :** [0054](docs/adr/0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md) · suite du §42 et du §44
+
+Le 2026-10-21, les données de coût sont arrivées (Cost Explorer ouvert la veille) : **0,66 $** dépensés ce mois-ci, pour un budget abaissé à **0,01 $**. Chaque maillon a été vérifié :
+
+| Maillon | Observation |
+|---|---|
+| Mesure | budget : dépense réelle 0,664 $ (= Cost Explorer : 0,6638 $) |
+| Déclenchement | action `APPLY_IAM_POLICY` : `EXECUTION_SUCCESS` |
+| Notification | e-mail d'AWS Budgets reçu (SNS `rag-dev-alerts`) |
+| Effet | `rag-dev-deny-bedrock` attachée à `rag-dev-api` |
+| Résultat | Lambda : `AccessDeniedException … explicit deny in an identity-based policy: …rag-dev-deny-bedrock` |
+| Remise en état | budget → 20 $, **puis** `RESET_BUDGET_ACTION` → `STANDBY`, politique détachée, « No changes » |
+| Retour | Lambda : de nouveau la seule erreur Bedrock « Error 002 » (compte suspendu) |
+
+Remarque : la Lambda était **déjà** bloquée par la suspension de Bedrock. Le refus IAM est pourtant apparu : IAM décide **avant** que la requête n'atteigne Bedrock. Un refus explicite l'emporte sur tout.
+
+### L'ordre compte
+
+L'action est **automatique** : elle se déclenche dès que la dépense dépasse la limite. Réinitialiser l'action alors que le budget vaut encore 0,01 $ (pour 0,66 $ dépensés) la redéclencherait aussitôt. On remonte donc **d'abord** la limite, **ensuite** on réinitialise.
+
+> **Pièges :**
+> 1. Un coupe-circuit jamais déclenché n'est pas un coupe-circuit : sans ce test, l'absence de données de coût (§44) serait passée inaperçue.
+> 2. Réinitialiser avant de remonter le budget : l'action se redéclenche, la Lambda reste coupée.
+> 3. Oublier de remettre la limite : le budget à 0,01 $ couperait Bedrock dès le premier centime du mois suivant.
+
+> **Exercice :** dans la console *Budgets* → `rag-dev-monthly` → onglet *Alerts* puis *Actions* : retrouve l'historique de l'exécution (date, `EXECUTION_SUCCESS`, puis `RESET`). Quel délai sépare le franchissement du seuil de l'exécution de l'action ?
+
+---
+
+*Prochaine étape : P6.4 — promotion en prod (approbation manuelle), avec P7. En attente : rétablissement de Bedrock (garde-fou vert, trace LangFuse réussie). À décider : observability appliquée par `deploy-dev`, ou gardée manuelle (elle peut couper Bedrock).*
