@@ -49,3 +49,15 @@ repos:
         language: system
         files: ^(src|tests)/
         pass_filenames: false
+
+      # Vulnérabilités connues des bibliothèques de PRODUCTION (celles de l'image) : l'analyse d'ECR ne couvre
+      # que les paquets du système (P3.3). --strict : un paquet impossible à vérifier fait aussi échouer.
+      - id: pip-audit
+        name: pip-audit (dépendances de production)
+        entry: >-
+          bash -c 'set -o pipefail;
+          uv export --frozen --no-default-groups --no-emit-project --no-hashes --format requirements-txt --quiet
+          | uvx pip-audit@2.10.1 --strict --no-deps --disable-pip --progress-spinner off -r /dev/stdin'
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false

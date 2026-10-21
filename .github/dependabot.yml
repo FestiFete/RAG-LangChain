@@ -1,0 +1,64 @@
+# Mises à jour des dépendances (P6.5, ADR-0059). Tout est figé (SHA des actions, empreintes des images, uv.lock,
+# verrous Terraform, révisions pre-commit) : sans outil, ces versions vieillissent sans prévenir.
+# Chaque PR de Dependabot passe par le workflow pull-request (contrôles, pip-audit, plans) puis par une relecture.
+# cooldown : une nouvelle version attend 7 jours avant d'être proposée (une version piégée est souvent retirée
+# dans ce délai). Les mises à jour de SÉCURITÉ ne l'attendent pas.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "07:00", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    target-branch: develop
+    commit-message: { prefix: "Dépendances (actions)" }
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Images de base du Dockerfile : empreintes (sha256) mises à jour pour la MÊME version de Python et d'uv.
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "07:00", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    target-branch: develop
+    commit-message: { prefix: "Dépendances (image)" }
+    ignore:
+      - dependency-name: lambda/python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"] # 3.13 → 3.14 : choix explicite
+    groups:
+      images:
+        patterns: ["*"]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "07:00", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    target-branch: develop
+    commit-message: { prefix: "Dépendances (Python)" }
+    groups:
+      python-mineures:
+        update-types: [minor, patch]
+        patterns: ["*"]
+
+  # Fournisseur AWS : une seule PR pour toutes les couches et tous les modules (même version partout).
+  - package-ecosystem: terraform
+    directories: [/infra/bootstrap, /infra/shared, /infra/envs/*/*, /infra/modules/*]
+    schedule: { interval: weekly, day: monday, time: "07:00", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    target-branch: develop
+    commit-message: { prefix: "Dépendances (Terraform)" }
+    groups:
+      terraform:
+        patterns: ["*"]
+        group-by: dependency-name
+
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    target-branch: develop
+    commit-message: { prefix: "Dépendances (pre-commit)" }
+    groups:
+      hooks:
+        patterns: ["*"]
