@@ -4222,4 +4222,45 @@ Dans l'ordre inverse, le compte serait resté quelques minutes sans coupe-circui
 
 ---
 
-*Prochaine étape : P7.2 — couches prêtes à copier (backend partiel, environnement validé, `imports.tf` supprimé, câblage en module).*
+*P7.1 terminé.*
+
+## 53. P7.2a — Une copie qui se trahit d'elle-même
+
+**Code :** [`scripts/check_layer_identity.py`](scripts/check_layer_identity.py) · **ADR :** [0062](docs/adr/0062-identite-des-couches-verifiee-cle-d-etat-environnement-imports.md) · **Constats d'audit :** TF-F1, TF-F2
+
+### Le danger : une copie silencieusement fausse
+
+Copier `envs/dev/app` vers `envs/prod/app` est le geste prévu pour créer la prod. Mais trois lignes y gardent l'identité de dev, et **Terraform ne dit rien** :
+
+| Ligne copiée | Effet en prod |
+|---|---|
+| `key = "dev/app/terraform.tfstate"` | le plan de prod lit l'**état de dev** et propose de remplacer `rag-dev-api` par `rag-prod-api` |
+| `default = "dev"` (environnement) | la prod lit et écrit les contrats `/rag/dev/*` |
+| bloc `import` (abonnement CloudFront de dev) | deux états gèrent la même ressource |
+
+### Le concept : l'identité se déduit du chemin
+
+Le dossier dit déjà tout : `infra/envs/prod/app`, c'est l'environnement `prod` et la couche `app`. Le contrôle compare ce que disent les fichiers à ce que dit le chemin, et refuse le commit s'ils divergent.
+
+### Ce qu'on a observé : la contre-épreuve
+
+Sur une copie du dépôt, `envs/dev` recopié tel quel vers `envs/prod` donne :
+
+```text
+❌ infra/envs/prod/app/backend.tf : clé d'état « dev/app/terraform.tfstate », attendu « prod/app/terraform.tfstate »
+❌ infra/envs/prod/app/terraform.tfvars : environment = « dev », attendu « prod »
+… (8 erreurs, code de sortie 1)
+```
+
+Et sur le dépôt actuel, avant correction, le contrôle a trouvé les 9 défauts existants, dont le bloc `import` oublié depuis P4.3.
+
+> **Pièges :**
+> 1. Une valeur par défaut « commode » (`default = "dev"`) devient une erreur silencieuse dès qu'on copie.
+> 2. Un bloc `import` laissé « comme trace » reste du code actif : recopié, il agit.
+> 3. Un contrôle qui n'a jamais échoué ne prouve rien : on le fait échouer exprès (contre-épreuve).
+
+> **Exercice :** dans `infra/envs/dev/edge/terraform.tfvars`, remplace `"dev"` par `"prod"`, puis lance `python3 scripts/check_layer_identity.py`. Que dit-il, et pourquoi Terraform, lui, n'aurait rien signalé ? Remets `"dev"`.
+
+---
+
+*Prochaine étape : P7.2b — modules de couche (racines réduites aux valeurs).*

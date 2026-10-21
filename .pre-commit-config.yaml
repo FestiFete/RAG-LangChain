@@ -40,6 +40,16 @@ repos:
     hooks:
       - id: actionlint
 
+  # Identité des couches : clé d'état et environnement conformes au chemin, aucun bloc import (ADR-0062)
+  - repo: local
+    hooks:
+      - id: layer-identity
+        name: Identité des couches Terraform
+        entry: python3 scripts/check_layer_identity.py
+        language: system
+        files: ^(infra/.*\.(tf|tfvars)|scripts/check_layer_identity\.py)$
+        pass_filenames: false
+
   # Tests unitaires du paquet de production
   - repo: local
     hooks:

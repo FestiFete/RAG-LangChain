@@ -41,7 +41,7 @@ terraform -chdir=infra/envs/dev/data plan
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_embedding_dimension"></a> [embedding\_dimension](#input\_embedding\_dimension) | Dimension produite par le modèle d'embedding (Cohere Embed v4 : 1536). | `number` | `1536` | no |
 | <a name="input_embedding_model"></a> [embedding\_model](#input\_embedding\_model) | Modèle d'embedding pour lequel l'index est construit (ADR-0037). | `string` | `"eu.cohere.embed-v4:0"` | no |
-| <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | `"dev"` | no |
+| <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). Fixé dans terraform.tfvars, jamais par défaut : une couche copiée vers un autre environnement doit le déclarer (ADR-0062). | `string` | n/a | yes |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région AWS (ADR-0030). | `string` | `"eu-west-3"` | no |
 
