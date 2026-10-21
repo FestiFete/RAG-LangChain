@@ -4263,4 +4263,57 @@ Et sur le dépôt actuel, avant correction, le contrôle a trouvé les 9 défaut
 
 ---
 
-*Prochaine étape : P7.2b — modules de couche (racines réduites aux valeurs).*
+## 54. P7.2b — Ce qui se recopie doit être mince
+
+**Code :** [`infra/layers/`](infra/layers/), [`infra/modules/contract-publish/`](infra/modules/contract-publish/), [`infra/modules/contract-read/`](infra/modules/contract-read/) · **ADR :** [0063](docs/adr/0063-modules-de-couche-et-contrats-ssm-factorises.md)
+
+### Le concept : séparer la logique des valeurs
+
+```mermaid
+flowchart LR
+    subgraph envs["infra/envs/&lt;env&gt;/app (mince, recopiée)"]
+        V["backend · fournisseurs<br/>environment · image_tag · réservation"]
+    end
+    subgraph layers["infra/layers/app (unique)"]
+        L["contrats lus · ARN Bedrock<br/>variables RAG_* · contrat publié"]
+    end
+    V -->|valeurs| L
+    L --> M["modules/rag-api<br/>modules/contract-*"]
+```
+
+Ce qui **diffère** entre dev et prod (l'identité, quelques valeurs) reste dans la racine. Ce qui doit être **identique** (toute la logique) n'existe qu'une fois. Recopier une racine, c'est recopier 15 lignes de valeurs, pas 100 lignes de câblage.
+
+### Déplacer sans recréer : `moved`
+
+Passer `module.api` dans `module.layer.module.api` change l'**adresse** de chaque ressource dans l'état. Sans précaution, Terraform verrait « une Lambda disparaît, une autre apparaît » et proposerait de détruire puis recréer. Le bloc `moved` lui dit « c'est la même » :
+
+```hcl
+moved {
+  from = module.api
+  to   = module.layer.module.api
+}
+```
+
+### Ce qu'on a observé
+
+| Couche | Plan |
+|---|---|
+| data | 7 déplacés · 0 à ajouter, modifier ou détruire |
+| app | 10 déplacés · 0 |
+| edge | 20 déplacés · 0 (après correction, voir ci-dessous) |
+| observability | 12 déplacés · 0 |
+| shared, account | 6 et 3 déplacés · 0 |
+
+**La première version d'`edge` modifiait 3 fichiers de la page.** Le chemin source passait de `./../../../../web/app.js` à `../../../layers/edge/../../../web/app.js` : c'était le même fichier, mais un chemin texte différent, donc une republication et une invalidation inutiles. Correction : `path.root` au lieu de `path.module`. Lire chaque « update » d'un plan de refactorisation, c'est ce qui l'a révélé.
+
+> **Pièges :**
+> 1. Refactoriser sans `moved` : destruction et recréation, ou deux ressources en conflit de nom.
+> 2. `path.module` et `path.root` ne désignent plus le même dossier une fois la logique déplacée dans un module.
+> 3. Un module qui attend un fournisseur à alias ne passe pas `terraform validate` seul : on le valide à travers sa racine.
+> 4. Un plan « 0 to change » n'est vrai qu'après avoir lu les « will be updated » : un refactoring doit être **neutre**.
+
+> **Exercice :** dans `infra/envs/dev/data`, commente provisoirement le bloc `moved` du module `vector_store` et lance `terraform plan`. Combien de ressources Terraform propose-t-il de détruire, et lesquelles ? Remets le bloc.
+
+---
+
+*Prochaine étape : P7.3 — robustesse de l'application (délais, 503, LangFuse protégé, `BadRequest`, index protégé).*

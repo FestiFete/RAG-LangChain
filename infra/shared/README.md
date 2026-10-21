@@ -30,15 +30,15 @@ terraform -chdir=infra/shared plan
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_ci_contract"></a> [ci\_contract](#module\_ci\_contract) | ../modules/contract-publish | n/a |
 | <a name="module_github_oidc"></a> [github\_oidc](#module\_github\_oidc) | ../modules/github-oidc | n/a |
 | <a name="module_registry"></a> [registry](#module\_registry) | ../modules/container-registry | n/a |
+| <a name="module_registry_contract"></a> [registry\_contract](#module\_registry\_contract) | ../modules/contract-publish | n/a |
 
 ## Resources
 
 | Name | Type |
 | ---- | ---- |
-| [aws_ssm_parameter.ci_contract](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssm_parameter) | resource |
-| [aws_ssm_parameter.contract](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssm_parameter) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.workload_boundary](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 

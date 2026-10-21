@@ -68,3 +68,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0060](0060-limite-de-permissions-des-roles-geres-par-la-ci.md) | Limite de permissions des rôles gérés par la CI | Accepté (précise ADR-0056) | Production (P7.1a) |
 | [ADR-0061](0061-couche-de-compte-budget-et-coupe-circuit-pour-tous-les-environnements.md) | Couche de compte : budget et coupe-circuit pour tous les environnements | Accepté (précise ADR-0054, ADR-0027) | Production (P7.1b) |
 | [ADR-0062](0062-identite-des-couches-verifiee-cle-d-etat-environnement-imports.md) | Identité des couches vérifiée (clé d'état, environnement, imports) | Accepté (précise ADR-0027, ADR-0028) | Production (P7.2a) |
+| [ADR-0063](0063-modules-de-couche-et-contrats-ssm-factorises.md) | Modules de couche et contrats SSM factorisés | Accepté (précise ADR-0027) | Production (P7.2b) |

@@ -1,9 +1,9 @@
 output "dashboard_url" {
-  description = "Tableau de bord CloudWatch."
-  value       = "https://${var.region}.console.aws.amazon.com/cloudwatch/home?region=${var.region}#dashboards/dashboard/${module.observability.dashboard_name}"
+  description = "Voir le module de couche infra/layers/observability."
+  value       = module.layer.dashboard_url
 }
 
 output "alarm_names" {
-  description = "Alarmes créées."
-  value       = module.observability.alarm_names
+  description = "Voir le module de couche infra/layers/observability."
+  value       = module.layer.alarm_names
 }

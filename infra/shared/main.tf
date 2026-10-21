@@ -77,22 +77,22 @@ locals {
   }
 }
 
-resource "aws_ssm_parameter" "ci_contract" {
-  # checkov:skip=CKV2_AWS_34:Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
-  for_each = local.ci_contract
+module "ci_contract" {
+  source = "../modules/contract-publish"
 
-  name        = "/${var.project}/shared/ci/${each.key}"
-  description = "Contrat de la couche shared : ${each.key}"
-  type        = "String"
-  value       = each.value
+  project     = var.project
+  scope       = "shared"
+  component   = "ci"
+  description = "Contrat de la couche shared"
+  values      = local.ci_contract
 }
 
-resource "aws_ssm_parameter" "contract" {
-  # checkov:skip=CKV2_AWS_34:Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
-  for_each = local.contract
+module "registry_contract" {
+  source = "../modules/contract-publish"
 
-  name        = "/${var.project}/shared/container-registry/${each.key}"
-  description = "Contrat de la couche shared : ${each.key}"
-  type        = "String"
-  value       = each.value
+  project     = var.project
+  scope       = "shared"
+  component   = "container-registry"
+  description = "Contrat de la couche shared"
+  values      = local.contract
 }

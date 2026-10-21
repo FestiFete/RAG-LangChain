@@ -19,15 +19,3 @@ variable "region" {
   type        = string
   default     = "eu-west-3"
 }
-
-variable "embedding_model" {
-  description = "Modèle d'embedding pour lequel l'index est construit (ADR-0037)."
-  type        = string
-  default     = "eu.cohere.embed-v4:0"
-}
-
-variable "embedding_dimension" {
-  description = "Dimension produite par le modèle d'embedding (Cohere Embed v4 : 1536)."
-  type        = number
-  default     = 1536
-}
