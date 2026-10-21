@@ -50,6 +50,7 @@ No modules.
 | [aws_cloudwatch_log_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
 | [aws_iam_role.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
+| [aws_lambda_alias.live](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_alias) | resource |
 | [aws_lambda_function.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function) | resource |
 | [aws_lambda_function_url.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function_url) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
@@ -60,6 +61,7 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_alias_name"></a> [alias\_name](#input\_alias\_name) | Alias servi par la Function URL (ADR-0065). | `string` | `"live"` | no |
 | <a name="input_architecture"></a> [architecture](#input\_architecture) | Architecture du processeur (ADR-0045 : arm64, Graviton). | `string` | `"arm64"` | no |
 | <a name="input_bedrock_foundation_model_arns"></a> [bedrock\_foundation\_model\_arns](#input\_bedrock\_foundation\_model\_arns) | Modèles de fondation derrière ces profils, motifs de région inclus (ex. arn:aws:bedrock:eu-*::foundation-model/…). | `list(string)` | n/a | yes |
 | <a name="input_bedrock_inference_profile_arns"></a> [bedrock\_inference\_profile\_arns](#input\_bedrock\_inference\_profile\_arns) | Profils d'inférence Bedrock que la fonction peut appeler (ex. eu.anthropic.claude-haiku-4-5…). | `list(string)` | n/a | yes |
@@ -78,10 +80,12 @@ No modules.
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_alias_name"></a> [alias\_name](#output\_alias\_name) | Alias servi par la Function URL ; la CI le déplace vers la version évaluée. |
 | <a name="output_function_arn"></a> [function\_arn](#output\_function\_arn) | ARN de la fonction (autorisation d'invocation par CloudFront en P4). |
 | <a name="output_function_name"></a> [function\_name](#output\_function\_name) | Nom de la fonction. |
 | <a name="output_function_url"></a> [function\_url](#output\_function\_url) | Adresse de la Function URL (appel signé SigV4 obligatoire). |
 | <a name="output_log_group_name"></a> [log\_group\_name](#output\_log\_group\_name) | Groupe de journaux CloudWatch de la fonction. |
+| <a name="output_published_version"></a> [published\_version](#output\_published\_version) | Dernière version publiée (candidate, pas forcément servie). |
 | <a name="output_role_arn"></a> [role\_arn](#output\_role\_arn) | ARN du rôle d'exécution. |
 | <a name="output_role_name"></a> [role\_name](#output\_role\_name) | Nom du rôle d'exécution (cible du coupe-circuit budgétaire en P5). |
 <!-- END_TF_DOCS -->

@@ -14,6 +14,7 @@ Usage :
     uv run python evaluate.py app          # paquet de production rag_app (variables RAG_*)
     AWS_PROFILE=rag-dev uv run python evaluate.py lambda   # la Lambda DÉPLOYÉE (appels signés, P3.5)
     uv run python evaluate.py lambda --gate                # garde-fou de la CI : code de sortie 1 sous les seuils (P6.3)
+    uv run python evaluate.py lambda --gate --qualifier 7  # une version PRÉCISE, avant qu'elle soit servie (P7.4)
 """
 
 import json
@@ -93,7 +94,7 @@ PIPELINES = {
     "agentic": v3_pipeline,
     "tools": tools_pipeline,
     "app": lambda: app_pipeline(),  # paquet de production (src/rag_app), configuré par RAG_*
-    "lambda": lambda: lambda_pipeline(),  # la Lambda déployée, via sa Function URL (appels signés SigV4)
+    "lambda": lambda: lambda_pipeline(sys.argv[sys.argv.index("--qualifier") + 1] if "--qualifier" in sys.argv else None),  # la Lambda déployée, via sa Function URL (appels signés SigV4)
 }
 
 
@@ -114,7 +115,7 @@ def app_pipeline():
     return answer
 
 
-def lambda_pipeline():
+def lambda_pipeline(qualifier: str | None = None):
     """La Lambda DÉPLOYÉE : même jeu de questions, mais à travers HTTPS, IAM, l'image et la configuration réelles.
 
     L'API renvoie des sources {texte, article, alineas, pages} : on les convertit en documents dont la
@@ -123,12 +124,14 @@ def lambda_pipeline():
     import boto3
     from langchain_core.documents import Document
 
-    from call_api import ask as call_lambda
+    from call_api import ask as call_url
+    from call_api import invoke
 
     session = boto3.Session()
 
     def answer(question: str, config: dict | None = None):
-        status, body, _ = call_lambda(session, question)
+        # Une version donnée : appel direct par son numéro ; sinon, la Function URL (la version servie).
+        status, body, _ = invoke(session, question, qualifier) if qualifier else call_url(session, question)
         if status != 200:
             return [], f"HTTP {status} : {body.get('error')}", "erreur"
         docs = [Document(page_content="", metadata={**s, "page": int(str(s["pages"]).split("-")[0])})

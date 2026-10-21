@@ -95,6 +95,10 @@ resource "aws_iam_role_policy" "this" {
 
 # --- Fonction ---------------------------------------------------------------------------------------------
 resource "aws_lambda_function" "this" {
+  # Chaque déploiement PUBLIE une version immuable et numérotée (ADR-0065) : c'est elle qu'on évalue, sert ou
+  # restaure. $LATEST n'est plus jamais servi aux visiteurs.
+  publish = true
+
   function_name = var.function_name
   description   = "Agent RAG sur la Constitution de 1958 (rag_app.handler)"
   role          = aws_iam_role.this.arn
@@ -130,10 +134,27 @@ resource "aws_lambda_function" "this" {
   depends_on = [aws_iam_role_policy.this] # les droits existent avant la première invocation
 }
 
+# --- Alias servi aux visiteurs (ADR-0065) ----------------------------------------------------------------------
+# Terraform crée l'alias, mais ne le DÉPLACE pas : la CI publie une version, l'évalue en l'appelant par son
+# numéro, puis repointe l'alias (scripts/promote.sh). Revenir en arrière = repointer l'alias, en quelques
+# secondes, sans reconstruire ni redéployer.
+resource "aws_lambda_alias" "live" {
+  name             = var.alias_name
+  description      = "Version servie par la Function URL (déplacée par la CI après évaluation)"
+  function_name    = aws_lambda_function.this.function_name
+  function_version = aws_lambda_function.this.version # seulement à la création
+
+  lifecycle {
+    ignore_changes = [function_version]
+  }
+}
+
 # --- Function URL -----------------------------------------------------------------------------------------
-# Authentification IAM : un appel non signé est refusé. En P4, seul CloudFront (OAC) aura le droit de l'appeler.
+# Authentification IAM : un appel non signé est refusé ; seul CloudFront (OAC) a le droit de l'appeler. Elle
+# porte sur l'ALIAS : ce qui est servi est la version désignée, jamais $LATEST.
 resource "aws_lambda_function_url" "this" {
   function_name      = aws_lambda_function.this.function_name
+  qualifier          = aws_lambda_alias.live.name
   authorization_type = "AWS_IAM"
   invoke_mode        = "BUFFERED" # réponse complète, sans streaming (ADR-0039)
 }

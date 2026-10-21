@@ -32,13 +32,14 @@ module "waf" {
 module "frontend" {
   source = "../../modules/frontend"
 
-  name              = "${local.prefix}-web"
-  bucket_name       = "${local.prefix}-web-${data.aws_caller_identity.current.account_id}"
-  site_dir          = "${path.root}/../../../../web" # racines à infra/envs/<env>/edge : même chemin partout
-  api_function_name = local.api["function-name"]
-  api_function_url  = local.api["function-url"]
-  web_acl_arn       = module.waf.arn
-  price_class       = "PriceClass_All" # exigé par le forfait (« Global CDN ») ; sans surcoût sous forfait
+  name               = "${local.prefix}-web"
+  bucket_name        = "${local.prefix}-web-${data.aws_caller_identity.current.account_id}"
+  site_dir           = "${path.root}/../../../../web" # racines à infra/envs/<env>/edge : même chemin partout
+  api_function_name  = local.api["function-name"]
+  api_function_url   = local.api["function-url"]
+  api_function_alias = var.api_function_alias
+  web_acl_arn        = module.waf.arn
+  price_class        = "PriceClass_All" # exigé par le forfait (« Global CDN ») ; sans surcoût sous forfait
 }
 
 # --- Forfait CloudFront à prix fixe : CDN + WAF à 0 €/mois, sans dépassement facturé (ADR-0051) ----------

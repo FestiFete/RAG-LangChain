@@ -111,7 +111,7 @@ jobs:
         run: scripts/invalidate-web.sh dev
 
   evaluate:
-    name: Évaluation (garde-fou qualité)
+    name: Évaluation puis mise en service (alias live)
     needs: deploy
     runs-on: ubuntu-24.04
     environment: dev
@@ -127,12 +127,32 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - name: Dépendances Python (versions exactes de uv.lock)
         run: uv sync --frozen
-      - name: Évaluation de la Lambda déployée
+      # Version candidate publiée, évaluée par son numéro AVANT d'être servie (ADR-0065).
+      - name: Version candidate
+        id: candidate
+        run: echo "version=$(scripts/lambda-release.sh candidate dev)" >>"$GITHUB_OUTPUT"
+      - name: Évaluation de la version candidate (avant bascule)
+        id: gate
+        continue-on-error: true # en dev, on sert quand même la version (ADR-0065) ; l'échec est signalé à la fin
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
         run: |
           set -o pipefail
-          uv run python evaluate.py lambda --gate | tee evaluation.txt
+          uv run python evaluate.py lambda --gate --qualifier "$VERSION" | tee evaluation.txt
+      # Dev : l'alias suit toujours la nouvelle version. Prod (P7.5) : seulement si le garde-fou est vert.
+      - name: Mise en service (alias live)
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
+        run: scripts/lambda-release.sh promote dev "$VERSION"
       - name: Récapitulatif
         if: always()
         run: |
           [[ -f evaluation.txt ]] || exit 0
-          { echo '### Évaluation de la Lambda déployée'; echo '```'; sed -n '/^RÉSULTATS/,$p' evaluation.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          { echo '### Évaluation de la version candidate'; echo '```'; sed -n '/^RÉSULTATS/,$p' evaluation.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+      - name: Garde-fou qualité
+        if: steps.gate.outcome == 'failure'
+        env:
+          VERSION: ${{ steps.candidate.outputs.version }}
+        run: |
+          echo "::error::Garde-fou qualité en échec pour la version $VERSION (servie en dev quand même, bloquerait la prod)"
+          exit 1

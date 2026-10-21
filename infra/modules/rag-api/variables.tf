@@ -95,3 +95,9 @@ variable "permissions_boundary_arn" {
   type        = string
   default     = null
 }
+
+variable "alias_name" {
+  description = "Alias servi par la Function URL (ADR-0065)."
+  type        = string
+  default     = "live"
+}

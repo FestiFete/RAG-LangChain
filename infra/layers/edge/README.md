@@ -37,6 +37,7 @@ Module de couche `edge` : CloudFront, WAF, forfait et page ; attend les fourniss
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_api_function_alias"></a> [api\_function\_alias](#input\_api\_function\_alias) | Alias de la Lambda servi par sa Function URL : même valeur que alias\_name du module rag-api (« live », ADR-0065). | `string` | `"live"` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | n/a | yes |
 | <a name="input_pricing_plan_tier"></a> [pricing\_plan\_tier](#input\_pricing\_plan\_tier) | Forfait CloudFront à prix fixe (FREE, PRO…) ; null = paiement à l'usage (ADR-0051). | `string` | `"FREE"` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
