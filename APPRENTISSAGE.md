@@ -4183,4 +4183,43 @@ Une **limite de permissions** ne donne aucun droit : elle plafonne. Même avec `
 
 ---
 
-*Prochaine étape : P7.1b — la couche de compte (budget et coupe-circuit pour dev et prod).*
+Vérifié après le déploiement par la CI : la limite est posée sur `rag-dev-api`, la Lambda écrit toujours ses journaux, et Bedrock répond « Error 002 » (compte suspendu), pas `AccessDenied` : la limite laisse passer l'appel.
+
+## 52. P7.1b — Ce qui vaut pour tout le compte va dans la couche de compte
+
+**Code :** [`infra/account/`](infra/account/) · **ADR :** [0061](docs/adr/0061-couche-de-compte-budget-et-coupe-circuit-pour-tous-les-environnements.md) · **Constats d'audit :** ARC-F2, MOD-F7, TF-F4
+
+### Le concept : la portée d'une ressource décide de sa couche
+
+| Portée | Couche | Exemples |
+|---|---|---|
+| le compte entier | `infra/account` | budget, coupe-circuit |
+| partagé entre environnements | `infra/shared` | registre d'images, OIDC, limite de permissions |
+| un environnement | `infra/envs/<env>/*` | Lambda, index, CloudFront, alarmes |
+
+Le budget porte sur **tout** le compte : déclaré dans la couche dev, il aurait été recopié avec elle pour la prod, ce qui donne deux budgets de compte et deux coupe-circuits, chacun aveugle à l'autre environnement.
+
+### L'ordre de la bascule : jamais sans protection
+
+1. créer le nouveau budget et le nouveau coupe-circuit (`infra/account`) ;
+2. **ensuite** supprimer les anciens (`envs/dev/observability`).
+
+Dans l'ordre inverse, le compte serait resté quelques minutes sans coupe-circuit.
+
+### Ce qu'on a observé
+
+- Le nouveau budget affiche aussitôt la dépense du mois (0,664 $) : AWS la **recalcule** à partir des données de coût, et la recréation n'a rien perdu.
+- Rôles protégés lus dans les contrats (`/rag/dev/api/role-name`) : il suffira d'ajouter `"prod"` à `environments`.
+- La CI ne peut ni détacher `rag-account-deny-bedrock`, ni modifier le budget (`explicitDeny`, motifs de l'ADR-0060).
+- Nouveau sujet SNS : il faut **confirmer l'abonnement**. Tant que c'est `PendingConfirmation`, aucune alerte n'arrive.
+
+> **Pièges :**
+> 1. Mettre une ressource de compte dans une couche d'environnement : la copie de la couche la duplique.
+> 2. Supprimer l'ancienne protection avant de créer la nouvelle.
+> 3. Oublier de confirmer l'abonnement e-mail : les alertes partent dans le vide.
+
+> **Exercice :** ajoute `"prod"` à `environments` dans `infra/account/variables.tf` et lance `terraform plan` : quelle erreur obtiens-tu, et pourquoi est-ce une bonne chose avant que la prod existe ? Annule ensuite la modification.
+
+---
+
+*Prochaine étape : P7.2 — couches prêtes à copier (backend partiel, environnement validé, `imports.tf` supprimé, câblage en module).*

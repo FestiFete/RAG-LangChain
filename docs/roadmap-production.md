@@ -162,7 +162,7 @@ Ordre décidé le 2026-10-21 : **audit d'abord** (sur dev, mêmes modules que la
 |---|---|
 | P7.0 Audit Well-Architected (`audit-waf`, 12 dimensions) | ✅ **77/100, maturité 4**, aucun Critical, 1 High (SEC-F1) ; rapport : [docs/audit/2026-10-21](audit/2026-10-21/README.md) |
 | P7.1a Droits de la CI bornés (SEC-F1) | ✅ limite de permissions `github-rag-ci-workload-boundary` imposée par condition, rôles gérables réduits à `rag-*-api`, refus explicites (limite, coupe-circuit, budgets) ; simulation IAM 17/17 (ADR-0060) |
-| P7.1b Couche de compte (budget et coupe-circuit dev + prod) | À faire |
+| P7.1b Couche de compte (budget et coupe-circuit dev + prod) | ✅ `infra/account` (appliquée par l'administrateur) : `rag-account-monthly`, coupe-circuit `rag-account-deny-bedrock` sur les rôles lus dans les contrats des environnements, sujet SNS propre ; budget retiré de dev (ADR-0061) |
 | P7.2 Couches prêtes à copier (backend partiel, environnement validé, `imports.tf` supprimé, câblage en module) | À faire |
 | P7.3 Robustesse de l'application (délais, 503, LangFuse protégé, `BadRequest`, index protégé) | À faire |
 | P7.4 Versions et alias `live`, évaluation avant bascule | À faire |

@@ -1,0 +1,52 @@
+# account
+
+<!-- BEGIN_TF_DOCS -->
+## Requirements
+
+| Name | Version |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.10.0, < 2.0.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | ~> 6.69 |
+
+## Providers
+
+| Name | Version |
+| ---- | ------- |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
+
+## Modules
+
+| Name | Source | Version |
+| ---- | ------ | ------- |
+| <a name="module_budget_guard"></a> [budget\_guard](#module\_budget\_guard) | ../modules/budget-guard | n/a |
+
+## Resources
+
+| Name | Type |
+| ---- | ---- |
+| [aws_sns_topic.budget](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic) | resource |
+| [aws_sns_topic_policy.budget](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic_policy) | resource |
+| [aws_sns_topic_subscription.email](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic_subscription) | resource |
+| [aws_ssm_parameter.contract](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssm_parameter) | resource |
+| [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
+| [aws_iam_policy_document.budget_topic](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_ssm_parameter.alert_email](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter) | data source |
+| [aws_ssm_parameter.api_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter) | data source |
+
+## Inputs
+
+| Name | Description | Type | Default | Required |
+| ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_environments"></a> [environments](#input\_environments) | Environnements dont la Lambda est protégée par le coupe-circuit (leur contrat /<projet>/<env>/api/role-name doit exister). | `list(string)` | <pre>[<br/>  "dev"<br/>]</pre> | no |
+| <a name="input_monthly_budget_usd"></a> [monthly\_budget\_usd](#input\_monthly\_budget\_usd) | Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour la Lambda de chaque environnement (ADR-0054). | `number` | `20` | no |
+| <a name="input_project"></a> [project](#input\_project) | Nom du projet, préfixe des ressources. | `string` | `"rag"` | no |
+| <a name="input_region"></a> [region](#input\_region) | Région AWS principale. | `string` | `"eu-west-3"` | no |
+
+## Outputs
+
+| Name | Description |
+| ---- | ----------- |
+| <a name="output_budget_name"></a> [budget\_name](#output\_budget\_name) | Budget mensuel du compte. |
+| <a name="output_protected_role_names"></a> [protected\_role\_names](#output\_protected\_role\_names) | Rôles que le coupe-circuit prive de Bedrock à 100 % du budget. |
+| <a name="output_reset_command"></a> [reset\_command](#output\_reset\_command) | Remise en état après déclenchement : remonter d'abord la limite, PUIS réinitialiser (ADR-0054). |
+<!-- END_TF_DOCS -->
