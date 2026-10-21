@@ -4403,4 +4403,44 @@ Si Terraform suivait la dernière version, l'alias basculerait **pendant l'apply
 
 ---
 
-*Prochaine étape : P7.5 — l'environnement prod et sa promotion.*
+## 57. P7.5a — La prod, par copie
+
+**Code :** [`infra/envs/prod/`](infra/envs/prod/), [`scripts/copy_vectors.py`](scripts/copy_vectors.py) · **ADR :** [0066](docs/adr/0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md)
+
+### Ce qu'on a observé : la copie que P7.2 a rendue sûre
+
+1. `cp -R infra/envs/dev/* infra/envs/prod/` puis le contrôle d'identité : **refusé**, 8 erreurs (clés d'état, environnements).
+2. Après correction, `diff` entre `envs/dev/app` et `envs/prod/app` : la clé d'état, `environment = "prod"`, et `reserved_concurrency = 2`. **Rien d'autre.**
+
+C'est tout l'intérêt de P7.2 : la logique n'existe qu'une fois (`infra/layers`), la copie ne porte que l'identité et les valeurs, et une identité oubliée est refusée avant le commit.
+
+### Copier un index sans Bedrock
+
+Un index vectoriel n'est que des triplets (clé, vecteur, métadonnées). Si deux index sont construits pour le **même modèle** et la **même dimension**, recopier les triplets donne exactement le résultat d'une ré-indexation, sans recalculer un seul embedding. Le script le vérifie avant d'écrire, en lisant les contrats des deux couches data.
+
+Vérification : 146 clés, vecteurs et métadonnées **identiques** (empreinte comparée un à un) ; relancer la copie ne change rien.
+
+### Le même octet en dev et en prod
+
+`image_tag = "5aebb2f0027e"` dans les deux environnements, et la même empreinte `c9770f7c…` : ce qui tourne en prod est **exactement** ce qui tourne en dev. On promeut une image, on ne la reconstruit pas.
+
+### La prod en ligne
+
+| Vérification | Résultat |
+|---|---|
+| page | 200 |
+| API par CloudFront | 503 « en pause » (Bedrock suspendu) |
+| Function URL appelée en direct, sans signature | 403 |
+| forfait CloudFront | ACTIVE (accepté par l'API cette fois) |
+| coupe-circuit | protège `rag-dev-api` et `rag-prod-api` |
+
+> **Pièges :**
+> 1. Copier un index entre deux modèles ou deux dimensions différents : les résultats seraient faux, sans erreur. D'où la vérification préalable.
+> 2. Créer les couches dans le désordre : chaque couche lit le contrat de la précédente, et le plan échoue.
+> 3. Oublier de confirmer l'abonnement aux alertes du nouvel environnement.
+
+> **Exercice :** lance `diff -r infra/envs/dev/edge infra/envs/prod/edge -x .terraform -x README.md -x moved.tf`. Combien de lignes diffèrent, et lesquelles ? Que faudrait-il changer pour donner à la prod une limite WAF différente de dev ?
+
+---
+
+*Prochaine étape : P7.5b — la promotion en prod (`deploy-prod` depuis `main`, approbation, bascule si vert).*
