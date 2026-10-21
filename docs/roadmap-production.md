@@ -12,7 +12,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P3. API | ✅ |
 | P4. Façade web et sécurité | ✅ |
 | P5. Exploitation | ✅ (coupe-circuit testé le 2026-10-21 ; traces complètes en attente du rétablissement de Bedrock) |
-| P6. CI/CD | En cours |
+| P6. CI/CD | ✅ (garde-fou vert en attente du rétablissement de Bedrock ; P6.4 avec P7) |
 | P7. Production et audit | À faire |
 
 ---

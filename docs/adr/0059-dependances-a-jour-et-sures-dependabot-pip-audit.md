@@ -48,6 +48,11 @@ Deux points de fonctionnement sont aussi apparus :
 - - Les versions écrites dans les workflows (Terraform, tflint, terraform-docs, checkov, uv, pip-audit) ne sont pas suivies par Dependabot : à relever à la main, à l'audit (P7)
 - - Une modification de l'image demande **deux** PR (la construire, puis la désigner)
 - - `pip-audit` interroge une base en ligne : un contrôle peut échouer si elle est injoignable
+- **Observé à l'activation (2026-10-21)** :
+  - PR de sécurité Dependabot pour certifi (#5) : doublon de la correction trouvée par pip-audit, et réécriture de `uv.lock` par une version d'uv plus ancienne (`revision` 5 → 3, `default-groups` supprimé) → fermée. À surveiller sur les prochaines PR uv ;
+  - PR des images (#6) : uv 0.13.4 (corrige [GHSA-hq85-5cpj-mr62](https://github.com/astral-sh/uv/security/advisories/GHSA-hq85-5cpj-mr62), la même autorité compromise) et nouvelle empreinte de `lambda/python:3.13`, vérifiées contre les registres (`docker buildx imagetools inspect`). **Le délai de 7 jours ne s'applique pas** à ces images : les registres ne donnent pas de date de publication ;
+  - scan ECR de la nouvelle image : 12 élevées / 20 moyennes, comme avant. La nouvelle base AWS ne corrige pas encore les paquets système ;
+  - flux en deux temps vérifié : #4 et #6 construisent les images (`537a58fef362`, `15d3e81d86af`), #7 désigne la seconde → Lambda sur `sha256:ef6b023e…`
 
 ## Références
 
