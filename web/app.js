@@ -94,7 +94,7 @@ async function ask(question) {
   }
   if (!response.ok) {
     // 400 : message explicite de l'API (question vide, trop longue…) ; sinon, message générique
-    throw new Error(response.status === 400 && payload.error ? payload.error : ERRORS[response.status] || ERRORS[500]);
+    throw new Error([400, 503].includes(response.status) && payload.error ? payload.error : ERRORS[response.status] || ERRORS[500]);
   }
   return payload;
 }

@@ -23,4 +23,11 @@ resource "aws_s3vectors_index" "this" {
   metadata_configuration {
     non_filterable_metadata_keys = var.non_filterable_metadata_keys
   }
+
+  # Changer de modèle, de dimension ou de métrique REMPLACE l'index : il renaîtrait vide, et l'API refuserait
+  # toutes les questions jusqu'à une nouvelle ingestion (constat d'audit REL-F3). Terraform refuse donc de le
+  # détruire ; une migration se fait par un nouvel index, alimenté puis désigné dans le contrat (ADR-0064).
+  lifecycle {
+    prevent_destroy = true
+  }
 }

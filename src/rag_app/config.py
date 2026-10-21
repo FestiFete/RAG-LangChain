@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     # --- AWS ---
     aws_region: str = "eu-west-3"
     aws_profile: str | None = None  # en local seulement ; sur Lambda, ce sont les droits du rôle
+    # Délais et nouvelles tentatives de TOUS les appels AWS (Bedrock, S3 Vectors) : explicites, et bornés pour tenir
+    # dans les 30 s de la Lambda (ADR-0064). Par défaut, botocore attendrait 60 s par appel, en mode « legacy ».
+    aws_connect_timeout_s: int = 3
+    aws_read_timeout_s: int = 10
+    aws_max_attempts: int = 2  # tentative initiale comprise : une seule nouvelle tentative, avec attente exponentielle
 
     # --- Base vectorielle (ADR-0023) ---
     vector_store: Literal["chroma", "s3vectors"] = "chroma"
@@ -53,6 +58,7 @@ class Settings(BaseSettings):
     langfuse_enabled: bool = False
     langfuse_base_url: str = "https://cloud.langfuse.com"  # région UE
     langfuse_environment: str = "local"  # « dev », « prod » : séparés dans LangFuse
+    langfuse_timeout_s: int = 2  # l'envoi des traces est sur le chemin de la réponse : il doit rester court
     # Clés : en local, directement ; sur Lambda, NOMS de paramètres SSM SecureString (jamais la valeur dans Terraform)
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None

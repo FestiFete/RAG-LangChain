@@ -105,3 +105,39 @@ def test_json_formatter_outputs_extra_fields():
 
 def test_third_party_loggers_are_quiet():
     assert all(h.logging.getLogger(n).getEffectiveLevel() >= h.logging.WARNING for n in ("langchain_aws", "botocore"))
+
+
+def test_throttled_upstream_returns_503_with_retry_after(monkeypatch, caplog):
+    from botocore.exceptions import ClientError
+
+    def throttled():
+        raise ClientError({"Error": {"Code": "ThrottlingException", "Message": "Rate exceeded"}}, "Converse")
+    monkeypatch.setattr(h, "get_graph", throttled)
+    with caplog.at_level("INFO", logger="rag_app"):
+        result = h.handler(h.make_event("POST", "/api/ask", {"question": "Qui vote la loi ?"}), Context())
+    assert result["statusCode"] == 503 and result["headers"]["retry-after"] == "60"
+    messages = [r.getMessage() for r in caplog.records]
+    assert "upstream_unavailable" in messages and "internal_error" not in messages
+
+
+def test_configuration_error_is_500_not_400(monkeypatch):
+    """Avant l'ADR-0064, une ValueError de configuration sortait en 400 avec son message interne."""
+    def misconfigured():
+        raise ValueError("RAG_S3_VECTOR_BUCKET est obligatoire avec RAG_VECTOR_STORE=s3vectors.")
+    monkeypatch.setattr(h, "get_graph", misconfigured)
+    status, body = call(h.make_event("POST", "/api/ask", {"question": "Qui vote la loi ?"}))
+    assert status == 500 and "RAG_" not in body["error"]
+
+
+def test_tracing_flush_failure_does_not_break_the_answer(monkeypatch, caplog):
+    from rag_app.tracing import Tracer
+
+    class BrokenClient:
+        def flush(self):
+            raise TimeoutError("LangFuse injoignable")
+    tracer = Tracer(BrokenClient(), "pk", "dev")
+    monkeypatch.setattr(h, "_tracer", tracer)
+    monkeypatch.setattr(tracer, "config", lambda: None)
+    with caplog.at_level("WARNING", logger="rag_app"):
+        status, _ = call(h.make_event("POST", "/api/ask", {"question": "Que dit le 49.3 ?"}))
+    assert status == 200 and any(r.getMessage() == "tracing_flush_failed" for r in caplog.records)

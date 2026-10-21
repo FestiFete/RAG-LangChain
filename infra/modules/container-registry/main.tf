@@ -19,6 +19,11 @@ resource "aws_ecr_repository" "this" {
   encryption_configuration {
     encryption_type = "KMS"
   }
+
+  # Le dépôt porte toutes les images de retour arrière, de dev comme de prod : jamais détruit par Terraform.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # --- Cycle de vie : le registre ne grossit pas indéfiniment -----------------------------------------

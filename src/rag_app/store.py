@@ -11,7 +11,7 @@ from langchain_core.documents import Document
 
 from rag_app.chunking import CONSTITUTION
 from rag_app.config import Settings
-from rag_app.providers import build_embeddings
+from rag_app.providers import aws_client_config, build_embeddings
 
 
 class ArticleStore(Protocol):
@@ -103,6 +103,7 @@ class S3VectorsArticleStore:
             credentials_profile_name=settings.aws_profile,
             page_content_metadata_key="_page_content",  # le texte est stocké en métadonnée non filtrable
             create_index_if_not_exist=False,  # l'index appartient à Terraform, jamais créé par le code
+            config=aws_client_config(settings),
         )
 
     @property

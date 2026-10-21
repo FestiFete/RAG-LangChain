@@ -18,6 +18,7 @@ from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from rag_app.config import Settings
+from rag_app.errors import BadRequest
 from rag_app.store import ArticleStore
 
 REFUSAL = "Je ne sais pas : cette information n'est pas dans la Constitution."
@@ -48,9 +49,9 @@ def validate_question(question: str, settings: Settings) -> str:
     """Limites applicatives (défense en profondeur, couche 4) : question non vide et de taille bornée."""
     question = question.strip()
     if not question:
-        raise ValueError("La question est vide.")
+        raise BadRequest("La question est vide.")
     if len(question) > settings.max_question_chars:
-        raise ValueError(f"La question dépasse {settings.max_question_chars} caractères.")
+        raise BadRequest(f"La question dépasse {settings.max_question_chars} caractères.")
     return question
 
 

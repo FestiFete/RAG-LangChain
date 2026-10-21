@@ -52,8 +52,10 @@ locals {
     Questions      = { pattern = "{ $.message = \"answered\" }", value = "1" }
     Refusals       = { pattern = "{ $.message = \"answered\" && $.refused IS TRUE }", value = "1" }
     InternalErrors = { pattern = "{ $.message = \"internal_error\" }", value = "1" }
-    InputTokens    = { pattern = "{ $.message = \"answered\" }", value = "$.input_tokens" }
-    OutputTokens   = { pattern = "{ $.message = \"answered\" }", value = "$.output_tokens" }
+    # 503 : service amont limité, lent ou en pause (ADR-0064), distinct d'un défaut du code.
+    UpstreamUnavailable = { pattern = "{ $.message = \"upstream_unavailable\" }", value = "1" }
+    InputTokens         = { pattern = "{ $.message = \"answered\" }", value = "$.input_tokens" }
+    OutputTokens        = { pattern = "{ $.message = \"answered\" }", value = "$.output_tokens" }
   }
 }
 
@@ -101,6 +103,24 @@ resource "aws_cloudwatch_metric_alarm" "internal_errors" {
   alarm_description   = "Le gestionnaire renvoie des erreurs 500 (Bedrock, S3 Vectors…) : voir les journaux « internal_error »."
   namespace           = local.namespace
   metric_name         = "InternalErrors"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  depends_on = [aws_cloudwatch_log_metric_filter.this]
+}
+
+# Réponses 503 : Bedrock ou S3 Vectors limité, lent, ou accès refusé (coupe-circuit, suspension) — ADR-0064.
+resource "aws_cloudwatch_metric_alarm" "upstream_unavailable" {
+  alarm_name          = "${var.name}-upstream-unavailable"
+  alarm_description   = "Le gestionnaire renvoie des 503 (service amont limité, lent ou en pause) : voir les journaux « upstream_unavailable » (champ reason)."
+  namespace           = local.namespace
+  metric_name         = "UpstreamUnavailable"
   statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1

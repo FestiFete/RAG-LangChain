@@ -49,8 +49,12 @@ class Tracer:
         }
 
     def flush(self) -> None:
-        """Sur Lambda, l'environnement est gelé après la réponse : envoyer les traces AVANT de répondre."""
-        self._client.flush()
+        """Sur Lambda, l'environnement est gelé après la réponse : envoyer les traces AVANT de répondre.
+        Un échec d'envoi (LangFuse injoignable, délai dépassé) ne doit jamais transformer une réponse en erreur."""
+        try:
+            self._client.flush()
+        except Exception as error:
+            logger.warning("tracing_flush_failed", extra={"errorType": type(error).__name__})
 
 
 def build_tracer(settings: Settings, **client_options) -> Tracer | None:
@@ -64,7 +68,8 @@ def build_tracer(settings: Settings, **client_options) -> Tracer | None:
         secret_key = (settings.langfuse_secret_key.get_secret_value() if settings.langfuse_secret_key
                       else read_secure_parameter(settings.langfuse_secret_key_parameter, settings))
         client = Langfuse(public_key=public_key, secret_key=secret_key, base_url=settings.langfuse_base_url,
-                          environment=settings.langfuse_environment, mask=redact, **client_options)
+                          environment=settings.langfuse_environment, mask=redact,
+                          timeout=settings.langfuse_timeout_s, **client_options)
         return Tracer(client, public_key, settings.langfuse_environment)
     except Exception as error:  # clés absentes, SSM inaccessible, SDK…
         logger.warning("tracing_disabled", extra={"errorType": type(error).__name__})
