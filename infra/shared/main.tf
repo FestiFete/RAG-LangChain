@@ -54,7 +54,7 @@ module "github_oidc" {
 
   github_repository         = var.github_repository
   github_repository_ids     = var.github_repository_ids
-  deploy_environments       = ["dev"]
+  deploy_environments       = ["dev", "prod"] # environnements GitHub protégés (prod : approbation obligatoire)
   protected_parameter_paths = ["/${var.project}/*/langfuse/*"]
 
   workload_boundary_policy_json = data.aws_iam_policy_document.workload_boundary.json

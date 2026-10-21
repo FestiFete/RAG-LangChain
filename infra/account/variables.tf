@@ -13,7 +13,7 @@ variable "region" {
 variable "environments" {
   description = "Environnements dont la Lambda est protégée par le coupe-circuit (leur contrat /<projet>/<env>/api/role-name doit exister)."
   type        = list(string)
-  default     = ["dev"]
+  default     = ["dev", "prod"]
 
   validation {
     condition     = length(var.environments) > 0 && alltrue([for e in var.environments : contains(["dev", "prod"], e)])

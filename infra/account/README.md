@@ -37,7 +37,7 @@
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_environments"></a> [environments](#input\_environments) | Environnements dont la Lambda est protégée par le coupe-circuit (leur contrat /<projet>/<env>/api/role-name doit exister). | `list(string)` | <pre>[<br/>  "dev"<br/>]</pre> | no |
+| <a name="input_environments"></a> [environments](#input\_environments) | Environnements dont la Lambda est protégée par le coupe-circuit (leur contrat /<projet>/<env>/api/role-name doit exister). | `list(string)` | <pre>[<br/>  "dev",<br/>  "prod"<br/>]</pre> | no |
 | <a name="input_monthly_budget_usd"></a> [monthly\_budget\_usd](#input\_monthly\_budget\_usd) | Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour la Lambda de chaque environnement (ADR-0054). | `number` | `20` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom du projet, préfixe des ressources. | `string` | `"rag"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région AWS principale. | `string` | `"eu-west-3"` | no |
