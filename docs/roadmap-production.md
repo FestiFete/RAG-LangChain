@@ -155,3 +155,15 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 - Documentation finale : exploitation, coûts constatés, limites connues.
 
 **Critère de fin** : la démo est en ligne en prod ; le rapport d'audit et ses suites sont documentés.
+
+Ordre décidé le 2026-10-21 : **audit d'abord** (sur dev, mêmes modules que la future prod), corrections, puis création de la prod (dossiers `envs/prod/*`, vecteurs copiés depuis dev, première application à la main puis CI).
+
+| Brique | Statut |
+|---|---|
+| P7.0 Audit Well-Architected (`audit-waf`, 12 dimensions) | ✅ **77/100, maturité 4**, aucun Critical, 1 High (SEC-F1) ; rapport : [docs/audit/2026-10-21](audit/2026-10-21/README.md) |
+| P7.1 Droits de la CI bornés (SEC-F1) et couche de compte (budget et coupe-circuit dev + prod) | À faire |
+| P7.2 Couches prêtes à copier (backend partiel, environnement validé, `imports.tf` supprimé, câblage en module) | À faire |
+| P7.3 Robustesse de l'application (délais, 503, LangFuse protégé, `BadRequest`, index protégé) | À faire |
+| P7.4 Versions et alias `live`, évaluation avant bascule | À faire |
+| P7.5 Environnement prod (data, app, edge, observability) et promotion (= P6.4) | À faire |
+| P7.6 Documentation finale (exploitation, coûts constatés, limites) | À faire |

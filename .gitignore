@@ -28,3 +28,6 @@ chroma_db/
 *.tfstate.*
 *.tfplan
 crash.log
+
+# Sorties brutes de la compétence audit-waf (le rapport est copié dans docs/audit/)
+/audit/

@@ -4099,4 +4099,42 @@ On a regroupé deux correctifs en **un seul déploiement** : la #7 visait d'abor
 
 ---
 
-*P6 est terminé (hors garde-fou vert, en attente de Bedrock). Prochaine étape : P7 — production et audit, avec P6.4 (promotion en prod).*
+*P6 est terminé (hors garde-fou vert, en attente de Bedrock).*
+
+## 50. P7.0 — L'audit Well-Architected, avant de dupliquer
+
+**Rapport :** [`docs/audit/2026-10-21/`](docs/audit/2026-10-21/README.md)
+
+### Le concept : auditer avant de copier
+
+La prod réutilisera les modules de dev. Un défaut trouvé **avant** la copie se corrige une fois ; **après**, deux fois, et la prod en souffre entre-temps. D'où l'ordre choisi : audit, corrections, puis prod.
+
+### La méthode : douze regards indépendants
+
+| Étape | Ce qui se passe |
+|---|---|
+| Contexte partagé | inventaire du dépôt et scanners lancés **une fois** (checkov, tflint, pip-audit, pytest…) |
+| 12 auditeurs en parallèle | un par dimension : les 6 piliers Well-Architected + architecture, Terraform, modularité, découplage, scalabilité, maintenabilité |
+| Grille pondérée | chaque critère : *Met* (1), *Partial* (0,5), *Missing* (0) ; **pas de preuve (`fichier:ligne`) = pas de crédit** |
+| Consolidation | note globale pondérée (sécurité ×1,5, fiabilité ×1,3), dédoublonnage, feuille de route |
+| Plafonnement | un seul constat *Critical* plafonnerait la maturité à 2/5, quelle que soit la moyenne |
+
+### Ce qu'on a observé
+
+**77/100, maturité 4**, aucun *Critical*. Forts : coûts (89), scalabilité (91), Terraform (85). Faibles : fiabilité (65), modularité (65), excellence opérationnelle (68).
+
+Le seul *High* (SEC-F1) était **déjà écrit dans un ADR** comme « risque résiduel » (ADR-0056) — mais sous-estimé : avec `CreateRole` et `PutRolePolicy` sur `rag-*`, la CI peut créer un rôle administrateur, et détacher le coupe-circuit. Un risque documenté n'est pas un risque traité.
+
+Beaucoup de constats se recoupent : 94 constats bruts, **15 thèmes**. Le même défaut (par exemple des délais SDK de 60 s pour une Lambda de 30 s) est vu par la fiabilité, la performance, le découplage et la scalabilité : c'est le signe d'un vrai problème.
+
+> **Pièges :**
+> 1. Un scanner vert n'est pas un audit : checkov passait à 251/0, l'audit a trouvé 94 constats.
+> 2. Additionner les constats de chaque dimension : un même défaut serait compté quatre fois.
+> 3. Un risque accepté dans un ADR reste un constat s'il est réel ; seule sa sévérité tient compte du contexte.
+> 4. Auditer sans preuve : « je crois que… » ne vaut aucun point.
+
+> **Exercice :** ouvre [`docs/audit/2026-10-21/08-terraform.md`](docs/audit/2026-10-21/08-terraform.md), constat TF-F2 (le bloc `import`). Explique en une phrase ce qui se passerait si l'on copiait `infra/envs/dev/edge` vers `infra/envs/prod/edge` sans le supprimer.
+
+---
+
+*Prochaine étape : P7.1 — droits de la CI bornés et couche de compte.*
