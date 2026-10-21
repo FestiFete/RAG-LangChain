@@ -4081,4 +4081,22 @@ Dependabot lit sa configuration sur la branche **par défaut** du dépôt. C'ét
 
 ---
 
-*Prochaine étape : désigner l'image corrigée (PR 2), puis P7 — production et audit (avec P6.4). En attente : rétablissement de Bedrock (garde-fou vert, trace LangFuse réussie).*
+### Ce qu'on a observé : Dependabot dès les premières minutes
+
+| PR | Auteur | Contenu | Suite |
+|---|---|---|---|
+| #4 | nous | certifi corrigé (trouvé par `pip-audit`), Dependabot, hook | fusionnée → image `537a58fef362` construite |
+| #5 | Dependabot (sécurité) | la **même** correction de certifi | **fermée** : doublon, et verrou réécrit dans un format plus ancien (`revision` 5 → 3) |
+| #6 | Dependabot (images) | uv 0.13.4 (même autorité compromise, embarquée dans uv), nouvelle base AWS | empreintes vérifiées contre les registres, fusionnée → image `15d3e81d86af` |
+| #7 | nous | `image_tag = "15d3e81d86af"` | plan : 1 changement (`image_uri`) → fusionnée → Lambda sur `sha256:ef6b023e…` |
+
+Trois leçons :
+- **un outil n'est pas infaillible** : la PR de sécurité était juste sur le fond, mais elle dégradait le verrou. On relit une PR de robot comme une autre ;
+- **le délai de 7 jours ne s'applique pas aux images** de ces registres (« no publication date was available ») : on vérifie l'empreinte nous-mêmes (`docker buildx imagetools inspect public.ecr.aws/lambda/python:3.13`) ;
+- **une nouvelle image de base ne veut pas dire moins de failles** : le scan ECR est resté à 12 élevées. On mesure au lieu de supposer.
+
+On a regroupé deux correctifs en **un seul déploiement** : la #7 visait d'abord `537a58fef362`, puis a été mise à jour vers `15d3e81d86af` après la fusion de la #6.
+
+---
+
+*P6 est terminé (hors garde-fou vert, en attente de Bedrock). Prochaine étape : P7 — production et audit, avec P6.4 (promotion en prod).*
