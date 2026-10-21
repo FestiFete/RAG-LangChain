@@ -9,6 +9,7 @@ name: deploy-dev
 on:
   push:
     branches: [develop]
+    paths-ignore: ["**/*.md", "docs/**"] # un commit de documentation seule ne redéploie rien
   workflow_dispatch: # relancer à la main (ex. après le rétablissement de Bedrock)
 
 concurrency:
