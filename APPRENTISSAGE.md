@@ -4137,4 +4137,50 @@ Beaucoup de constats se recoupent : 94 constats bruts, **15 thèmes**. Le même 
 
 ---
 
-*Prochaine étape : P7.1 — droits de la CI bornés et couche de compte.*
+*P7.0 terminé.*
+
+## 51. P7.1a — Borner ce que la CI peut donner : la limite de permissions
+
+**Code :** [`infra/modules/github-oidc/main.tf`](infra/modules/github-oidc/main.tf), [`infra/shared/main.tf`](infra/shared/main.tf) · **ADR :** [0060](docs/adr/0060-limite-de-permissions-des-roles-geres-par-la-ci.md) · **Constat d'audit :** SEC-F1
+
+### Le problème : qui peut créer des rôles peut tout faire
+
+Donner à la CI le droit de créer des rôles et d'y écrire des politiques, c'est lui donner le droit de créer un administrateur. Le préfixe `rag-*` ne change rien : `rag-x` avec `*:*` reste un administrateur.
+
+### Le concept : un plafond posé sur chaque rôle
+
+```mermaid
+flowchart LR
+    I["Politiques du rôle<br/>(ce qu'il demande)"] --> E{"Droits effectifs<br/>= intersection"}
+    L["Limite de permissions<br/>(le plafond)"] --> E
+    E --> R["Ce que le rôle peut vraiment faire"]
+```
+
+Une **limite de permissions** ne donne aucun droit : elle plafonne. Même avec `*:*`, un rôle qui porte la limite ne peut faire que ce qu'elle autorise. Il reste à **forcer** la CI à poser la limite : c'est la condition `iam:PermissionsBoundary` sur `CreateRole`, `PutRolePolicy` et les autres actions qui donnent des droits. Sans la limite, la requête est refusée.
+
+### Ce qu'on a observé : la simulation IAM
+
+| Cas | Décision |
+|---|---|
+| créer un rôle sans limite | implicitDeny |
+| créer `rag-prod-api` avec la limite | **allowed** |
+| créer `rag-evil` avec la limite | implicitDeny (seuls les `rag-*-api`) |
+| poser `AdministratorAccess` comme limite | implicitDeny |
+| retirer la limite, détacher ou réécrire le coupe-circuit, modifier le budget | **explicitDeny** |
+| déployer la Lambda, poser la limite sur `rag-dev-api` | allowed |
+
+17/17 conformes. Et un rôle « `*:*` » plafonné par la limite : IAM, état Terraform, budgets, Lambda → refusés ; Bedrock, vecteurs, clés LangFuse → autorisés (les besoins de la Lambda, rien de plus).
+
+**La simulation a montré un trou de la première version.** La CI pouvait encore créer un rôle `rag-evil` limité, mais **hors du coupe-circuit**, qui ne protège que `rag-dev-api`. Correction : la CI ne gère plus que les rôles `rag-*-api`.
+
+> **Pièges :**
+> 1. Nommer la limite avec le préfixe que la CI gère : elle pourrait la réécrire.
+> 2. Oublier d'interdire `DeleteRolePermissionsBoundary` : la limite s'enlève.
+> 3. Une action qui n'existe pas (`budgets:DeleteBudget`) est ignorée sans erreur ; Access Analyzer la signale.
+> 4. Croire qu'un refus est total : la condition ne s'applique pas à `UpdateAssumeRolePolicy` (risque résiduel, borné par la limite et le coupe-circuit).
+
+> **Exercice :** avec `aws iam simulate-custom-policy`, simule une politique `*:*` plafonnée par la limite (récupère-la avec `aws iam get-policy-version`), pour `s3:ListAllMyBuckets` puis pour `bedrock:InvokeModel`. Lequel est autorisé, et pourquoi ?
+
+---
+
+*Prochaine étape : P7.1b — la couche de compte (budget et coupe-circuit pour dev et prod).*

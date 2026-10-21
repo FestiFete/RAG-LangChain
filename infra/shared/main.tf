@@ -17,6 +17,38 @@ module "registry" {
 }
 
 # --- CI/CD : GitHub Actions par OIDC, sans clé stockée (ADR-0029, ADR-0056) ----------------------------------
+# Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins de la Lambda, rien d'autre.
+# Les politiques de chaque rôle restreignent ensuite aux ressources précises (journal, index, profils…).
+data "aws_iam_policy_document" "workload_boundary" {
+  statement {
+    sid       = "WriteOwnLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["arn:aws:logs:*:${local.account_id}:log-group:/aws/lambda/${var.project}-*"]
+  }
+
+  statement {
+    sid     = "InvokeModels"
+    actions = ["bedrock:InvokeModel"]
+    resources = [
+      "arn:aws:bedrock:*:${local.account_id}:inference-profile/*",
+      "arn:aws:bedrock:*:${local.account_id}:application-inference-profile/*",
+      "arn:aws:bedrock:*::foundation-model/*",
+    ]
+  }
+
+  statement {
+    sid       = "ReadProjectVectors"
+    actions   = ["s3vectors:QueryVectors", "s3vectors:GetVectors"]
+    resources = ["arn:aws:s3vectors:*:${local.account_id}:bucket/${var.project}-*"]
+  }
+
+  statement {
+    sid       = "ReadOwnSecrets"
+    actions   = ["ssm:GetParameter"]
+    resources = ["arn:aws:ssm:*:${local.account_id}:parameter/${var.project}/*/langfuse/*"] # seuls paramètres lus par la Lambda
+  }
+}
+
 module "github_oidc" {
   source = "../modules/github-oidc"
 
@@ -24,6 +56,10 @@ module "github_oidc" {
   github_repository_ids     = var.github_repository_ids
   deploy_environments       = ["dev"]
   protected_parameter_paths = ["/${var.project}/*/langfuse/*"]
+
+  workload_boundary_policy_json = data.aws_iam_policy_document.workload_boundary.json
+  managed_role_name_patterns    = ["${var.project}-*-api"] # les seuls rôles déployés par la CI, protégés par le coupe-circuit
+  protected_policy_arn_patterns = ["arn:aws:iam::${local.account_id}:policy/${var.project}-*-deny-bedrock"]
 }
 
 # --- Contrat inter-couches (ADR-0027) ---------------------------------------------------------------
@@ -35,8 +71,9 @@ locals {
     "repository-arn"  = module.registry.repository_arn
   }
   ci_contract = {
-    "plan-role-arn"   = module.github_oidc.plan_role_arn
-    "deploy-role-arn" = module.github_oidc.deploy_role_arn
+    "plan-role-arn"         = module.github_oidc.plan_role_arn
+    "deploy-role-arn"       = module.github_oidc.deploy_role_arn
+    "workload-boundary-arn" = module.github_oidc.workload_boundary_arn
   }
 }
 

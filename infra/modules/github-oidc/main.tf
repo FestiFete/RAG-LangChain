@@ -124,29 +124,84 @@ resource "aws_iam_role_policy_attachment" "deploy_power_user" {
   policy_arn = "arn:${local.partition}:iam::aws:policy/PowerUserAccess"
 }
 
+# --- Limite de permissions des rôles du projet (ADR-0060, constat d'audit SEC-F1) ---------------------------------
+# Plafond de TOUT rôle rag-* créé ou modifié par la CI : même avec une politique « *:* » et une confiance
+# vers l'extérieur, un tel rôle ne pourrait faire que ce que permet cette limite. Son nom commence par le
+# préfixe de la CI (pas par rag-) : le rôle déployeur ne peut ni la modifier, ni la supprimer.
+resource "aws_iam_policy" "workload_boundary" {
+  name        = "${var.name_prefix}-workload-boundary"
+  description = "Limite de permissions des roles ${var.managed_resource_prefix}* geres par la CI"
+  policy      = var.workload_boundary_policy_json
+}
+
+locals {
+  # Rôles que la CI peut gérer : par défaut tous les rôles du projet ; en pratique, seulement ceux qu'elle
+  # déploie (ex. rag-*-api), tous couverts par le coupe-circuit. Les autres restent à l'administrateur.
+  project_roles = [for p in coalesce(var.managed_role_name_patterns, ["${var.managed_resource_prefix}*"]) :
+  "arn:${local.partition}:iam::${local.account_id}:role/${p}"]
+  project_policies = "arn:${local.partition}:iam::${local.account_id}:policy/${var.managed_resource_prefix}*"
+}
+
 # IAM, mais seulement pour les rôles et politiques DU PROJET (rag-*) : pas pour les rôles de la CI eux-mêmes.
 data "aws_iam_policy_document" "deploy_iam" {
+  # Lecture et réglages sans effet sur les droits.
   statement {
-    sid = "ManageProjectRoles"
+    sid = "ReadAndTagProjectRoles"
     actions = [
-      "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy",
-      "iam:TagRole", "iam:UntagRole", "iam:ListRoleTags",
-      "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:GetRolePolicy", "iam:ListRolePolicies",
-      "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole", "iam:PassRole",
+      "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole", "iam:UntagRole",
+      "iam:ListRoleTags", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
+      "iam:ListInstanceProfilesForRole",
     ]
-    resources = ["arn:${local.partition}:iam::${local.account_id}:role/${var.managed_resource_prefix}*"]
+    resources = local.project_roles
   }
 
-  # Attacher une politique à un rôle du projet : seulement une politique DU PROJET (jamais AdministratorAccess).
+  # Confier un rôle du projet à un service : seulement aux services que la CI déploie.
   statement {
-    sid       = "AttachOnlyProjectPolicies"
+    sid       = "PassProjectRolesToDeployedServices"
+    actions   = ["iam:PassRole"]
+    resources = local.project_roles
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = var.pass_role_services
+    }
+  }
+
+  # Tout ce qui DONNE des droits à un rôle du projet exige que la limite soit posée sur ce rôle
+  # (condition iam:PermissionsBoundary, évaluée sur le rôle visé) : sans elle, la requête est refusée.
+  statement {
+    sid = "ChangeProjectRolesOnlyWithinBoundary"
+    actions = [
+      "iam:CreateRole", "iam:DeleteRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy",
+      "iam:PutRolePermissionsBoundary",
+    ]
+    resources = local.project_roles
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.workload_boundary.arn]
+    }
+  }
+
+  # Attacher une politique à un rôle du projet : seulement une politique DU PROJET (jamais AdministratorAccess),
+  # et seulement sur un rôle qui porte la limite.
+  statement {
+    sid       = "AttachOnlyProjectPoliciesWithinBoundary"
     actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
-    resources = ["arn:${local.partition}:iam::${local.account_id}:role/${var.managed_resource_prefix}*"]
+    resources = local.project_roles
 
     condition {
       test     = "ArnLike"
       variable = "iam:PolicyARN"
-      values   = ["arn:${local.partition}:iam::${local.account_id}:policy/${var.managed_resource_prefix}*"]
+      values   = [local.project_policies]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.workload_boundary.arn]
     }
   }
 
@@ -156,7 +211,49 @@ data "aws_iam_policy_document" "deploy_iam" {
       "iam:CreatePolicy", "iam:DeletePolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyVersions",
       "iam:CreatePolicyVersion", "iam:DeletePolicyVersion", "iam:TagPolicy", "iam:UntagPolicy", "iam:ListPolicyTags",
     ]
-    resources = ["arn:${local.partition}:iam::${local.account_id}:policy/${var.managed_resource_prefix}*"]
+    resources = [local.project_policies]
+  }
+
+  # Refus explicites (l'emportent sur tout « Allow », PowerUserAccess compris) : la CI ne peut ni retirer la
+  # limite d'un rôle, ni désarmer le coupe-circuit budgétaire (ADR-0054).
+  statement {
+    sid       = "NeverRemoveBoundary"
+    effect    = "Deny"
+    actions   = ["iam:DeleteRolePermissionsBoundary"]
+    resources = ["*"]
+  }
+
+  dynamic "statement" {
+    for_each = length(var.protected_policy_arn_patterns) > 0 ? [1] : []
+    content {
+      sid       = "NeverDetachTheBreaker"
+      effect    = "Deny"
+      actions   = ["iam:DetachRolePolicy"]
+      resources = ["*"]
+
+      condition {
+        test     = "ArnLike"
+        variable = "iam:PolicyARN"
+        values   = var.protected_policy_arn_patterns
+      }
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.protected_policy_arn_patterns) > 0 ? [1] : []
+    content {
+      sid       = "NeverRewriteTheBreaker"
+      effect    = "Deny"
+      actions   = ["iam:CreatePolicyVersion", "iam:DeletePolicy", "iam:DeletePolicyVersion", "iam:SetDefaultPolicyVersion"]
+      resources = var.protected_policy_arn_patterns
+    }
+  }
+
+  statement {
+    sid       = "NeverTouchBudgets"
+    effect    = "Deny"
+    actions   = ["budgets:ModifyBudget", "budgets:CreateBudgetAction", "budgets:UpdateBudgetAction", "budgets:DeleteBudgetAction", "budgets:ExecuteBudgetAction"]
+    resources = ["*"]
   }
 }
 

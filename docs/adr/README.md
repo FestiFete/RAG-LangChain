@@ -65,3 +65,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0057](0057-ci-workflow-des-pull-requests-pre-commit-et-plan-par-couche.md) | CI : workflow des pull requests (pre-commit et plan par couche) | Accepté (précise ADR-0029, ADR-0056) | Production (P6.2) |
 | [ADR-0058](0058-ci-deploiement-en-dev-gitops-garde-fou-qualite.md) | CI : déploiement en dev (GitOps, garde-fou qualité) | Accepté (précise ADR-0029, ADR-0045) | Production (P6.3) |
 | [ADR-0059](0059-dependances-a-jour-et-sures-dependabot-pip-audit.md) | Dépendances à jour et sûres (Dependabot, pip-audit) | Accepté (précise ADR-0045, ADR-0057, ADR-0058) | Production (P6.5) |
+| [ADR-0060](0060-limite-de-permissions-des-roles-geres-par-la-ci.md) | Limite de permissions des rôles gérés par la CI | Accepté (précise ADR-0056) | Production (P7.1a) |

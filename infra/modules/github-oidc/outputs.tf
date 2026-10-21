@@ -12,3 +12,8 @@ output "deploy_role_arn" {
   description = "Rôle de déploiement (environnements protégés) : à mettre dans le workflow."
   value       = aws_iam_role.deploy.arn
 }
+
+output "workload_boundary_arn" {
+  description = "Limite de permissions à poser sur chaque rôle du projet (permissions_boundary)."
+  value       = aws_iam_policy.workload_boundary.arn
+}
