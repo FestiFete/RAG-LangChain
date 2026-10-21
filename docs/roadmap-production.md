@@ -145,7 +145,7 @@ Méthode : une brique à la fois, exécutée et observée, documentée dans `APP
 | P6.2 Workflow des pull requests (contrôles, tests, plan en commentaire) | ✅ pre-commit identique au poste + plan des 5 couches commenté dans la PR (PR #1) ; sujet OIDC immuable, verrous multi-plateformes, checkov PyPI, cache des fournisseurs, lecture des services récents pour le rôle de plan (ADR-0057) |
 | P6.3 Workflow de déploiement en dev (image, Terraform, invalidation, évaluation) | ✅ `deploy-dev` sur push `develop` (environnement `dev` réservé à `develop`) : image GitOps (runner ARM), data → app → edge par plan enregistré, garde-fou `evaluate.py lambda --gate` ; 1ʳᵉ exécution : déploiement ✅, garde-fou ❌ (Bedrock suspendu, 14/14 HTTP 500) (ADR-0058) |
 | P6.5 Dépendances à jour et sûres | ✅ `pip-audit` en hook (production, `--strict`) → **certifi vulnérable corrigé** (GHSA-6q48-6c7w-9gw2) ; Dependabot (actions, images, uv, Terraform, pre-commit ; groupé, délai 7 j) + alertes et PR de sécurité ; branche par défaut `develop` ; image construite à la fusion puis désignée par PR ; observability manuelle jusqu'à P7 (ADR-0059) |
-| P6.4 Promotion en prod (approbation manuelle) | Avec P7 |
+| P6.4 Promotion en prod (approbation manuelle) | ✅ avec P7.5b (ADR-0067) |
 
 ## P7 — Production et audit
 
@@ -168,5 +168,5 @@ Ordre décidé le 2026-10-21 : **audit d'abord** (sur dev, mêmes modules que la
 | P7.3 Robustesse de l'application (délais, 503, LangFuse protégé, `BadRequest`, index protégé) | ✅ délais AWS explicites (3 s / 10 s, mode standard, 2 tentatives), erreurs classées 400 / 503 + Retry-After / 500, journal, métrique et alarme `upstream_unavailable`, `flush()` protégé, `prevent_destroy` sur l'index et ECR ; 63 tests (ADR-0064) |
 | P7.4 Versions et alias `live`, évaluation avant bascule | ✅ `publish = true`, alias `live` porté par la Function URL (déplacé par la CI, jamais par Terraform), `scripts/lambda-release.sh` (candidate, promote, rollback, status), évaluation de la version par son numéro avant bascule ; dev bascule toujours, prod seulement si vert (ADR-0065) |
 | P7.5a Environnement prod (data, app, edge, observability) | ✅ racines recopiées (différence avec dev : clé d'état, environnement, réservation 2), même image, 146 vecteurs copiés (identiques), forfait CloudFront gratuit actif, coupe-circuit sur les deux Lambda ; https://d25h0e0qvberux.cloudfront.net (ADR-0066) |
-| P7.5b Promotion en prod (= P6.4) : `deploy-prod` depuis `main`, approbation, bascule si vert | À faire |
+| P7.5b Promotion en prod (= P6.4) : `deploy-prod` depuis `main`, approbation, bascule si vert | ✅ `deploy-prod` en déclenchement manuel (le clic = l'approbation : relecteurs et protection de branche indisponibles en dépôt privé gratuit), environnement `prod` réservé à `main`, image vérifiée dans ECR (jamais reconstruite), bascule seulement si vert (ADR-0067) |
 | P7.6 Documentation finale (exploitation, coûts constatés, limites) | À faire |
