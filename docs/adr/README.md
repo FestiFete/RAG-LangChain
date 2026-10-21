@@ -72,3 +72,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0064](0064-robustesse-de-l-api-delais-503-et-index-protege.md) | Robustesse de l'API : délais bornés, 503 classés, index protégé | Accepté (précise ADR-0039, ADR-0055) | Production (P7.3) |
 | [ADR-0065](0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md) | Versions Lambda et alias `live` : évaluer avant de servir | Accepté (précise ADR-0058) | Production (P7.4) |
 | [ADR-0066](0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md) | Environnement prod créé par copie des racines et des vecteurs | Accepté (précise ADR-0028, ADR-0062, ADR-0063) | Production (P7.5a) |
+| [ADR-0067](0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md) | Promotion en prod : déclenchement manuel depuis `main`, bascule si vert | Accepté (précise ADR-0029, ADR-0058, ADR-0065) | Production (P7.5b) |

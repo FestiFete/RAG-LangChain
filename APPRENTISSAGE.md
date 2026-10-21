@@ -4443,4 +4443,45 @@ Vérification : 146 clés, vecteurs et métadonnées **identiques** (empreinte c
 
 ---
 
-*Prochaine étape : P7.5b — la promotion en prod (`deploy-prod` depuis `main`, approbation, bascule si vert).*
+## 58. P7.5b — Promouvoir en prod : un geste délibéré, un garde-fou qui dit non
+
+**Code :** [`.github/workflows/deploy-prod.yml`](.github/workflows/deploy-prod.yml) · **ADR :** [0067](docs/adr/0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md)
+
+### Le flux de release
+
+```mermaid
+flowchart LR
+    D["develop<br/>(dev déployé, évalué)"] -->|PR de release| M["main"]
+    M -->|« Run workflow »<br/>= l'approbation| J["deploy-prod"]
+    J --> C{"image dans ECR ?"}
+    C -- non --> X["❌ arrêt (la prod ne construit rien)"]
+    C -- oui --> A["apply data · app · edge"]
+    A --> E{"garde-fou<br/>version candidate"}
+    E -- vert --> P["alias live → candidate"]
+    E -- rouge --> K["live ne bouge pas"]
+```
+
+### Ce qu'on a observé : ce que l'offre gratuite ne permet pas
+
+En voulant exiger une approbation sur l'environnement `prod`, GitHub a répondu :
+
+```text
+Failed to create the environment protection rule. Please ensure the billing plan supports the required reviewers protection rule.
+```
+
+Et pour protéger `main` : « Upgrade to GitHub Pro or make this repository public ». Sur un dépôt **privé** en offre gratuite, il n'y a ni relecteurs d'environnement, ni protection de branche. D'où le déclenchement **manuel** : le déploiement ne part que sur un clic, et ce clic *est* l'approbation.
+
+### Promouvoir, pas reconstruire
+
+La prod vérifie que l'image désignée **existe déjà** dans ECR, c'est-à-dire qu'elle a été construite et évaluée en dev. Si ce n'est pas le cas, elle s'arrête, sans jamais rien construire elle-même.
+
+> **Pièges :**
+> 1. Croire qu'une fonction GitHub est disponible partout : les règles de protection dépendent de l'offre et de la visibilité du dépôt.
+> 2. Déployer automatiquement en prod sans approbation possible.
+> 3. Reconstruire l'image « pour la prod » : on ne servirait pas ce qu'on a évalué.
+
+> **Exercice :** dans l'onglet *Actions*, ouvre `deploy-prod` : pourquoi le bouton « Run workflow » propose-t-il de choisir une branche, et que se passe-t-il si tu choisis `develop` ?
+
+---
+
+*Prochaine étape : la première release (PR `develop` → `main`), puis « Run workflow ».*
