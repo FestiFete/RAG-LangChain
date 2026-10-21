@@ -34,17 +34,8 @@ module "observability" {
   daily_cost_threshold_usd = var.daily_cost_threshold_usd
 }
 
-# --- Budget et coupe-circuit budgétaire (ADR-0054) --------------------------------------------------------
-# Le budget porte sur TOUT le compte (dédié au projet) ; avec un environnement prod (P7), il passera dans une
-# couche de compte et protégera les rôles des deux environnements.
-module "budget_guard" {
-  source = "../../../modules/budget-guard"
-
-  name                 = "${var.project}-${var.environment}"
-  monthly_limit_usd    = var.monthly_budget_usd
-  protected_role_names = [local.api["role-name"]]
-  alerts_topic_arn     = module.observability.alerts_topic_arn
-}
+# Le budget et le coupe-circuit portent sur TOUT le compte : ils sont dans la couche infra/account (ADR-0061),
+# qui protège la Lambda de chaque environnement.
 
 # --- Contrat publié (CI P6) ----------------------------------------------------------------
 resource "aws_ssm_parameter" "contract" {
@@ -52,8 +43,6 @@ resource "aws_ssm_parameter" "contract" {
   for_each = {
     "alerts-topic-arn" = module.observability.alerts_topic_arn
     "dashboard-name"   = module.observability.dashboard_name
-    "budget-name"      = module.budget_guard.budget_name
-    "budget-action-id" = module.budget_guard.action_id
   }
 
   name        = "/${var.project}/${var.environment}/observability/${each.key}"

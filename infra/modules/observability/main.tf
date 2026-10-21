@@ -18,13 +18,13 @@ resource "aws_sns_topic" "alerts" {
 
 data "aws_iam_policy_document" "alerts" {
   statement {
-    sid       = "AllowCloudWatchAndBudgetsToPublish"
+    sid       = "AllowCloudWatchToPublish"
     actions   = ["sns:Publish"]
     resources = [aws_sns_topic.alerts.arn]
 
     principals {
       type        = "Service"
-      identifiers = ["cloudwatch.amazonaws.com", "budgets.amazonaws.com"]
+      identifiers = ["cloudwatch.amazonaws.com"] # les budgets ont leur sujet, dans la couche account (ADR-0061)
     }
 
     condition {
