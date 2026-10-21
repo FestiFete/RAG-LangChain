@@ -4,6 +4,9 @@ Routes :
     POST /api/ask      {"question": "..."}  →  200 {"answer", "sources", "request_id"}
     GET  /api/health                        →  200 {"status": "ok"}
 
+Erreurs (ADR-0064) : 400 requête invalide, 503 + Retry-After service amont indisponible (Bedrock limité, lent,
+en pause), 500 défaut interne (détail dans les journaux seulement).
+
 Le gestionnaire est volontairement fin : valider la requête, appeler l'agent, formater la réponse.
 Toute la logique est dans le paquet (agent, store, providers).
 
@@ -19,6 +22,7 @@ import time
 
 from rag_app.agent import Answer, ask, build_agent
 from rag_app.config import get_settings
+from rag_app.errors import BadRequest, classify_upstream
 from rag_app.providers import build_chat_model
 from rag_app.store import build_store
 from rag_app.tracing import build_tracer
@@ -81,16 +85,16 @@ def configure_local_logging() -> None:
     logging.basicConfig(level=logging.INFO, handlers=[stream], force=True)
 
 
-def response(status: int, body: dict) -> dict:
+def response(status: int, body: dict, headers: dict | None = None) -> dict:
     return {
         "statusCode": status,
-        "headers": {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"},
+        "headers": {"content-type": "application/json; charset=utf-8", "cache-control": "no-store", **(headers or {})},
         "body": json.dumps(body, ensure_ascii=False),
     }
 
 
-def error(status: int, message: str, request_id: str) -> dict:
-    return response(status, {"error": message, "request_id": request_id})
+def error(status: int, message: str, request_id: str, headers: dict | None = None) -> dict:
+    return response(status, {"error": message, "request_id": request_id}, headers)
 
 
 def format_sources(result: Answer) -> list[dict]:
@@ -109,14 +113,14 @@ def parse_question(event: dict) -> str:
     if event.get("isBase64Encoded"):
         body = base64.b64decode(body).decode("utf-8")
     if len(body.encode("utf-8")) > MAX_BODY_BYTES:
-        raise ValueError("Requête trop volumineuse.")
+        raise BadRequest("Requête trop volumineuse.")
     try:
         payload = json.loads(body)
     except json.JSONDecodeError:
-        raise ValueError("Le corps de la requête doit être du JSON.") from None
+        raise BadRequest("Le corps de la requête doit être du JSON.") from None
     question = payload.get("question") if isinstance(payload, dict) else None
     if not isinstance(question, str):
-        raise ValueError("Le champ « question » (texte) est obligatoire.")
+        raise BadRequest("Le champ « question » (texte) est obligatoire.")
     return question
 
 
@@ -138,10 +142,16 @@ def handler(event: dict, context) -> dict:
         question = parse_question(event)
         config = tracer.config() if tracer else None
         result = ask(get_graph(), question, get_settings(), config)  # ask() valide aussi la longueur (couche 4)
-    except ValueError as exc:  # erreur du client : message explicite
+    except BadRequest as exc:  # erreur du visiteur : message explicite
         log("bad_request", request_id=request_id, reason=str(exc))
         return error(400, str(exc), request_id)
-    except Exception:  # erreur interne : détail dans les journaux, jamais exposé au visiteur
+    except Exception as exc:
+        unavailable = classify_upstream(exc)
+        if unavailable:  # service amont limité, lent ou en pause : le visiteur peut réessayer
+            logger.warning("upstream_unavailable", extra={"request_id": request_id, "reason": unavailable.reason,
+                                                          "errorCode": unavailable.code})
+            return error(503, unavailable.message, request_id, {"retry-after": str(unavailable.retry_after)})
+        # défaut interne : détail dans les journaux, jamais exposé au visiteur
         logger.exception("internal_error", extra={"request_id": request_id})
         return error(500, "Erreur interne. Réessayez plus tard.", request_id)
     finally:

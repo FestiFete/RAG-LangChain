@@ -1,6 +1,7 @@
 import pytest
 
 from rag_app.agent import REFUSAL, ask, build_agent, first_tool_call, is_refusal, validate_question
+from rag_app.errors import BadRequest
 
 from conftest import FakeChatModel, FakeStore, make_doc
 
@@ -20,9 +21,9 @@ def test_first_tool_call_routes_article_references(question, tool, args):
 
 def test_question_limits(settings):
     assert validate_question("  Qui vote la loi ?  ", settings) == "Qui vote la loi ?"
-    with pytest.raises(ValueError):
+    with pytest.raises(BadRequest):
         validate_question("   ", settings)
-    with pytest.raises(ValueError):
+    with pytest.raises(BadRequest):
         validate_question("x" * (settings.max_question_chars + 1), settings)
 
 

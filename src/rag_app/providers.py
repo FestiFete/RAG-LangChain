@@ -10,6 +10,19 @@ from langchain_core.language_models import BaseChatModel
 from rag_app.config import Settings
 
 
+def aws_client_config(settings: Settings):
+    """Réglage commun des clients AWS : délais courts, nouvelles tentatives en mode « standard » (attente
+    exponentielle avec gigue), nombre de tentatives borné. Un appel bloqué échoue vite au lieu d'occuper la seule
+    exécution réservée jusqu'au délai de la Lambda (ADR-0064)."""
+    from botocore.config import Config
+
+    return Config(
+        connect_timeout=settings.aws_connect_timeout_s,
+        read_timeout=settings.aws_read_timeout_s,
+        retries={"mode": "standard", "total_max_attempts": settings.aws_max_attempts},
+    )
+
+
 def build_chat_model(settings: Settings) -> BaseChatModel:
     if settings.model_provider == "ollama":
         from langchain_ollama import ChatOllama
@@ -29,6 +42,7 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
         credentials_profile_name=settings.aws_profile,
         temperature=settings.temperature,
         max_tokens=settings.max_output_tokens,
+        config=aws_client_config(settings),
     )
 
 
@@ -45,4 +59,5 @@ def build_embeddings(settings: Settings) -> Embeddings:
         region_name=settings.aws_region,
         credentials_profile_name=settings.aws_profile,
         normalize=True,  # vecteurs de norme 1 : similarité cosinus = produit scalaire
+        config=aws_client_config(settings),
     )

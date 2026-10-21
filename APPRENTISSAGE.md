@@ -4316,4 +4316,40 @@ moved {
 
 ---
 
-*Prochaine étape : P7.3 — robustesse de l'application (délais, 503, LangFuse protégé, `BadRequest`, index protégé).*
+## 55. P7.3 — Échouer vite, et dire pourquoi
+
+**Code :** [`src/rag_app/errors.py`](src/rag_app/errors.py), [`providers.py`](src/rag_app/providers.py) (`aws_client_config`), [`handler.py`](src/rag_app/handler.py) · **ADR :** [0064](docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md)
+
+### Le concept : une erreur, une cause, une réponse
+
+| Ce qui se passe | Réponse | Qui doit agir ? |
+|---|---|---|
+| la question est vide ou trop longue | **400** + message | le visiteur |
+| Bedrock limité, lent, indisponible, ou en pause | **503** + `Retry-After` | personne : réessayer plus tard |
+| un défaut du code ou de la configuration | **500**, sans détail | l'exploitant (alarme) |
+
+Avant, tout ce qui n'était pas un 400 donnait un 500. Une limitation passagère de Bedrock et un vrai bogue se ressemblaient, pour le visiteur comme dans les alarmes.
+
+### Échouer vite : les délais
+
+Sans réglage, botocore attend **60 s** une réponse, puis réessaie. Notre Lambda s'arrête à **30 s**, et en dev elle n'a qu'**une** exécution : un seul appel bloqué occupait la démo pour tout le monde. Avec 3 s de connexion, 10 s de lecture et 2 tentatives au plus, un appel en panne échoue en quelques secondes, et la place se libère.
+
+### Le piège caché : `ValueError` pour deux choses différentes
+
+`ValueError` signalait une question invalide, mais aussi une **configuration** invalide (`RAG_S3_VECTOR_BUCKET est obligatoire…`). Le gestionnaire renvoyait alors ce message interne en 400, au visiteur. Une exception dédiée (`BadRequest`) sépare les deux. Le test l'a prouvé par contre-épreuve : avec l'ancien `except ValueError`, il échoue.
+
+### Ne pas perdre l'alerte
+
+Une panne de Bedrock passait par `internal_error`, donc par son alarme. Classée en 503, elle n'y passerait plus : sans précaution, **on aurait perdu l'alerte** en croyant améliorer les choses. D'où le journal `upstream_unavailable`, et sa métrique et son alarme dédiées.
+
+> **Pièges :**
+> 1. Garder les délais par défaut d'un SDK : ils sont pensés pour un script, pas pour une fonction de 30 s.
+> 2. Utiliser une exception générique comme signal métier (`ValueError` = « erreur du visiteur »).
+> 3. Reclasser une erreur sans déplacer l'alarme qui la surveillait.
+> 4. Laisser la télémétrie (`flush()`) pouvoir faire échouer la réponse qu'elle observe.
+
+> **Exercice :** dans `tests/test_errors.py`, ajoute le cas `client_error("ModelNotReadyException")`. Quel `reason` et quel `Retry-After` attends-tu ? Lance `uv run pytest tests/test_errors.py -q` pour vérifier.
+
+---
+
+*Prochaine étape : déployer l'image (P7.3 modifie le code), puis P7.4 — versions et alias `live`.*
