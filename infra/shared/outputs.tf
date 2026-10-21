@@ -5,7 +5,7 @@ output "repository_url" {
 
 output "contract_parameters" {
   description = "Paramètres SSM publiés pour les autres couches."
-  value       = [for p in aws_ssm_parameter.contract : p.name]
+  value       = module.registry_contract.parameter_names
 }
 
 output "ci_plan_role_arn" {

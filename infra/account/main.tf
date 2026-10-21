@@ -64,16 +64,15 @@ module "budget_guard" {
 }
 
 # --- Contrat publié (ADR-0027) -----------------------------------------------------------------------------
-resource "aws_ssm_parameter" "contract" {
-  # checkov:skip=CKV2_AWS_34:Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
-  for_each = {
+module "contract" {
+  source = "../modules/contract-publish"
+
+  project     = var.project
+  scope       = "account"
+  description = "Contrat de la couche account"
+  values = {
     "budget-name"      = module.budget_guard.budget_name
     "budget-action-id" = module.budget_guard.action_id
     "budget-topic-arn" = aws_sns_topic.budget.arn
   }
-
-  name        = "/${var.project}/account/${each.key}"
-  description = "Contrat de la couche account : ${each.key}"
-  type        = "String"
-  value       = each.value
 }

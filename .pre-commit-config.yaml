@@ -27,6 +27,9 @@ repos:
       - id: terraform_fmt
       - id: terraform_validate
         args: [--hook-config=--retry-once-with-cleanup=true]
+        # Un module qui attend un fournisseur à alias (configuration_aliases) ne se valide pas seul :
+        # infra/layers/edge est validé à travers ses racines (infra/envs/<env>/edge), qui fournissent us_east_1.
+        exclude: ^infra/layers/edge/
       - id: terraform_tflint
         args: [--args=--config=__GIT_WORKING_DIR__/.tflint.hcl]
       - id: terraform_docs

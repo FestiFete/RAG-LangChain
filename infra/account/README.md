@@ -19,6 +19,7 @@
 | Name | Source | Version |
 | ---- | ------ | ------- |
 | <a name="module_budget_guard"></a> [budget\_guard](#module\_budget\_guard) | ../modules/budget-guard | n/a |
+| <a name="module_contract"></a> [contract](#module\_contract) | ../modules/contract-publish | n/a |
 
 ## Resources
 
@@ -27,7 +28,6 @@
 | [aws_sns_topic.budget](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic) | resource |
 | [aws_sns_topic_policy.budget](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic_policy) | resource |
 | [aws_sns_topic_subscription.email](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic_subscription) | resource |
-| [aws_ssm_parameter.contract](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssm_parameter) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.budget_topic](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_ssm_parameter.alert_email](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter) | data source |
