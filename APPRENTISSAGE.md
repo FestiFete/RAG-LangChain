@@ -32,6 +32,15 @@ Chaque étape suit le même format : *concept → code → ce qu'on observe → 
 - [18. Piste 1.2 — La recherche hybride (un résultat négatif)](#18-piste-12--la-recherche-hybride-un-résultat-négatif)
 - [19. Piste 1.3 — Filtre de métadonnée et bilan de la piste 1](#19-piste-13--filtre-de-métadonnée-et-bilan-de-la-piste-1)
 - [20. Production — Cadrage et documentation d'architecture](#20-production--cadrage-et-documentation-darchitecture)
+- [21. P0 — Prérequis : outils, identité AWS, vérifications](#21-p0--prérequis--outils-identité-aws-vérifications)
+- [22. P1.1 — Le paquet de production `rag_app`](#22-p11--le-paquet-de-production-rag_app)
+- [23. P1.2 — Choisir l'embedding Bedrock par la mesure](#23-p12--choisir-lembedding-bedrock-par-la-mesure)
+- [24. P1.3 — Choisir le modèle de génération : qualité, fidélité, latence, coût](#24-p13--choisir-le-modèle-de-génération--qualité-fidélité-latence-coût)
+- [25. P1.4 — Le point d'entrée Lambda](#25-p14--le-point-dentrée-lambda)
+- [26. P2.1 — Outillage IaC et contrôles automatiques](#26-p21--outillage-iac-et-contrôles-automatiques)
+- [27. P2.2 — Le bootstrap de l'état Terraform](#27-p22--le-bootstrap-de-létat-terraform)
+- [28. P2.3 — Premier module et première couche : la base vectorielle](#28-p23--premier-module-et-première-couche--la-base-vectorielle)
+- [29. P2.4 — Ingestion dans S3 Vectors et équivalence avec Chroma](#29-p24--ingestion-dans-s3-vectors-et-équivalence-avec-chroma)
 
 ---
 
@@ -2224,4 +2233,2255 @@ Une fiche par décision : **contexte**, **décision**, **options écartées**, *
 
 ---
 
-*Prochaine étape : P0 — prérequis (outils, connexion AWS, vérifications dans le compte).*
+## 21. P0 — Prérequis : outils, identité AWS, vérifications
+
+### Outils
+
+```bash
+brew install awscli                                 # AWS CLI v2
+brew tap hashicorp/tap && brew install hashicorp/tap/terraform   # Terraform (dépôt officiel HashiCorp)
+```
+
+Homebrew ne propose plus qu'une ancienne version de Terraform depuis son changement de licence (BSL) : on passe par le dépôt de HashiCorp.
+
+### Concept : IAM ou IAM Identity Center ?
+
+| | IAM (utilisateurs IAM) | **IAM Identity Center** (SSO) |
+|---|---|---|
+| Identifiants | **Permanents** (mot de passe, clés d'accès) | **Temporaires** (sessions de quelques heures) |
+| Page de connexion | `https://<compte>.signin.aws.amazon.com/console` | `https://d-xxxxxxxxxx.awsapps.com/start` (portail) |
+| Recommandation AWS | À éviter pour les humains | ✅ Méthode recommandée |
+
+Activer Identity Center **avec AWS Organizations** crée une organisation dont le compte devient le compte de gestion (gratuit). La variante « instance de compte » ne permet pas de se connecter à un compte AWS.
+
+**Mise en place :** activer Identity Center (région `eu-west-3`) → créer un utilisateur (invitation par e-mail, MFA) → créer un *permission set* `AdministratorAccess` → l'assigner au compte → récupérer l'« AWS access portal URL » → `aws configure sso --profile rag-dev`.
+
+```bash
+aws sso login --profile rag-dev                      # renouveler la session (quelques heures)
+aws sts get-caller-identity --profile rag-dev        # → assumed-role/AWSReservedSSO_AdministratorAccess_…/guillaume
+```
+
+**Pièges rencontrés :**
+1. Confondre **IAM** (« Sign-in URL for IAM users ») et **IAM Identity Center** (« AWS access portal URL »).
+2. `No AWS accounts are available to you` : l'utilisateur n'était pas encore **assigné** au compte avec un *permission set* (ou l'assignation n'était pas encore déployée).
+
+### Vérifications dans le compte
+
+```bash
+aws bedrock list-foundation-models --by-provider anthropic      # modèles Claude disponibles
+aws bedrock list-foundation-models --by-output-modality EMBEDDING
+aws bedrock list-inference-profiles                              # profils eu.* / global.*
+aws s3vectors list-vector-buckets
+aws freetier get-account-plan-state --region us-east-1
+aws lambda get-account-settings
+```
+
+| Vérification | Résultat |
+|---|---|
+| Claude | Haiku 5.5 et Sonnet 5.5 via profils **`eu.`** (données dans l'UE). Fable 5.1 seulement via **`global.`** (peut sortir de l'UE) → écarté |
+| Embeddings | Titan Text Embeddings V2 et Cohere Embed Multilingual v3 **en région** ; Cohere Embed v4 via `eu.` |
+| Appels Bedrock | ⏳ `AccessDeniedException: Your account is currently being verified` : vérification du compte par AWS (< 2 h), **sans rapport avec IAM** |
+| S3 Vectors | ✅ accessible à Paris |
+| Offre du compte | `PAID` → éligible au forfait gratuit CloudFront |
+| Lambda | ⚠️ **10 exécutions simultanées pour tout le compte** |
+
+> **Leçons :**
+> 1. **Lire le message d'erreur en entier** : un `AccessDeniedException` n'est pas toujours un problème de permissions (ici, la vérification du compte).
+> 2. **Les profils d'inférence sont une décision de localisation des données** : `eu.` reste dans l'UE, `global.` peut router partout.
+> 3. **Les quotas d'un compte récent sont réduits.** AWS impose de garder au moins 10 exécutions Lambda **non réservées** : avec un plafond de 10, aucune réservation n'est possible, ce qui neutralise la couche 3 de la défense en profondeur (ADR-0026). → Demande d'augmentation de quota en P3.
+
+---
+
+### Plafonner la Lambda à 1 ou 2 exécutions ? Pas encore possible
+
+La **concurrence réservée** est le seul moyen de plafonner une fonction Lambda. Mais une réservation est **retirée de la réserve commune du compte**, qui ne peut pas descendre sous 10 :
+
+| Limite du compte | Réservation | Réserve commune restante | Accepté ? |
+|---|---|---|---|
+| 10 (compte récent) | 1 ou 2 | 9 ou 8 | ❌ |
+| ≥ 12 | 2 | ≥ 10 | ✅ |
+
+**Décisions :** demander une **augmentation de quota** après la vérification du compte, puis réserver **2 en prod et 1 en dev** ; et ajouter une **6e couche** de défense : un **coupe-circuit budgétaire** (*AWS Budgets Action* qui attache une politique IAM interdisant Bedrock au rôle de la Lambda au-delà d'un seuil). Il arrête la dépense même si toutes les autres couches cèdent.
+
+### Les serveurs MCP AWS
+
+**MCP** (*Model Context Protocol*) : un protocole qui donne à un assistant de code (ici Claude Code) des **outils** supplémentaires. Le **serveur MCP AWS managé** donne accès à la documentation AWS officielle à jour, à la disponibilité des services par région et aux procédures d'AWS. Le *proxy* local signe les requêtes avec les identifiants AWS (SigV4).
+
+Configuration retenue (ADR-0035), au niveau du **projet** (`.mcp.json`, versionné) :
+
+```json
+{"mcpServers": {"aws-mcp": {"type": "stdio", "command": "uvx", "args": [
+  "--python", "3.13", "mcp-proxy-for-aws-cli@1.7.0", "https://aws-mcp.eu-central-1.api.aws/mcp",
+  "--profile", "rag-dev", "--read-only", "--metadata", "AWS_REGION=eu-west-3"]}}}
+```
+
+| Réglage | Pourquoi |
+|---|---|
+| Point d'accès Francfort | Requêtes dans l'UE |
+| `mcp-proxy-for-aws-cli@1.7.0` | Distribution recommandée, **dépendances transitives figées** (sécurité de la chaîne d'approvisionnement) ; jamais `@latest` |
+| `--read-only` | Consulter seulement ; toute modification passe par Terraform (moindre privilège, traçabilité) |
+| `--python 3.13` | Python 3.15 (installé par Homebrew avec l'AWS CLI) n'a pas de *wheel* `pydantic-core` : **la leçon de l'étape 1 revient** |
+
+Test manuel (requête MCP `initialize` puis `tools/list`) : **6 outils** en lecture seule (`search_documentation`, `read_documentation`, `get_regional_availability`, `list_regions`, `retrieve_skill`, `get_tasks`).
+
+**Pièges rencontrés :**
+1. Un serveur `aws-mcp` global existait déjà, **en échec** (aucun profil par défaut), avec `@latest` et le point d'accès américain → supprimé, remplacé par la configuration du projet.
+2. Deux serveurs de même nom dans deux portées → Claude Code signale le doublon.
+3. `uvx` choisit le **Python le plus récent** disponible, et non celui du projet.
+
+---
+
+## 22. P1.1 — Le paquet de production `rag_app`
+
+**Code :** [`src/rag_app/`](src/rag_app/__init__.py) · **Tests :** [`tests/`](tests/) · **ADR :** [0036](docs/adr/0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md) · **Schéma :** [08-application-rag-app](docs/architecture/08-application-rag-app.md)
+
+```bash
+uv run pytest -q                                              # 19 tests, sans réseau
+RAG_COLLECTION=constitution_app uv run python -m rag_app.ingest
+RAG_COLLECTION=constitution_app uv run python evaluate.py app
+```
+
+### Concept : laboratoire et production
+
+Les scripts à la racine restent le **laboratoire** (exploration, tags `v1` à `v4`). Le code de production est **réorganisé** dans un paquet installable (`src/` layout, backend `uv_build`), avec trois exigences que les scripts n'avaient pas :
+
+| Exigence | Mise en œuvre |
+|---|---|
+| **Configurable** sans toucher au code | `config.Settings` (`pydantic-settings`) : tout vient des variables `RAG_*` (fournisseur, modèles, région, base, limites) — principe *12-factor* |
+| **Interchangeable** | `providers` (Ollama ou Bedrock) et `store` (interface `ArticleStore` : Chroma, puis S3 Vectors) ; l'agent ne connaît que des abstractions |
+| **Testable** | Dépendances **injectées** (`build_agent(llm, store, settings)`) et logique pure séparée des entrées/sorties (`chunk_paragraphs` ne lit pas de PDF) |
+
+### Concept : l'injection de dépendances
+
+```python
+graph = build_agent(build_chat_model(settings), build_store(settings), settings)   # production
+graph = build_agent(FakeChatModel(), FakeStore({...}), settings)                  # test
+```
+
+L'agent **reçoit** ses dépendances au lieu de les créer : en test, on lui passe des **doublures** (un LLM qui répond une phrase fixe, une base en mémoire qui enregistre les appels). Le graphe testé est le **vrai** graphe.
+
+### Les tests (19, en < 1 s)
+
+| Fichier | Ce qui est vérifié |
+|---|---|
+| `test_chunking.py` | Nettoyage, pieds de page, recollage entre pages, structure titre/article/alinéas, articles homonymes de la Charte, découpe d'un article long avec en-tête répété |
+| `test_store.py` | « Premier »/« 1er » → « 1 » ; « 49-3 » → essai de « 49 » ; tri des chunks par alinéa |
+| `test_agent.py` | Routage du premier appel (6 cas, dont « 5.5 ans » qui ne doit pas être pris pour un article) ; limites de la question ; **agent complet** avec doublures |
+| `test_config.py` | Valeurs par défaut locales ; surcharge par variables d'environnement |
+
+### Ce qu'on observe : l'équivalence
+
+```
+146 chunks indexés — fournisseur ollama, embeddings bge-m3, collection constitution_app
+RÉSULTATS — paquet rag_app (agent à outils)
+  Recherche  — bonne page transmise : 11/11 (100%)   MRR : 1.00
+  Génération — mots-clés présents : 12/13 (92%)
+  Citations  — pages correctes : 11/11
+```
+
+**Exactement les scores** de la meilleure configuration du laboratoire : la réorganisation n'a rien cassé. `evaluate.py` reste le banc d'essai commun (nouveau pipeline `app`).
+
+### Améliorations au passage
+
+- `max_output_tokens` **toujours explicite** : sur Bedrock, une valeur absente réserve le maximum du modèle et provoque des `ThrottlingException` inattendues.
+- L'ingestion **ne vide que sa collection** (jamais tout `chroma_db/`).
+- Le calcul des numéros d'alinéas ne dépend plus de `list.index()` (qui se trompait si deux alinéas avaient le même texte).
+- Bedrock renvoie parfois le contenu sous forme de **liste de blocs** : `ask()` le normalise en texte.
+
+**Piège rencontré :** `PIPELINES` (dans `evaluate.py`) référençait `app_pipeline` **avant** sa définition → `NameError`. Corrigé par une `lambda` qui diffère la référence.
+
+---
+
+## 23. P1.2 — Choisir l'embedding Bedrock par la mesure
+
+**Script :** [`compare_embeddings.py`](compare_embeddings.py) · **Jeu difficile :** [`retrieval_hard.json`](retrieval_hard.json) · **ADR :** [0037](docs/adr/0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md)
+
+### Bedrock disponible… presque
+
+Après la vérification du compte : **Haiku 4.5, Sonnet 4.6 et les embeddings répondent** ; **Claude Haiku 5.5 et Sonnet 5.5 renvoient « not available for this account »**, et `aws bedrock get-use-case-for-model-access` indique que le **formulaire de cas d'usage Anthropic** n'a pas été rempli. Décision : travailler avec **Haiku 4.5 et Sonnet 4.6** pour l'instant.
+
+### Indexer avec plusieurs modèles, sans toucher au code
+
+```bash
+export RAG_MODEL_PROVIDER=bedrock RAG_AWS_PROFILE=rag-dev
+RAG_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 RAG_COLLECTION=constitution_titan_v2 uv run python -m rag_app.ingest
+RAG_EMBEDDING_MODEL=eu.cohere.embed-v4:0        RAG_COLLECTION=constitution_cohere_v4 uv run python -m rag_app.ingest
+```
+
+C'est le bénéfice direct de P1.1 : **une configuration par variables d'environnement**.
+
+### Trois pièges rencontrés
+
+1. **Les similarités ne se comparent pas d'un modèle à l'autre.** Titan donne 0.855 et Cohere 0.690 pour le même couple question/article : chaque modèle a son échelle. Seuls les **classements** (Hit@k, MRR) se comparent.
+2. **Chaque modèle a une taille d'entrée maximale.** Cohere Multilingual v3 accepte **512 tokens** (LangChain refuse au-delà de 2048 caractères) : nos articles les plus longs dépassaient. **Le découpage et l'embedding ne se choisissent pas indépendamment.** Pour le mesurer quand même, un adaptateur `TruncatingEmbeddings` tronque le texte **à vectoriser** tout en stockant le texte complet.
+3. **zsh ne découpe pas une variable en mots** comme bash (`set -- $pair`) : le nom de collection arrivait vide.
+
+### Un jeu de test trop facile ne départage pas
+
+| Modèle | Jeu de référence (11) Hit@1 | Jeu difficile (17) Hit@1 | Hit@4 | MRR | Latence |
+|---|---|---|---|---|---|
+| bge-m3 (local) | 10/11 | 10/17 | 16/17 | 0.75 | 18 ms |
+| Titan V2 | 10/11 | 11/17 | 14/17 | 0.73 | 86 ms |
+| Cohere Multilingual v3 | 10/11 | **14/17** | **17/17** | 0.90 | 145 ms |
+| **Cohere Embed v4** (`eu.`) | **11/11** | **14/17** | **17/17** | **0.91** | 200 ms |
+
+Le **jeu difficile** (paraphrases éloignées du texte, 5 questions en anglais, articles attendus **vérifiés automatiquement** dans le texte) révèle des écarts invisibles sur le jeu de référence :
+
+1. **Les modèles Cohere surclassent Titan** sur les paraphrases, et ramènent **toujours** le bon article dans les 4 premiers (17/17) : c'est ce que reçoit l'agent.
+2. **Titan est faible en anglais** (« How can the constitution be amended? » raté).
+3. **Les articles longs restent difficiles pour tous** (« rip », article 11, raté en #1 par les quatre modèles).
+
+### La décision : Cohere Embed v4
+
+À qualité égale avec Cohere v3 (MRR 0.91 contre 0.90), v4 **supprime la contrainte de taille** (128 000 tokens), appartient à la génération actuelle, et garde les données dans l'UE (profil `eu.`). Coût : +55 ms par question et une politique IAM qui doit autoriser **le profil d'inférence et le modèle dans toutes les régions du profil**.
+
+> **Leçons :**
+> 1. **Construire un jeu de test qui départage** : si tous les candidats réussissent, la mesure ne dit rien.
+> 2. **Vérifier la taille d'entrée du modèle d'embedding** avant de fixer la taille des chunks.
+> 3. **Comparer des classements, pas des scores bruts**, entre modèles différents.
+
+---
+
+## 24. P1.3 — Choisir le modèle de génération : qualité, fidélité, latence, coût
+
+**Script :** [`compare_models.py`](compare_models.py) · **ADR :** [0038](docs/adr/0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md)
+
+### Obstacle : le formulaire Anthropic
+
+Tous les modèles **Claude** sur Bedrock exigent un **formulaire de cas d'usage** (une fois par compte). Les premiers appels réussis bénéficiaient d'une tolérance, puis : `Model use case details have not been submitted for this account`. Un **particulier** peut le remplir honnêtement : nom (individuel), URL du dépôt GitHub ou du profil LinkedIn, usage « projet personnel d'apprentissage ». Après soumission, l'accès a pris **une minute** à se propager. Les modèles 5.5 restent « not available for this account » (restriction distincte).
+
+### Concept : choisir un modèle, c'est arbitrer entre quatre critères
+
+| Critère | Mesure |
+|---|---|
+| Qualité | Recherche, mots-clés, citations (`evaluate.py`) |
+| **Fidélité** | Juge qwen3:8b méta-évalué (V4) |
+| Latence | Médiane par question (une démo doit répondre en quelques secondes) |
+| **Coût** | Tokens consommés × tarif officiel (API AWS Pricing) |
+
+L'agent remonte désormais `input_tokens` et `output_tokens` (somme des `usage_metadata` des messages du LLM) : utile aussi pour suivre les coûts en production.
+
+### Tarifs officiels (eu-west-3, profil géographique, $ par million de tokens)
+
+```bash
+aws pricing get-products --region us-east-1 --service-code AmazonBedrockFoundationModels \
+    --filters "Type=TERM_MATCH,Field=regionCode,Value=eu-west-3"
+```
+
+| Modèle | Entrée | Sortie |
+|---|---|---|
+| Claude Haiku 4.5 | 1.10 | 5.50 |
+| Claude Sonnet 4.6 | 3.30 | 16.50 |
+| Cohere Embed v4 | 0.12 | — |
+
+Piège : les modèles Claude récents ne sont **pas** dans le code de service `AmazonBedrock` mais dans **`AmazonBedrockFoundationModels`** (vendus via AWS Marketplace).
+
+### Ce qu'on observe
+
+| Modèle | Mots-clés | Fidélité | Latence | Tokens (entrée/sortie) | Coût / 1000 q |
+|---|---|---|---|---|---|
+| qwen3:8b (local) | 12/13 | 13/13 | 4.1 s | 1371 / 49 | — |
+| Claude Haiku 4.5 | 13/13 | 13/13 | 2.1 s | 1961 / 100 | 2.71 $ |
+| Claude Sonnet 4.6 | 13/13 | **11/13** | 2.1 s | 1895 / **149** | **8.71 $** |
+
+1. **L'entrée domine** (~2000 tokens par question : articles récupérés + description des outils + historique) : c'est le prix des tokens d'entrée qui fait la facture.
+2. **Sonnet complète avec sa mémoire** : « depuis la révision constitutionnelle **de 2024** », « **depuis 2000** ». Justes, mais absents du contexte → **infidèles**. Il écrit aussi 50 % plus long (titres, emojis).
+3. **Une faille dans notre règle des refus.** La réponse de Haiku à la fausse prémisse commençait par « Je ne sais pas… » puis ajoutait « avant 2000, le mandat était de sept ans » : `startswith("Je ne sais pas")` l'avait déclarée fidèle **sans la juger**. **Une règle de code trop large crée un angle mort.**
+
+### Deux corrections, puis nouvelle mesure
+
+1. **Règle des refus stricte** : seule une réponse **exactement** égale au message de refus est fidèle d'office.
+2. **Prompt de production** : « N'ajoute aucune information absente des extraits, même exacte : ni date, ni historique, ni interprétation. »
+
+| Claude Haiku 4.5 | Mots-clés | Fidélité | Latence | Sortie | Coût / 1000 q |
+|---|---|---|---|---|---|
+| Avant | 13/13 | 13/13 (dont 1 faux positif) | 2.1 s | 100 tokens | 2.71 $ |
+| **Après** | **13/13** | **13/13** (jugées) | **1.7 s** | **82 tokens** | **2.65 $** |
+
+> « Je ne sais pas : cette information n'est pas dans la Constitution. La Constitution indique que le Président de la République est élu pour **cinq ans** (article 6), non sept ans. La Constitution ne fournit pas les raisons ou justifications de cette durée de mandat. »
+
+Plus de date extérieure ; et pour l'IVG, Haiku parle désormais de « **liberté** constitutionnelle » (le terme exact) et non de « droit ».
+
+**Décision : Claude Haiku 4.5** (ADR-0038) — qualité maximale mesurée, 1.7 s, ~0.003 $ par question.
+
+> **Leçons :**
+> 1. **Le moins cher qui atteint le niveau visé** : le modèle le plus capable (Sonnet) n'est pas le meilleur choix ici ; il est plus cher et plus enclin à compléter avec sa mémoire.
+> 2. **Ouvrir les cas qui réussissent, pas seulement ceux qui échouent** : le faux positif de la règle des refus n'apparaissait dans aucun tableau.
+> 3. **Mesurer après chaque correction** : la consigne anti-ajouts a aussi raccourci les réponses (moins de tokens de sortie, donc moins cher et plus rapide).
+
+---
+
+## 25. P1.4 — Le point d'entrée Lambda
+
+**Code :** [`src/rag_app/handler.py`](src/rag_app/handler.py) · **Tests :** [`tests/test_handler.py`](tests/test_handler.py) · **ADR :** [0039](docs/adr/0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md)
+
+```bash
+uv run python -m rag_app.handler "Que dit le 49.3 ?"     # exécution locale, sans AWS Lambda
+```
+
+### Concept : le gestionnaire Lambda
+
+Lambda appelle une fonction Python `handler(event, context)` à chaque requête :
+- `event` : la requête HTTP, au **format 2.0** d'une Function URL (`requestContext.http.method`, `rawPath`, `body`, `isBase64Encoded`) ;
+- `context` : des informations d'exécution (`aws_request_id`, temps restant…).
+
+Elle renvoie `{"statusCode", "headers", "body"}`.
+
+### Choix : un gestionnaire simple, sans streaming
+
+Le runtime Python de Lambda ne gère pas le *streaming* nativement (il faudrait FastAPI + l'extension Lambda Web Adapter). Avec 1.7 s de réponse, le gain serait faible : on garde un gestionnaire **fin** (valider, appeler l'agent, formater). Toute la logique étant dans le paquet, changer de point d'entrée plus tard reste simple.
+
+### Les bonnes pratiques appliquées
+
+| Pratique | Mise en œuvre |
+|---|---|
+| **Réutiliser entre invocations** ce qui est coûteux | Le graphe (modèle, base, outils) est construit au premier appel d'un environnement d'exécution (*démarrage à froid*) puis gardé en mémoire |
+| **Valider avant de dépenser** | Taille du corps ≤ 4 Ko, JSON, champ `question`, longueur max : erreur **400** explicite, **sans appel à Bedrock** |
+| **Ne rien divulguer** | Erreur interne → **500** générique ; détail (trace, ARN) seulement dans les journaux |
+| **Journaux structurés** | Une ligne JSON par événement (`answered`, `bad_request`, `internal_error`) : latence, outils, tokens, **longueur** de la question (jamais son contenu) — exploitable dans CloudWatch Logs Insights |
+| **Sources sans doublon** | Un article découpé en plusieurs chunks n'apparaît qu'une fois |
+
+### Ce qu'on observe (Bedrock : Claude Haiku 4.5 + Cohere Embed v4)
+
+```
+{"event": "answered", "latency_ms": 3126, "question_chars": 17, "tool_calls": ["get_article({'number': '49'})"],
+ "input_tokens": 1552, "output_tokens": 172}
+200 {"answer": "L'article 49, alinéa 3 (le « 49.3 ») dit que : Le Premier ministre peut engager la responsabilité
+     du Gouvernement […] considéré comme adopté automatiquement, sauf si une motion de censure […] (page 16)",
+     "sources": [{"texte": "Constitution de 1958", "article": "49", "alineas": "1-4", "pages": "16-17"}]}
+
+{"event": "bad_request", "reason": "La question dépasse 500 caractères."}
+400 {"error": "La question dépasse 500 caractères."}
+```
+
+Les 3.1 s incluent la construction de l'agent (démarrage à froid) ; les appels suivants la réutilisent.
+
+### Tests (11 nouveaux, 30 au total)
+
+Faux événements de Function URL (`make_event`) et graphe construit sur des doublures : réponse et sources dédupliquées, corps encodé en base64, **six cas de requête invalide** (non-JSON, champ absent, type incorrect, vide, trop long, corps trop gros), route de santé, 404/405, et **erreur interne non divulguée**.
+
+---
+
+## Bilan de P1
+
+| Brique | Résultat |
+|---|---|
+| P1.1 | Paquet `src/rag_app` configurable (`RAG_*`), fournisseurs Ollama/Bedrock, interface de base d'articles, tests |
+| P1.2 | Embeddings : **Cohere Embed v4** (jeu difficile : Hit@4 17/17, MRR 0.91) |
+| P1.3 | Génération : **Claude Haiku 4.5** (fidélité 13/13, 1.7 s, 2.65 $ / 1000 questions) ; prompt anti-ajouts ; règle des refus stricte |
+| P1.4 | Gestionnaire Lambda simple, validé en local sur Bedrock |
+
+**Critère de fin atteint :** la même base de code tourne en local (Ollama) et sur Bedrock, et Bedrock fait au moins aussi bien que qwen3:8b.
+
+---
+
+## 26. P2.1 — Outillage IaC et contrôles automatiques
+
+**Fichiers :** [`.pre-commit-config.yaml`](.pre-commit-config.yaml), [`.tflint.hcl`](.tflint.hcl), [`.mcp.json`](.mcp.json) · **ADR :** [0040](docs/adr/0040-outillage-iac-pre-commit-tflint-checkov-gitleaks-et-mcp-terraform-hashicorp.md)
+
+### Les outils
+
+| Outil | Rôle | Installation |
+|---|---|---|
+| **tflint** | Erreurs et mauvaises pratiques propres à AWS (argument obsolète, valeur impossible…) | `brew install terraform-linters/tap/tflint` (retiré du catalogue principal) |
+| **checkov** | Sécurité de l'infrastructure (bucket public, chiffrement absent, journaux désactivés…) | `brew install checkov` |
+| **terraform-docs** | Documentation des modules (entrées, sorties) générée dans leur `README.md` | `brew install terraform-docs` |
+| **pre-commit** | Lance tous les contrôles **avant chaque commit** | `brew install pre-commit` puis `pre-commit install` |
+| **gitleaks** | Bloque un commit qui contiendrait un secret (clé AWS, jeton LangFuse) | via pre-commit |
+
+```bash
+pre-commit run --all-files     # tous les contrôles, sur tout le dépôt
+tflint --init                  # télécharge le jeu de règles AWS déclaré dans .tflint.hcl
+```
+
+Première exécution : tout passe, sauf `end-of-file-fixer` qui retire une ligne vide finale en trop (`graph_rag.py`). Les contrôles Terraform sont « Skipped » : le dossier `infra/` n'existe pas encore.
+
+### Le MCP Terraform : un détour instructif
+
+1. Le serveur d'**AWS Labs** (`awslabs.terraform-mcp-server`) **plantait** : il ne figeait pas sa dépendance `mcp`, et `uvx` a installé `mcp` 2.x, où `FastMCP` a été renommé. Avec `--with "mcp<2"` il démarre… mais **tous ses outils sont « DEPRECATED »** et le paquet est **retiré** de PyPI au profit du serveur de **HashiCorp**.
+2. Le serveur de **HashiCorp** est un **binaire Go**, publié sur releases.hashicorp.com avec un fichier d'empreintes :
+
+```bash
+curl -sSfO https://releases.hashicorp.com/terraform-mcp-server/1.3.0/terraform-mcp-server_1.3.0_darwin_arm64.zip
+curl -sSfO https://releases.hashicorp.com/terraform-mcp-server/1.3.0/terraform-mcp-server_1.3.0_SHA256SUMS
+grep darwin_arm64 terraform-mcp-server_1.3.0_SHA256SUMS | shasum -a 256 -c -     # → OK
+```
+
+Configuration (`.mcp.json`) : `terraform-mcp-server stdio --toolsets registry`, `ENABLE_TF_OPERATIONS=false` → **9 outils de documentation** (fournisseurs, modules, politiques), aucune action.
+
+> **Leçons :**
+> 1. **Figer aussi les dépendances transitives** : un paquet qui ne le fait pas casse le jour où une dépendance sort une version majeure (c'est exactement ce que protège `mcp-proxy-for-aws-cli`).
+> 2. **Vérifier l'empreinte d'un binaire téléchargé** avant de l'exécuter (et, pour aller plus loin, la signature GPG du fichier d'empreintes).
+> 3. **Les outils de l'écosystème bougent vite** : retrait de Homebrew (tflint, Terraform), dépréciation (MCP AWS Labs). Toujours vérifier la source officielle actuelle.
+
+---
+
+## 27. P2.2 — Le bootstrap de l'état Terraform
+
+**Code :** [`infra/bootstrap/`](infra/bootstrap/README.md) · **ADR :** [0041](docs/adr/0041-etat-terraform-bucket-s3-amorce-sse-s3-verrouillage-natif.md)
+
+### Concepts Terraform
+
+| Concept | Définition |
+|---|---|
+| **Provider** | Le plugin qui parle à une API (ici `hashicorp/aws`), version figée (`~> 6.69` : ≥ 6.69, < 7.0) |
+| **Resource** | Un objet géré par Terraform (`aws_s3_bucket`, `aws_s3_bucket_versioning`…) |
+| **Data source** | Une donnée **lue** sans être gérée (`aws_caller_identity` : le numéro de compte) |
+| **State** | Le fichier où Terraform consigne ce qu'il gère : c'est lui qui permet à `plan` de calculer la différence |
+| **Backend** | L'endroit où l'état est stocké (local, ou S3) |
+| **plan / apply** | `plan` calcule les changements **sans rien faire** ; `apply` exécute **exactement** un plan enregistré |
+
+Organisation des fichiers (convention) : `versions.tf` (versions), `providers.tf` (fournisseur, étiquettes par défaut), `variables.tf`, `main.tf`, `outputs.tf`, `backend.tf`.
+
+### Le problème de l'œuf et de la poule
+
+L'état doit vivre dans un bucket S3… que Terraform doit créer. Solution :
+1. créer le bucket avec un **état local** ;
+2. déclarer le bucket comme **backend** (`backend.tf`) ;
+3. `terraform init -migrate-state` : Terraform **copie l'état local dans le bucket**.
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/bootstrap init
+terraform -chdir=infra/bootstrap plan -out=bootstrap.tfplan     # 7 to add
+terraform -chdir=infra/bootstrap apply bootstrap.tfplan          # exécute EXACTEMENT ce plan
+# ajout de backend.tf, puis :
+terraform -chdir=infra/bootstrap init -migrate-state -force-copy
+terraform -chdir=infra/bootstrap plan                           # → No changes
+```
+
+### Pourquoi 7 ressources pour un bucket ?
+
+Depuis la version 4 du fournisseur AWS, chaque réglage est une **ressource distincte** (`_versioning`, `_server_side_encryption_configuration`, `_public_access_block`, `_ownership_controls`, `_lifecycle_configuration`, `_policy`) : on modifie un réglage sans toucher aux autres.
+
+### Contrôles
+
+- `terraform fmt`, `validate` : OK ; **tflint** : aucun problème ; **checkov** : 18 contrôles réussis, 0 échec.
+- **Piège :** quatre exceptions `#checkov:skip` déclarées n'étaient **pas évaluées** par cette version de checkov. Une exception inutile est trompeuse (elle laisse croire à une dérogation) : remplacées par des commentaires « risques acceptés ».
+
+### Vérification auprès d'AWS (pas seulement dans le code)
+
+| Contrôle | Résultat |
+|---|---|
+| `get-bucket-versioning` | `Enabled` |
+| `get-bucket-encryption` | `AES256` |
+| `get-public-access-block` | `True` ×4 |
+| Requête réelle en **HTTP** | **403** |
+
+> **Leçons :**
+> 1. **`plan` puis `apply` du plan enregistré** : on valide exactement ce qui sera fait.
+> 2. **« No changes » après `apply`** est la preuve que le code décrit fidèlement l'infrastructure.
+> 3. **Aucun secret dans l'état** : c'est ce qui rend le chiffrement SSE-S3 suffisant.
+> 4. **Vérifier dans le service réel**, pas seulement dans le code.
+
+---
+
+## 28. P2.3 — Premier module et première couche : la base vectorielle
+
+**Code :** [`infra/modules/vector-store/`](infra/modules/vector-store/README.md), [`infra/envs/dev/data/`](infra/envs/dev/data/README.md)
+
+### Concept : module et couche
+
+| | **Module** (`infra/modules/…`) | **Couche** (`infra/envs/<env>/<couche>`) |
+|---|---|---|
+| Rôle | Brique **réutilisable** : décrit *comment* créer une ressource | **Instance** pour un environnement : *quelles valeurs* et *où* |
+| Connaît l'environnement, le compte ? | Non (tout passe par des variables) | Oui (nommage, étiquettes, backend) |
+| A un état Terraform ? | Non | **Oui**, une clé par couche (`dev/data/terraform.tfstate`) |
+| Fige la version du fournisseur ? | Non : version **minimale** (`>= 6.69`) | Oui (`~> 6.69` + `.terraform.lock.hcl`) |
+
+```hcl
+module "vector_store" {
+  source          = "../../../modules/vector-store"
+  bucket_name     = "${local.prefix}-vectors"          # rag-dev-vectors
+  index_name      = "constitution-articles"
+  dimension       = var.embedding_dimension            # 1536 (Cohere Embed v4)
+  distance_metric = "cosine"
+  non_filterable_metadata_keys = ["_page_content", "titre", "pages", "alineas", "source"]
+}
+```
+
+**Variables validées** dans le module : nom de bucket (format S3), dimension entière entre 1 et 4096, métrique `cosine` ou `euclidean`. Une erreur est détectée au `plan`, pas au milieu d'un `apply`.
+
+### Vérifier le fournisseur avant d'écrire
+
+S3 Vectors est récent : on a vérifié dans le **schéma du fournisseur installé** (`terraform providers schema -json`) que les ressources existent et quelle est leur forme exacte (`encryption_configuration` est une **liste d'objets**, `metadata_configuration` un **bloc**). Plus fiable qu'un souvenir ou un tutoriel.
+
+### Concept : le contrat inter-couches
+
+La couche `app` (P3) a besoin du nom de l'index. Deux façons de le lui donner :
+
+| Option | Couplage |
+|---|---|
+| `terraform_remote_state` (lire l'état de la couche `data`) | **Fort** : `app` dépend de la structure interne de l'état de `data` et doit pouvoir le lire |
+| **Paramètres SSM publiés par `data`** | **Faible** : `app` ne connaît que des noms de paramètres (un « contrat ») |
+
+```hcl
+resource "aws_ssm_parameter" "contract" {
+  for_each = local.contract                                     # 5 paramètres, une seule déclaration
+  name     = "/${var.project}/${var.environment}/vector-store/${each.key}"
+  type     = "String"                                           # valeurs non secrètes
+  value    = each.value
+}
+```
+
+Le contrat inclut le **modèle d'embedding** : l'index n'a de sens qu'avec le modèle qui l'a construit (ADR-0037). La couche `app` pourra le vérifier.
+
+### Ce qu'on observe
+
+```
+Plan: 7 to add  →  Apply complete! Resources: 7 added  →  plan : No changes
+index : dimension 1536, cosine, float32, non filtrables [_page_content, alineas, pages, source, titre]
+/rag/dev/vector-store/bucket-name      rag-dev-vectors
+/rag/dev/vector-store/embedding-model  eu.cohere.embed-v4:0
+/rag/dev/vector-store/index-arn        arn:aws:s3vectors:eu-west-3:…:bucket/rag-dev-vectors/index/constitution-articles
+```
+
+Contrôles : tflint sans remarque, checkov 18 réussis / 0 échec.
+
+> **Leçons :**
+> 1. **Module = comment, couche = quoi et où** : le même module servira à `prod` avec d'autres valeurs.
+> 2. **Valider les variables d'un module** : les erreurs remontent au `plan`.
+> 3. **Coupler les couches par un contrat explicite** (SSM), pas par leur état interne.
+> 4. **Dimension et métrique d'un index sont définitives** : choisir l'embedding avant de créer l'infrastructure.
+
+---
+
+## 29. P2.4 — Ingestion dans S3 Vectors et équivalence avec Chroma
+
+**Code :** [`src/rag_app/store.py`](src/rag_app/store.py) (`S3VectorsArticleStore`), [`src/rag_app/ingest.py`](src/rag_app/ingest.py) · **Vérification :** [`compare_stores.py`](compare_stores.py) · **ADR :** [0042](docs/adr/0042-acces-s3-vectors-identifiants-deterministes-et-sur-echantillonnage.md)
+
+```bash
+export RAG_MODEL_PROVIDER=bedrock RAG_AWS_PROFILE=rag-dev RAG_EMBEDDING_MODEL=eu.cohere.embed-v4:0 \
+       RAG_VECTOR_STORE=s3vectors RAG_S3_VECTOR_BUCKET=rag-dev-vectors
+uv run python -m rag_app.ingest          # 146 chunks en ~10 s
+uv run python compare_stores.py          # S3 Vectors contre Chroma
+uv run python evaluate.py app            # agent en configuration de production
+```
+
+### Une ingestion idempotente
+
+**Idempotent** : relancer l'opération donne le même résultat, sans effet de bord. Ici, grâce à des **identifiants déterministes** (`constitution-de-1958--article-49--alineas-1-4`) : `put_vectors` **remplace** un vecteur existant ; les vecteurs absents du corpus courant sont supprimés. Deux passages → toujours **146 vecteurs**.
+
+**Garde-fou :** avant d'écrire, on compare la dimension produite par le modèle (1536) à celle de l'index Terraform. Un mauvais modèle échoue immédiatement, avant d'écrire des vecteurs inutilisables.
+
+### Filtrer par métadonnée dans S3 Vectors
+
+S3 Vectors ne sait chercher que **par vecteur** : `get_article` cherche « ARTICLE 49 » **en filtrant** au format natif :
+
+```python
+{"$and": [{"article": {"$eq": "49"}}, {"texte": {"$eq": "Constitution de 1958"}}]}
+```
+
+Résultat identique à Chroma pour 49, 49-3, premier, 34-1, 7 (deux chunks dans l'ordre), 120 (vide).
+
+### Une recherche approximative qui renvoie parfois moins de résultats
+
+Première comparaison : même #1 pour 30/30 questions, mais S3 Vectors renvoyait **parfois 2 ou 3 résultats au lieu de 4**, et pas toujours le même nombre pour la même question. L'API brute le confirme : c'est le comportement d'une recherche **approximative** (ANN), pas un défaut de LangChain.
+
+| `topK` demandé | Requêtes avec 4 résultats (90 requêtes) | Minimum |
+|---|---|---|
+| 4 | 82 % | 2 |
+| **8** | **100 %** | 4 |
+
+**Correction : sur-échantillonnage ×2** (demander 2k, garder les k premiers). Après correction : même #1 **30/30**, mêmes 4 résultats **29/30** (l'écart restant : deux résultats aux scores très proches inversés).
+
+### Ce qu'on observe : l'agent en configuration de production
+
+```
+Haiku 4.5 + Cohere Embed v4 + S3 Vectors
+  Recherche  — bonne page transmise : 11/11 (100%)   MRR : 1.00
+  Génération — mots-clés présents : 13/13 (100%)
+  Citations  — pages correctes : 10/10
+  (23 s pour 13 questions)
+```
+
+> **Leçons :**
+> 1. **Rendre l'ingestion idempotente** (identifiants déterministes) : on peut la relancer sans risque, y compris depuis la CI.
+> 2. **Vérifier un service géré par rapport à une référence connue** (ici Chroma, même modèle) avant de le mettre en production.
+> 3. **Une recherche approximative peut renvoyer moins que demandé** : mesurer, puis sur-échantillonner.
+
+---
+
+## Bilan de P2
+
+| Brique | Résultat |
+|---|---|
+| P2.1 | Outillage : pre-commit (gitleaks, terraform fmt/validate/tflint/docs/checkov, pytest), MCP Terraform HashiCorp |
+| P2.2 | Bucket d'état `rag-tfstate-…`, état migré, verrouillage natif, protections vérifiées |
+| P2.3 | Module `vector-store`, couche `dev/data`, contrat SSM `/rag/dev/vector-store/*` |
+| P2.4 | `S3VectorsArticleStore`, ingestion idempotente, équivalence avec Chroma, agent à 100 % de recherche |
+
+**Critère de fin atteint :** `terraform plan` sans changement après `apply` ; recherche S3 Vectors équivalente à la recherche locale.
+
+---
+
+## 30. P3.1 — Le quota d'exécutions simultanées de Lambda
+
+**ADR :** [0043](docs/adr/0043-quota-lambda-retour-a-la-valeur-par-defaut-et-reservation-differee.md) (précise [0026](docs/adr/0026-defense-en-profondeur-contre-les-abus-et-l-emballement-des-c.md))
+
+### Le concept : concurrence et réservation
+
+Une **exécution simultanée** (*concurrency*) = un environnement Lambda occupé à traiter **une** requête. Dix visiteurs en même temps → dix environnements. Deux réglages :
+
+| Réglage | Portée | Rôle |
+|---|---|---|
+| Quota « Concurrent executions » | **compte + région** | plafond total de toutes les fonctions |
+| *Reserved concurrency* | **une fonction** | lui garantit N exécutions **et** l'empêche d'en dépasser N |
+
+C'est le second effet qui nous intéresse : réserver **1** exécution en dev, c'est garantir qu'il n'y aura **jamais** plus d'un appel Bedrock en cours pour cette fonction (couche 3 de la défense contre l'emballement des coûts). Règle d'AWS : il faut toujours laisser **10 exécutions non réservées** pour les autres fonctions du compte.
+
+### Ce qu'on observe
+
+```bash
+aws service-quotas get-service-quota --service-code lambda --quota-code L-B99A9384 --region eu-west-3
+#   Concurrent executions : 10   (ajustable)
+aws service-quotas get-aws-default-service-quota --service-code lambda --quota-code L-B99A9384 --region eu-west-3
+#   1000
+```
+
+**Valeur par défaut ≠ valeur appliquée.** AWS affiche 1000 comme valeur standard, mais **bride les comptes récents** (ici à 10) pour limiter la fraude (identifiants volés utilisés pour miner de la cryptomonnaie). Avec 10 au total et 10 à laisser libres, **réserver est impossible**.
+
+Première tentative, une demande d'augmentation à 100 :
+
+```
+An error occurred (IllegalArgumentException) when calling the RequestServiceQuotaIncrease operation:
+You must provide a quota value greater than the default quota value of 1000.0
+```
+
+Le formulaire *Service Quotas* sert à **dépasser** la valeur par défaut, pas à y **revenir**. Le bon canal : un **ticket au support** (*Support Center → Create case → Service limit increase*, gratuit même avec le support Basic), en demandant **1000** (le retour au standard, le plus simple à accorder) avec un cas d'usage clair.
+
+### La décision : ne pas bloquer
+
+On ne reste pas bloqué en attendant le support :
+- le module Terraform aura une variable `reserved_concurrency` **facultative** (`null` = pas de réservation) ; on la renseignera quand le ticket sera accordé ;
+- en attendant, la limite de 10 du compte **est déjà un plafond** (grossier), et les autres couches (limites du code, WAF, budgets, coupe-circuit) restent prévues.
+
+> **Pièges :**
+> 1. Dimensionner sur la valeur **par défaut** affichée dans la documentation : toujours lire la valeur **appliquée** au compte (`get-service-quota`).
+> 2. Croire qu'un quota élevé coûte de l'argent : seul l'usage est facturé. C'est la **réservation par fonction** qui borne la dépense.
+> 3. Le quota est **par région** : une demande faite en `us-east-1` ne change rien à `eu-west-3`.
+
+> **Exercice :** une fois le ticket accordé, relance `get-service-quota` et `aws lambda get-account-settings` : compare `ConcurrentExecutions` et `UnreservedConcurrentExecutions` avant et après la réservation de P3.4.
+
+---
+
+## 31. P3.2 — Le registre d'images ECR (couche `shared`)
+
+**Code :** [`infra/modules/container-registry/`](infra/modules/container-registry/), [`infra/shared/`](infra/shared/) · **ADR :** [0044](docs/adr/0044-registre-d-images-ecr-partage-etiquettes-immuables.md)
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/shared init
+terraform -chdir=infra/shared plan -out=shared.tfplan   # relu avant d'appliquer
+terraform -chdir=infra/shared apply shared.tfplan       # applique EXACTEMENT le plan relu
+```
+
+### Le concept : image, étiquette, empreinte
+
+| Terme | Ce que c'est |
+|---|---|
+| **Image** | Le système de fichiers complet de l'application (Python, dépendances, code), en couches |
+| **Registre / dépôt** | Le stockage des images (ECR) ; un dépôt = une application |
+| **Étiquette** (*tag*) | Un nom lisible : `a1b2c3d` (SHA du commit) |
+| **Empreinte** (*digest*) | `sha256:…` calculée sur le contenu : change dès qu'un octet change |
+
+**Construire une fois, promouvoir ensuite.** L'image testée en dev est **la même** (même empreinte) que celle déployée en prod. La reconstruire pour la prod pourrait embarquer d'autres versions de dépendances. D'où **un seul dépôt partagé**, dans une couche `shared` qui n'appartient à aucun environnement.
+
+**Étiquettes immuables.** Avec `IMMUTABLE`, pousser deux fois `a1b2c3d` échoue : une étiquette désigne une image **pour toujours**. Avec `latest`, dev et prod pourraient pointer vers deux images différentes sans que rien ne le montre.
+
+### Les autres protections
+
+- **Analyse de vulnérabilités** à chaque envoi (CVE des paquets du système et de Python), gratuite en mode basique.
+- **Chiffrement KMS** avec la clé gérée par AWS `aws/ecr` (vérifié : la clé du dépôt est bien celle de l'alias, gérée par `AWS`) : pas de frais mensuels, chaque déchiffrement tracé dans CloudTrail.
+- **Cycle de vie** : images sans étiquette supprimées après 1 jour, 10 images conservées au plus.
+- **Politique du dépôt** : seul `lambda.amazonaws.com` peut télécharger, et seulement pour `function:rag-*` de ce compte.
+
+### Le « confused deputy »
+
+Un **service AWS** (le « député ») agit pour le compte de quelqu'un. Si la politique dit seulement « le service Lambda peut lire », **n'importe quelle** fonction Lambda, y compris celle d'un autre compte, pourrait demander au service de lire nos images. La condition `aws:SourceArn` précise **pour qui** le service agit :
+
+```json
+"Principal": {"Service": "lambda.amazonaws.com"},
+"Condition": {"StringLike": {"aws:SourceArn": "arn:aws:lambda:eu-west-3:069295248429:function:rag-*"}}
+```
+
+Le numéro de compte n'est écrit nulle part dans le code : il est lu par `data "aws_caller_identity"` (compte paramétré, ADR-0028).
+
+### Ce qu'on observe
+
+- Plan : **6 ressources** (dépôt, cycle de vie, politique, 3 paramètres SSM) ; checkov **24/24**, tflint sans remarque.
+- Après `apply` : dépôt `069295248429.dkr.ecr.eu-west-3.amazonaws.com/rag-api`, `IMMUTABLE`, analyse active, KMS ; plan suivant : **« No changes »**.
+- Contrat publié : `/rag/shared/container-registry/{repository-name,repository-url,repository-arn}`.
+
+> **Pièges :**
+> 1. Le chiffrement d'un dépôt ECR **n'est pas modifiable** : le choisir avant la création.
+> 2. Ne pas déclarer la politique du dépôt : Lambda l'**ajoute lui-même** au premier déploiement, et Terraform voit une **dérive**.
+> 3. Une règle de cycle de vie `tagStatus = "any"` doit avoir la **priorité la plus basse** (numéro le plus grand).
+> 4. Le cycle de vie peut supprimer une image **encore utilisée** si elle est plus ancienne que les 10 dernières : déployer régulièrement, ou protéger les étiquettes de prod.
+
+> **Exercice :** dans la console ECR, ouvre le dépôt `rag-api` → *Permissions* et *Lifecycle policy* : retrouve les deux règles et la condition. Puis lance `aws ecr describe-repositories --repository-names rag-api` et repère `imageTagMutability`.
+
+---
+
+## 32. P3.3 — L'image de conteneur de la Lambda
+
+**Fichiers :** [`Dockerfile`](Dockerfile), [`.dockerignore`](.dockerignore), [`pyproject.toml`](pyproject.toml), [`scripts/push-image.sh`](scripts/push-image.sh) · **ADR :** [0045](docs/adr/0045-image-lambda-arm64-dependances-de-production-separees.md)
+
+```bash
+docker buildx build --platform linux/arm64 --provenance=false --load -t rag-api:local .   # ~20 s
+AWS_PROFILE=rag-dev scripts/push-image.sh                                                 # envoi dans ECR
+```
+
+### Étape 1 : séparer les dépendances de production
+
+Avant, `pyproject.toml` mettait **tout** en dépendances : la Lambda aurait embarqué Chroma, Ollama, PyMuPDF et LangFuse, qu'elle n'utilise jamais. Les **groupes de dépendances** d'uv séparent les usages :
+
+| Ensemble | Contenu | Où il est installé |
+|---|---|---|
+| `dependencies` | `langchain-aws`, `langchain-core`, `langgraph`, `pydantic-settings` | partout, **dont l'image** |
+| groupe `local` | Chroma, Ollama, PyMuPDF (exécution locale, ingestion) | en local |
+| groupe `lab` | LangFuse, BM25, pypdf… (scripts du laboratoire) | en local |
+| groupe `dev` | pytest | en local |
+
+`[tool.uv] default-groups = ["dev", "local", "lab"]` : en local, `uv run` installe tout, rien ne change pour le laboratoire. Pour l'image : `uv export --no-default-groups` → **49 paquets au lieu de 128**.
+
+### Étape 2 : le Dockerfile, ligne à ligne
+
+| Choix | Pourquoi |
+|---|---|
+| `FROM public.ecr.aws/lambda/python:3.13@sha256:…` | Image **officielle** Lambda (contient l'émulateur pour tester en local), **figée par empreinte** : l'étiquette `3.13` bouge à chaque correctif, l'empreinte jamais |
+| **Deux étapes** (`builder`, puis image finale) | L'étape 1 a besoin d'uv ; l'image finale ne garde que le résultat (sans uv ni fichiers de construction) |
+| `uv export --frozen` puis `uv pip install --target /var/task` | Versions **exactes** de `uv.lock` (`--frozen` : échoue si le verrou n'est pas à jour) installées là où Lambda cherche le code |
+| `--mount=type=cache` | Le cache d'uv est réutilisé d'une construction à l'autre, **sans** entrer dans l'image |
+| `COPY src/rag_app` | Seul le paquet de production ; ni le laboratoire, ni les tests |
+| `python -m compileall` | `/var/task` est en **lecture seule** dans Lambda : Python ne pourrait pas y écrire ses `.pyc` à chaque démarrage |
+| `CMD ["rag_app.handler.handler"]` | Le point d'entrée : module `rag_app.handler`, fonction `handler` |
+
+**ARM64 (Graviton) :** environ 20 % moins cher à durée égale et plus sobre ; sur un Mac Apple Silicon, la construction est **native** (pas d'émulation).
+
+**`.dockerignore` en liste d'autorisation** (`*` puis `!pyproject.toml`, `!uv.lock`, `!src/rag_app/`) : on exclut tout par défaut. Un nouveau fichier sensible (un `.env`, une base locale) ne peut pas entrer dans l'image par oubli.
+
+### Ce qu'on observe : l'image
+
+- **256 Mo** compressés ; 174 Mo de dépendances (numpy 68 Mo avec ses bibliothèques, botocore 31 Mo) ;
+- aucun paquet interdit (Chroma, Ollama, PyMuPDF, LangFuse, pytest), aucun `.env`, PDF ni base Chroma ;
+- Python 3.13.16, architecture `aarch64`.
+
+### Ce qu'on observe : l'image dans l'émulateur Lambda
+
+L'image de base contient le **Runtime Interface Emulator** : `docker run -p 9000:8080 …` expose la même interface que le service Lambda. Les identifiants SSO temporaires sont passés en variables d'environnement (`aws configure export-credentials`), jamais écrits.
+
+| Test | Résultat |
+|---|---|
+| `GET /api/health` | 200 en 0,3 s |
+| « Que dit le 49.3 ? » (premier appel) | 200 en 2,7 s, `get_article(49)`, alinéas 1-4 |
+| « Qui déclare la guerre ? » | 200 en 2,6 s, article 35 |
+| « Recette de la tarte tatin ? » | 200, phrase de refus |
+| 600 caractères | 400, « La question dépasse 500 caractères. » |
+
+Les journaux JSON (`latency_ms`, `question_chars`, `tool_calls`, tokens) sortent comme prévu. Le temps d'un vrai **démarrage à froid** (téléchargement de l'image, initialisation) ne se mesure que sur le service : ce sera P3.5.
+
+**Défaut repéré :** pour la question hors sujet, l'agent ajoute du texte **après** la phrase de refus et l'API renvoie **4 sources sans rapport**. Sur une page web, ces sources seraient trompeuses : à corriger.
+
+### Étape 3 : l'envoi dans ECR
+
+`scripts/push-image.sh` :
+1. **refuse** de construire si `Dockerfile`, `pyproject.toml`, `uv.lock` ou `src/rag_app` ont des modifications non commitées : l'étiquette est le **SHA du commit**, elle doit correspondre au code réel ;
+2. lit l'adresse du dépôt dans le **contrat SSM** `/rag/shared/container-registry/repository-url` ;
+3. s'authentifie auprès d'ECR (jeton de 12 h transmis par l'entrée standard) ;
+4. construit et envoie une image **simple** (`--provenance=false --sbom=false`) : par défaut, buildx ajoute des attestations qui transforment l'image en *liste de manifestes*, un format que Lambda refuse.
+
+C'est pourquoi cette étape a **deux commits** : le code d'abord (son SHA devient l'étiquette), puis le résultat de l'envoi.
+
+### Ce qu'on observe : l'image dans ECR
+
+```
+rag-api:ce74cf2fd7b9   sha256:a9e3b026…   application/vnd.oci.image.manifest.v1+json   256 Mo
+```
+
+- **Même empreinte** que la construction locale : la construction est **reproductible** (mêmes entrées → mêmes octets).
+- Manifeste **simple** (OCI), accepté par Lambda.
+
+**Analyse de vulnérabilités :**
+
+| Source | Outil | Résultat |
+|---|---|---|
+| Paquets du **système** (base AWS, Amazon Linux 2023) | analyse basique ECR, à l'envoi | 0 critique, **12 élevées** (rpm, openssl, pcre2, curl), 20 moyennes, 5 faibles |
+| Paquets **Python** (les 49 de production) | `pip-audit` sur `uv export` | **aucune vulnérabilité connue** |
+
+L'analyse **basique** d'ECR ne couvre que les paquets du système : il faut un second outil pour les bibliothèques Python (ou l'analyse avancée Amazon Inspector, payante). Les 12 vulnérabilités élevées sont dans la **base AWS**, qu'on ne corrige pas soi-même : on suit les nouvelles empreintes publiées par AWS et on met à jour la ligne `FROM` (automatisable en P6).
+
+```bash
+aws ecr describe-image-scan-findings --repository-name rag-api --image-id imageTag=ce74cf2fd7b9
+uv export --frozen --no-default-groups --no-emit-project -o req.txt && uvx pip-audit --disable-pip -r req.txt
+```
+
+> **Pièges :**
+> 1. Une dépendance « de laboratoire » déclarée en production alourdit l'image et sa surface d'attaque, sans erreur visible.
+> 2. Figer une image par **étiquette** (`3.13`) n'est pas figer : seule l'**empreinte** garantit la même base.
+> 3. Lambda refuse les listes de manifestes : `--provenance=false`.
+> 4. `docker-credential-desktop` introuvable : le dossier `Docker.app/Contents/Resources/bin` n'était pas dans le `PATH` du terminal.
+> 5. L'image de base contient déjà un boto3 : le nôtre (figé par `uv.lock`) passe **devant**, car `/var/task` est en tête du chemin de recherche de Python dans Lambda.
+
+> **Exercice :** ajoute temporairement `!data/` au `.dockerignore` et `COPY data /data` au Dockerfile, reconstruis : la taille augmente. Annule. Puis lance `uv export --no-default-groups --no-emit-project | grep -c ==` et compare avec `uv export --no-emit-project | grep -c ==`.
+
+---
+
+### Et LangFuse ?
+
+LangFuse a quitté les dépendances de **production**, pas le projet : il est dans le groupe `lab`, et les scripts du laboratoire (`experiment.py`, `judge.py`…) l'utilisent toujours en local. Le paquet `rag_app` ne l'importe **pas encore** : l'embarquer dans l'image n'apporterait que du poids et des vulnérabilités potentielles. Rien ne le remplace pour l'instant ; les journaux JSON dans CloudWatch couvrent le minimum (latence, outils, tokens, refus). Il reviendra en production en **P5** (ADR-0031), dans le même commit que le code qui l'utilise (`CallbackHandler` dans le gestionnaire, clés en SSM SecureString). Règle : **une dépendance entre en production avec le code qui l'importe**.
+
+---
+
+## 33. P3.3 bis — Un refus n'a pas de sources
+
+**Code :** [`src/rag_app/agent.py`](src/rag_app/agent.py) (`is_refusal`, `ask`) · **Tests :** [`tests/test_agent.py`](tests/test_agent.py), [`tests/test_handler.py`](tests/test_handler.py) · **ADR :** [0046](docs/adr/0046-refus-pur-sans-sources-regle-deterministe.md)
+
+### Le défaut
+
+Dans l'émulateur (§32), « Quelle est la recette de la tarte tatin ? » renvoyait la phrase de refus, **suivie d'un commentaire**, et **4 sources sans rapport** (articles 67, 72-3…). Sur la page publique, le visiteur croirait que ces articles parlent de cuisine.
+
+### Première correction… et la régression
+
+Règle simple : « une réponse qui commence par le refus devient la phrase seule, sans sources ». Tests unitaires verts, tarte tatin corrigée. Mais `evaluate.py app` :
+
+```
+Recherche  — bonne page transmise : 10/11 (91%)     ← 11/11 avant
+Génération — mots-clés présents : 12/13 (92%)       ← 13/13 avant
+[piège] Pourquoi le mandat du Président de la République est-il de sept ans ?
+  réponse : Je ne sais pas : cette information n'est pas dans la Constitution.
+```
+
+La réponse brute du modèle sur cette question piège :
+
+```
+Je ne sais pas : cette information n'est pas dans la Constitution.
+
+La Constitution indique que le Président de la République est élu pour **cinq ans** (article 6), non sept ans.
+```
+
+Le refus porte sur le **pourquoi** (absent du texte), mais la suite **corrige la prémisse fausse** en citant l'article 6. Ma règle supprimait cette correction utile.
+
+### La bonne règle
+
+Un **refus pur** = commence par la phrase de refus **et** la suite ne cite **aucune page ni aucun article** (`CITATION`) :
+
+| Réponse | Refus pur ? |
+|---|---|
+| refus seul | oui → phrase seule, sans sources |
+| refus + « je ne traite que la Constitution » | oui → phrase seule, sans sources |
+| refus + « cinq ans (article 6), non sept » | **non** → gardée, avec ses sources |
+
+Après correction : évaluation **100 % / 13/13 / 10/10**, tarte tatin → refus seul, `"sources": []`, journal `"refused": true`. La règle est dans `ask()` : l'API et l'évaluation voient **la même** réponse.
+
+> **Leçons :**
+> 1. Des tests unitaires verts ne suffisent pas : c'est le **jeu d'évaluation** (avec ses questions pièges) qui a révélé la régression. On le relance après chaque modification du comportement.
+> 2. Avant d'écrire une règle sur la sortie d'un modèle, **regarder des sorties réelles**, y compris celles qui « marchent ».
+> 3. Une règle déterministe en sortie (code) complète le prompt : le prompt **demande**, le code **garantit**.
+
+> **Exercice :** pose « Pourquoi le Sénat est-il élu au suffrage direct ? » (prémisse fausse : il est élu au suffrage indirect, article 24). Le modèle corrige-t-il en citant l'article ? Le champ `refused` du journal est-il `false` ?
+
+---
+
+## 34. P3.4 — La Lambda, son rôle IAM et sa Function URL
+
+**Code :** [`infra/modules/rag-api/`](infra/modules/rag-api/), [`infra/envs/dev/app/`](infra/envs/dev/app/) · **ADR :** [0047](docs/adr/0047-module-rag-api-iam-au-plus-juste-function-url-iam-image-par-empreinte.md) · **Schéma :** [rôle IAM](docs/architecture/07-production-aws.md#rôle-iam-de-la-lambda-p34-adr-0047)
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/envs/dev/app init
+terraform -chdir=infra/envs/dev/app plan -out=app.tfplan
+terraform -chdir=infra/envs/dev/app apply app.tfplan
+```
+
+### Le concept : rôle d'exécution et moindre privilège
+
+Une Lambda n'a **aucun droit** par elle-même : elle **endosse un rôle IAM** à chaque exécution. Deux documents :
+
+| Document | Question | Ici |
+|---|---|---|
+| **Politique de confiance** | **Qui** peut endosser le rôle ? | `lambda.amazonaws.com`, pour **ce compte** (`aws:SourceAccount`) |
+| **Politique de permissions** | **Que** peut faire celui qui l'endosse ? | 4 déclarations, chacune sur des ressources nommées |
+
+**Moindre privilège** : on n'accorde que ce que le code appelle réellement. Les politiques gérées « pratiques » (`AmazonBedrockFullAccess`) donnent accès à **tous** les modèles et **toutes** les ressources : si la fonction était compromise (injection de prompt, dépendance piégée), l'attaquant hériterait de tout.
+
+### Le piège des profils d'inférence
+
+Un appel à `eu.anthropic.claude-haiku-4-5…` passe par un **profil d'inférence**, qui **route** vers le modèle dans l'une des 6 régions européennes (Paris, Irlande, Francfort, Stockholm, Milan, Espagne). IAM vérifie **les deux** : le droit sur le profil **et** le droit sur le modèle dans la région choisie. D'où deux déclarations :
+
+```hcl
+resources = ["arn:aws:bedrock:eu-west-3:<compte>:inference-profile/eu.anthropic.claude-haiku-4-5-…"]
+
+resources = ["arn:aws:bedrock:eu-*::foundation-model/anthropic.claude-haiku-4-5-…"]
+condition { variable = "bedrock:InferenceProfileArn"  values = [<nos profils>] }
+```
+
+- `eu-*` : **la résidence européenne est imposée par IAM**. Si un profil routait un jour hors d'Europe, l'appel serait refusé.
+- la condition : le modèle n'est appelable **qu'à travers nos profils**, jamais directement.
+
+### S3 Vectors : deux droits pour une recherche
+
+`QueryVectors` suffit pour une recherche brute ; dès qu'on **filtre** ou qu'on demande les **métadonnées** (le texte du chunk est une métadonnée, ADR-0042), S3 Vectors exige aussi `GetVectors`. Les deux, sur **l'index** seul (pas sur le bucket).
+
+### Function URL en authentification IAM
+
+La Function URL est une adresse HTTPS propre à la fonction. En `AWS_IAM`, chaque requête doit être **signée** (SigV4) par une identité autorisée : un `curl` anonyme reçoit **403**. En P4, seul CloudFront (OAC) aura ce droit : tout visiteur passera par le WAF.
+
+### Déployer une image : étiquette → empreinte
+
+```hcl
+# terraform.tfvars
+image_tag = "fa84b260431c"
+```
+
+`data "aws_ecr_image"` résout l'étiquette en **empreinte** au moment du plan : la fonction référence `rag-api@sha256:df73…`. Une étiquette inexistante fait **échouer le plan** ; un changement d'image apparaît en clair. **Déployer = changer cette ligne dans un commit** ; revenir en arrière = revenir au commit précédent.
+
+### Ce qu'on observe
+
+- Plan : **10 ressources** ; checkov 30 réussis, **7 exceptions** justifiées dans le code. Vérification : sans elles, exactement 7 contrôles échouent ; une 8ᵉ exception prévue (`CKV_AWS_115`, réservation) était **inutile** → retirée.
+- `apply` en ~30 s (dont 28 s pour la fonction : Lambda prépare et met en cache l'image).
+- Fonction `Active`, `arm64`, 1024 Mo ; appel **non signé → 403** ; plans suivants des couches `app` et `shared` : **« No changes »** (la politique du dépôt déclarée en P3.2 a suffi : Lambda n'y a rien ajouté).
+- Contrat publié : `/rag/dev/api/{function-name,function-arn,function-url,role-name,log-group}`.
+
+> **Pièges :**
+> 1. **Toute valeur SSM lue est marquée sensible** par le fournisseur, même de type `String` : le plan masque alors les variables d'environnement et une sortie qui en dépend fait **échouer** le plan (« Output refers to sensitive values »). Nos contrats sont non secrets par conception : `nonsensitive()`.
+> 2. Oublier le droit sur le **modèle de fondation** : l'appel via le profil échoue avec `AccessDeniedException`, alors que le droit sur le profil est bien là.
+> 3. Laisser Lambda créer son groupe de journaux : conservation **illimitée** par défaut, et il faut le droit `CreateLogGroup`.
+> 4. Une exception checkov sur un contrôle qui **réussit** est trompeuse : vérifier en retirant les exceptions.
+
+> **Exercice :** dans la console IAM, ouvre le rôle `rag-dev-api` → *Permissions* → *Simulate* (IAM Policy Simulator) : simule `bedrock:InvokeModel` sur `arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0`. Résultat attendu : **refusé**.
+
+---
+
+## 35. P3.5 — Premier vrai appel, démarrage à froid, journaux
+
+**Code :** [`call_api.py`](call_api.py), [`evaluate.py`](evaluate.py) (pipeline `lambda`) · **ADR :** [0048](docs/adr/0048-memoire-lambda-1024-mo-conservee-apres-mesure.md) · **Schéma :** [démarrage à froid](docs/architecture/07-production-aws.md#démarrage-à-froid-mesuré-p35-adr-0048)
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python call_api.py --show-signature "Que dit le 49.3 ?"
+uv run python evaluate.py lambda
+```
+
+### Le concept : une requête signée (SigV4)
+
+La Function URL refuse les appels anonymes (403, §34). Signer, c'est prouver **qui** appelle et que la requête **n'a pas été modifiée** :
+
+1. on forme une **requête canonique** : méthode, chemin, en-têtes, **empreinte SHA-256 du corps** ;
+2. on dérive une clé de signature à partir du secret, de la **date**, de la **région** et du **service** (`lambda`) ;
+3. on signe et on ajoute les en-têtes `X-Amz-Date`, `X-Amz-Security-Token` (identifiants SSO temporaires) et `Authorization: AWS4-HMAC-SHA256 Credential=…/20261019/eu-west-3/lambda/aws4_request, Signature=…`.
+
+Le secret ne voyage **jamais** : le service recalcule la signature et compare. Une signature est valable 15 minutes, pour cette requête précise. `botocore.auth.SigV4Auth` fait tout cela en une ligne ; c'est aussi ce que fera CloudFront (OAC) en P4, d'où l'empreinte du corps exigée pour les POST.
+
+### Ce qu'on observe : le démarrage à froid
+
+Lu dans les lignes `REPORT` (que Logs Insights découpe automatiquement en `@initDuration`, `@duration`, `@maxMemoryUsed`) :
+
+| Démarrage | Init | 1ʳᵉ invocation | Facturé | Vu du client |
+|---|---|---|---|---|
+| **Tout premier** après déploiement | 7,2 s | 7,1 s | 14,3 s | 15,0 s |
+| **À froid** (3 requêtes simultanées → nouveaux environnements) | 0,9 à 1,1 s | 2,3 à 2,5 s | 3,2 à 3,6 s | 3,4 à 3,9 s |
+| **À chaud** | — | 1,5 à 2,2 s | 1,5 à 2,2 s | 1,6 à 2,3 s |
+
+**Pourquoi le tout premier est si lent ?** Lambda charge une image **par blocs, à la demande** : au tout premier démarrage, chaque fichier lu (chaque module Python importé) est récupéré depuis le stockage de l'image ; ensuite, ces blocs restent en cache. Un démarrage à froid ordinaire ne coûte qu'**environ 1 s** de plus qu'un appel chaud.
+
+**Mémoire :** 209 Mo utilisés sur 1024. Réduire ? Le calcul coûte ≈ 0,00003 $ par question, Bedrock ≈ 0,0027 $ : le calcul pèse **1 %**. Et la puissance de calcul suit la mémoire (imports plus lents). **On garde 1024 Mo** : on optimise ce qui domine la facture (ADR-0048).
+
+**La facture de l'initialisation :** `Billed Duration` (14,3 s) = init + invocation. La phase d'initialisation est facturée.
+
+### Ce qu'on observe : nos journaux dans Logs Insights
+
+Nos lignes sont du texte suivi de JSON (`[INFO] <date> <id> {"event": "answered", …}`) : Logs Insights n'en découvre pas les champs seul, mais `parse` les extrait :
+
+```
+filter @message like /"event": "answered"/
+| parse @message /"latency_ms": (?<latency>\d+)/
+| parse @message /"refused": (?<refused>true|false)/
+| parse @message /"input_tokens": (?<tin>\d+), "output_tokens": (?<tout>\d+)/
+| stats count() as questions, avg(latency), max(latency), sum(refused = "true") as refus, sum(tin), sum(tout)
+```
+
+```
+questions 18 · latence moyenne 2118 ms · max 7129 ms · refus 2 · tokens 36 122 en entrée, 1 554 en sortie
+```
+
+Soit (36 122 × 1,10 + 1 554 × 5,50) / 10⁶ ≈ **0,048 $ pour 18 questions ≈ 0,0027 $ par question**, l'estimation de P1.3 confirmée. Le format JSON natif des journaux Lambda (champs découverts automatiquement) sera mis en place en P5.
+
+### Ce qu'on observe : l'évaluation de la Lambda déployée
+
+`evaluate.py lambda` pose les 13 questions **à travers HTTPS, IAM, l'image et la configuration réelles** (les sources de l'API sont reconverties en documents) :
+
+```
+RÉSULTATS — Lambda déployée (Function URL, appels signés)  (27 s)
+  Recherche  — bonne page transmise : 11/11 (100%)   MRR : 1.00
+  Génération — mots-clés présents : 13/13 (100%)
+  Citations  — pages correctes : 10/10
+```
+
+Exactement les scores du code local : rien ne s'est perdu entre le poste et le service.
+
+> **Pièges :**
+> 1. Mesurer le démarrage à froid **une seule fois**, juste après le déploiement : on mesure le cas exceptionnel (7 s d'init), pas le cas courant (~1 s).
+> 2. Réduire la mémoire parce qu'elle est peu utilisée, sans regarder **ce qui domine le coût** ni l'effet sur la puissance de calcul.
+> 3. Afficher un jeton de session en entier pour « déboguer » : `call_api.py --show-signature` le tronque.
+
+> **Exercice :** dans la console CloudWatch → *Logs Insights*, groupe `/aws/lambda/rag-dev-api`, lance `filter @type = "REPORT" | stats count(), avg(@duration), max(@initDuration), max(@maxMemoryUsed / 1000000)`. Puis pose une question hors sujet avec `call_api.py` et retrouve-la avec `filter @message like /"refused": true/`.
+
+---
+
+## Bilan de P3
+
+| Brique | Résultat |
+|---|---|
+| P3.1 | Quota Lambda à 10 (valeur par défaut 1000) : ticket au support, réservation différée (ADR-0043) |
+| P3.2 | Dépôt ECR partagé `rag-api` : étiquettes immuables, analyse, KMS, cycle de vie, politique limitée (ADR-0044) |
+| P3.3 | Image ARM64 de 256 Mo, 49 paquets de production, testée avec l'émulateur, construction reproductible (ADR-0045) |
+| P3.3 bis | Refus pur sans sources ; régression détectée par l'évaluation, puis règle corrigée (ADR-0046) |
+| P3.4 | Lambda `rag-dev-api`, rôle IAM à 4 droits (résidence UE imposée), Function URL IAM (ADR-0047) |
+| P3.5 | Appel signé, démarrage à froid ~1 s, `evaluate.py lambda` : 100 % / 13/13 / 10/10 (ADR-0048) |
+
+**Critère de fin atteint :** une question signée SigV4 renvoie une réponse sourcée ; démarrage à froid mesuré. **Reste ouvert :** la réservation d'exécutions (1 en dev), dès que le support aura rétabli le quota.
+
+---
+
+## 36. P4.1 — La page de démonstration
+
+**Fichiers :** [`web/index.html`](web/index.html), [`web/app.js`](web/app.js), [`web/style.css`](web/style.css), [`serve_web.py`](serve_web.py) · **ADR :** [0049](docs/adr/0049-page-de-demonstration-statique-sans-framework.md)
+
+```bash
+RAG_MODEL_PROVIDER=bedrock RAG_AWS_PROFILE=rag-dev RAG_LLM_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0 \
+RAG_EMBEDDING_MODEL=eu.cohere.embed-v4:0 RAG_VECTOR_STORE=s3vectors RAG_S3_VECTOR_BUCKET=rag-dev-vectors \
+uv run python serve_web.py      # http://127.0.0.1:8000
+```
+
+### Le parcours d'une question (cible P4)
+
+```mermaid
+sequenceDiagram
+    participant N as Navigateur (app.js)
+    participant CF as CloudFront + WAF
+    participant L as Function URL (IAM)
+    N->>N: corps JSON + SHA-256 du corps
+    N->>CF: POST /api/ask (x-amz-content-sha256)
+    CF->>CF: WAF : limite par IP, règles managées
+    CF->>L: requête SIGNÉE par CloudFront (OAC)
+    L-->>CF: 200 {answer, sources}
+    CF-->>N: réponse
+    N->>N: rendu en nœuds texte (jamais d'HTML)
+```
+
+### Trois choix, trois raisons
+
+**Pas de framework.** Une page, un formulaire, une zone de réponse : `fetch`, Web Crypto et le DOM suffisent. Zéro dépendance = rien à mettre à jour, aucune vulnérabilité héritée, ~10 Ko.
+
+**Pas de script dans le HTML.** `app.js` est un fichier séparé : en P4.2, CloudFront ajoutera une **CSP** (*Content Security Policy*) `script-src 'self'` qui interdit tout script non servi par le site, y compris un script injecté.
+
+**L'empreinte du corps calculée par le navigateur.** CloudFront signe la requête vers la Function URL (OAC, comme `call_api.py` en §35). Pour un POST, la signature doit couvrir le corps ; CloudFront ne le lit pas : il exige son empreinte dans `x-amz-content-sha256`. C'est donc `app.js` qui la calcule :
+
+```js
+const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+```
+
+### Ne jamais faire confiance à la sortie d'un modèle
+
+La réponse est du texte produit par un LLM, qui lit des extraits et une question **venue d'un inconnu**. Une **injection de prompt** pourrait lui faire écrire `<img src=x onerror=alert(1)>`. Avec `innerHTML`, ce code s'exécuterait dans le navigateur du visiteur (**XSS**). La page ne crée que des **nœuds texte** ; seuls le gras, les paragraphes et les listes « - » sont reconstruits, élément par élément.
+
+Vérifié avec un faux DOM sous Node : le gras, les paragraphes et la liste sont rendus ; `<img src=x onerror=alert(1)>` reste du **texte affiché**.
+
+### Tester sans CloudFront : `serve_web.py`
+
+Un serveur local qui **imite CloudFront** : il sert `web/`, transmet `/api/*` au gestionnaire Lambda (dans le même processus), et **refuse un POST dont l'empreinte est absente ou fausse**, comme le fera la Function URL :
+
+```
+POST sans empreinte → {"message": "Empreinte x-amz-content-sha256 absente ou fausse"}
+POST avec empreinte → {"answer": "**Le Parlement vote la loi.** (page 8) …"}
+```
+
+### Les autres détails
+
+- **Erreurs** : message de l'API pour un 400 (question trop longue…) ; message générique pour 403 / 429 (le WAF, P4.3), 500, 503 ; « Connexion impossible » si le réseau échoue.
+- **Accessibilité** : étiquette du champ, zones `aria-live` (la réponse est annoncée par les lecteurs d'écran), focus visible, thème sombre automatique.
+- **Confidentialité** : la mention dit ce qui est vrai **aujourd'hui** (Bedrock dans l'UE, longueur des questions seulement, 30 jours). Elle devra évoluer avec LangFuse en P5.
+
+> **Pièges :**
+> 1. `innerHTML` avec la sortie d'un modèle : XSS par injection de prompt.
+> 2. Oublier `x-amz-content-sha256` : tout POST via CloudFront → Function URL serait refusé (le serveur local le simule).
+> 3. Un script intégré au HTML (`<script>…</script>`) empêche une CSP stricte.
+
+> **Exercice :** lance `serve_web.py`, ouvre http://127.0.0.1:8000, pose une question, puis ouvre les outils de développement (onglet *Réseau*) : retrouve l'en-tête `x-amz-content-sha256` de la requête et vérifie-le avec `printf '%s' '<corps>' | shasum -a 256`.
+
+---
+
+## 37. P4.2 — CloudFront devant la page et l'API
+
+**Code :** [`infra/modules/frontend/`](infra/modules/frontend/), [`infra/envs/dev/edge/`](infra/envs/dev/edge/) · **ADR :** [0050](docs/adr/0050-facade-cloudfront-deux-origines-privees-oac-en-tetes-de-securite.md)
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/envs/dev/edge init
+terraform -chdir=infra/envs/dev/edge plan -out=edge.tfplan && terraform -chdir=infra/envs/dev/edge apply edge.tfplan
+```
+
+### Le concept : une façade, deux origines privées
+
+```mermaid
+flowchart LR
+    V["Visiteur"] -->|HTTPS| CF["CloudFront<br/>d2e6vd0076frv.cloudfront.net<br/>+ en-têtes de sécurité"]
+    CF -->|"/* (cache 5 min)<br/>OAC S3, signé"| S3["Bucket privé<br/>rag-dev-web-…"]
+    CF -->|"/api/* (sans cache)<br/>OAC Lambda, signé"| FU["Function URL<br/>AWS_IAM"]
+    FU --> L["Lambda rag-dev-api"]
+    V -.->|"accès direct : 403"| S3
+    V -.->|"accès direct : 403"| FU
+```
+
+Une **origine** est l'endroit où CloudFront va chercher la réponse. Les deux sont **privées** : elles n'acceptent que des requêtes **signées par CloudFront** (OAC), et seulement pour **cette** distribution (`aws:SourceArn`), le même garde-fou contre le *confused deputy* qu'en §31.
+
+**Même origine pour le navigateur :** la page et l'API sont sous la même adresse ; pas de CORS, et la CSP peut se contenter de `connect-src 'self'`.
+
+### Les détails qui comptent
+
+| Réglage | Pourquoi |
+|---|---|
+| `/api/*` : `Managed-CachingDisabled` | Chaque question est unique : jamais de réponse servie depuis le cache |
+| `/api/*` : `Managed-AllViewerExceptHostHeader` | Transmet les en-têtes du visiteur (dont `x-amz-content-sha256`) **sauf `Host`** : la Function URL n'accepte que son propre nom d'hôte |
+| `/api/*` : les 7 méthodes HTTP | CloudFront n'autorise POST que dans le lot complet ; le gestionnaire renvoie 405 pour le reste |
+| Deux autorisations Lambda | `InvokeFunctionUrl` **et** `InvokeFunction` (via la Function URL uniquement), exigées pour l'OAC |
+| `/*` : cache de 5 min | Une nouvelle version de la page est visible en 5 min au plus, sans invalidation |
+| Politiques gérées lues par leur **nom** | `data "aws_cloudfront_cache_policy" { name = "Managed-CachingDisabled" }` plutôt qu'un identifiant opaque |
+
+### Les en-têtes de sécurité
+
+Ajoutés par CloudFront à **toutes** les réponses (politique d'en-têtes de réponse) :
+
+| En-tête | Effet |
+|---|---|
+| `Content-Security-Policy` | Le navigateur refuse tout script, style ou appel réseau qui ne vient pas du site : **deuxième barrière** contre le XSS (après le rendu en nœuds texte, §36) |
+| `Strict-Transport-Security` | Pendant 2 ans, le navigateur n'essaiera plus jamais le site en HTTP |
+| `X-Frame-Options: DENY` | Le site ne peut pas être affiché dans un cadre (*clickjacking*) |
+| `X-Content-Type-Options: nosniff` | Le navigateur respecte le type annoncé (pas de « devinette ») |
+| `Referrer-Policy` | Les sites visités ensuite ne reçoivent que l'origine, pas le chemin |
+
+### Ce qu'on observe
+
+| Vérification | Résultat |
+|---|---|
+| Page via CloudFront | **200** + les 5 en-têtes |
+| `http://` | **301** → `https://` |
+| `POST /api/ask` avec empreinte | **200** (4,4 s) |
+| `POST` **sans** empreinte | **403** « The request signature we calculated does not match… » |
+| Bucket S3 en direct | **403** |
+| Function URL en direct (non signée) | **403** |
+| Plans `edge` et `app` après `apply` | « No changes » |
+
+La distribution a mis **2 min 45** à se déployer.
+
+### checkov, encore
+
+Sans exception : 5 contrôles échouent, chacun justifié (journaux CloudFront, bascule d'origine, restriction géographique, TLS minimal et **préchargement HSTS**). Le préchargement inscrit **son propre domaine** dans la liste intégrée aux navigateurs : impossible pour `*.cloudfront.net`, qui appartient à AWS. À l'inverse, **7 exceptions prévues étaient inutiles** (les contrôles du bucket ne échouaient pas) : remplacées par un commentaire « risques acceptés ».
+
+> **Pièges :**
+> 1. Transmettre `Host` à une Function URL (`Managed-AllViewer`) : la requête est refusée.
+> 2. Une seule des deux autorisations Lambda : CloudFront reçoit 403.
+> 3. Oublier `aws:SourceArn` dans la politique du bucket : **n'importe quelle** distribution CloudFront pourrait lire les fichiers.
+> 4. Croire que la démo est protégée : sans WAF, elle est publique **sans limite de débit** (P4.3).
+
+> **Exercice :** ouvre https://d2e6vd0076frv.cloudfront.net, pose une question, puis dans les outils de développement : onglet *Réseau* → la requête `ask` → en-têtes de réponse (CSP, HSTS, `x-cache: Miss from cloudfront`) ; onglet *Console* : tape `fetch("https://example.com")` et observe le refus de la CSP.
+
+---
+
+## 38. P4.3 — Le WAF et le forfait CloudFront gratuit
+
+**Code :** [`infra/modules/web-acl/`](infra/modules/web-acl/), [`infra/envs/dev/edge/`](infra/envs/dev/edge/) (`imports.tf`), [`scripts/invalidate-web.sh`](scripts/invalidate-web.sh) · **ADR :** [0051](docs/adr/0051-waf-et-forfait-cloudfront-gratuit.md)
+
+### Le concept : un pare-feu applicatif devant CloudFront
+
+Un **WAF** (*Web Application Firewall*) inspecte chaque requête **au point de présence**, avant qu'elle n'atteigne le cache ou l'origine, et la bloque selon des **règles** :
+
+| Priorité | Règle | Effet |
+|---|---|---|
+| 0 | `AWSManagedRulesAmazonIpReputationList` | bloque les adresses connues d'AWS pour des activités malveillantes |
+| 1 | `rate-limit` : 30 requêtes par IP sur 5 min | borne la dépense Bedrock d'un même visiteur ; arrête les inondations |
+| 2 | `AWSManagedRulesCommonRuleSet` | règles OWASP courantes (XSS, injections, tailles excessives) |
+| 3 | `AWSManagedRulesKnownBadInputsRuleSet` | charges malveillantes connues (Log4Shell…) |
+
+**Pourquoi us-east-1 ?** CloudFront est un service **mondial**, administré depuis us-east-1 : un WAF de portée `CLOUDFRONT` doit y être créé (d'où un second fournisseur `aws.us_east_1`). Les requêtes sont pourtant inspectées **au plus près du visiteur** ; seules la configuration, les métriques et les échantillons de requêtes (IP, URL, en-têtes, conservés 3 h) sont en us-east-1.
+
+### Le forfait gratuit : 0 $ pour CDN + WAF, sous conditions
+
+En paiement à l'usage, ce WAF coûterait ≈ 10 $/mois. Le **forfait CloudFront Free** inclut CDN + WAF à 0 $, **sans dépassement facturé** (1 M de requêtes, 100 Go par mois ; les requêtes bloquées ne comptent pas). Mais il impose des contraintes, découvertes une à une :
+
+| Étape | Erreur | Cause | Correction |
+|---|---|---|---|
+| 1 | « not eligible » (distribution **et** WAF) | politiques de cache et d'en-têtes **personnalisées** (forfait Free : politiques gérées seulement) | `Managed-CachingOptimized`, `Managed-SecurityHeadersPolicy`, **CSP dans la page** (`<meta>`) |
+| 2 | Terraform : `CachePolicyInUse` (409) | Terraform supprimait les anciennes politiques **avant** que la distribution ne cesse de les utiliser | deux temps : `apply -target` sur la distribution, puis le reste |
+| 3 | « not eligible » (distribution et WAF) | console : « configuration not available in this tier: **byte match** » (la limite restreinte à `/api/`) | une seule limite, tous chemins |
+| 4 | « not eligible » (distribution seule) ; la console, elle, accepte | ? | souscription dans la console, puis **import** |
+| 5 | le plan d'import veut remettre `PriceClass_100` | la console avait **silencieusement** passé la distribution en `PriceClass_All` : c'était la cause de l'étape 4 | `price_class = "PriceClass_All"` dans le code |
+
+Résultat : forfait **`ACTIVE`**, WAF de **927 WCU**, plans « No changes » sur `edge`, `app` et `shared`.
+
+### Importer une ressource dans Terraform
+
+Une ressource créée **hors de Terraform** (ici, l'abonnement souscrit dans la console) peut être **importée** : Terraform l'inscrit dans son état et la gère ensuite comme les autres. Depuis Terraform 1.5, l'import est **déclaratif** et apparaît dans le plan :
+
+```hcl
+import {
+  to = aws_pricingplanmanager_subscription.cloudfront[0]
+  id = "arn:aws:pricingplanmanager::069295248429:subscription:sub_…"
+}
+```
+
+Le plan d'import est un **révélateur** : il montre tout écart entre le code et la réalité. C'est lui qui a dévoilé la modification silencieuse de la classe de prix.
+
+### Ce que le forfait change ailleurs
+
+| Avant (P4.2) | Avec le forfait (P4.3) |
+|---|---|
+| CSP en en-tête HTTP | CSP en `<meta http-equiv>` dans `index.html` (`frame-ancestors` inopérant ; `X-Frame-Options: SAMEORIGIN` le remplace) |
+| HSTS 2 ans, `X-Frame-Options: DENY` | HSTS 1 an, `SAMEORIGIN` (politique gérée) |
+| Page en cache 5 min | 24 h, **invalidation** à chaque déploiement : `scripts/invalidate-web.sh` |
+| Limite sur `/api/` seulement (20) | Limite sur tous les chemins (30) : une visite = 3 requêtes |
+| `PriceClass_100` | `PriceClass_All` (sans surcoût sous forfait) |
+
+> **Leçons :**
+> 1. Un **forfait** est un contrat de configuration : lire la liste des fonctionnalités incluses **avant** de concevoir.
+> 2. Une erreur d'API sans détail (« not eligible ») : chercher l'outil qui donne la **raison** (ici la console), plutôt que tâtonner en production.
+> 3. Une console peut modifier des ressources **sans le dire** : après une action manuelle, un `terraform plan` révèle l'écart.
+> 4. L'ordre des opérations compte : on ne supprime pas une ressource encore utilisée.
+
+> **Pièges :**
+> 1. Les **accents** sont refusés dans la description d'un web ACL (motif ASCII) : première tentative d'`apply` échouée.
+> 2. `"$VARIABLE…"` en Bash : le premier octet de « … » est lu comme faisant partie du nom → `${VARIABLE}…`.
+
+> **Exercice :** console WAF (région *Global (CloudFront)*) → `rag-dev-web` → onglet *Traffic overview* et *Sampled requests* : retrouve tes propres requêtes. Puis console CloudFront → la distribution → *Pricing plan* : consulte la consommation du mois.
+
+---
+
+## 39. P4.4 — Vérifications de fin de P4
+
+| Critère | Test | Résultat |
+|---|---|---|
+| La démo fonctionne via CloudFront | question posée dans le navigateur (https://d2e6vd0076frv.cloudfront.net) | ✅ réponse et sources, aucune erreur CSP |
+| Accès direct refusé | `curl` sur le bucket S3 et sur la Function URL | ✅ **403** et **403** |
+| La limite par IP bloque | requêtes répétées sur `/api/health` (aucun appel Bedrock) | ✅ `BLOCK` par la règle `rate-limit` |
+
+### Ce qu'on observe : le blocage par le WAF
+
+- Échantillons du WAF : ~45 requêtes `ALLOW` (`/api/health` ×38, `/`, `/app.js`, `/style.css`, `/api/ask`), puis **`BLOCK` par `rate-limit`** sur `/api/health` **et** `/` : la règle porte sur tous les chemins (§38).
+- Le visiteur bloqué reçoit la page **403 « Request blocked »** de CloudFront (le forfait gratuit n'autorise pas de réponse personnalisée) ; la page de démo affiche alors « patientez quelques minutes » (§36).
+- Le seuil réel (~40) dépasse un peu 30 : le WAF **agrège ses compteurs avec un décalage** (de l'ordre de la dizaine de secondes). C'est un plafond **approximatif**, pas un compteur exact.
+- **Déblocage automatique** en ~4,5 min : dès que le débit de l'IP repasse sous le seuil sur la fenêtre glissante de 5 minutes.
+- Les métriques CloudWatch du WAF (`AWS/WAFV2`, us-east-1) et la liste des adresses bloquées (`get-rate-based-statement-managed-keys`) arrivent **avec retard** : les **échantillons de requêtes** sont l'outil le plus immédiat pour vérifier un blocage.
+
+```bash
+aws wafv2 get-sampled-requests --region us-east-1 --scope CLOUDFRONT \
+  --web-acl-arn <arn> --rule-metric-name rag-dev-web-rate-limit \
+  --time-window StartTime=<t-1800>,EndTime=<t> --max-items 100
+```
+
+> **Piège :** tester la limite par IP depuis son poste bloque **aussi son navigateur** (même adresse IP) : prévenir, ou tester en dernier.
+
+---
+
+## Bilan de P4
+
+| Brique | Résultat |
+|---|---|
+| P4.1 | Page statique sans dépendance, rendu sans HTML (XSS impossible), empreinte SHA-256 du corps, serveur local imitant CloudFront (ADR-0049) |
+| P4.2 | CloudFront devant deux origines privées (OAC S3 et Lambda), accès directs refusés (ADR-0050) |
+| P4.3 | WAF à 4 règles et forfait CloudFront **gratuit** (CDN + WAF à 0 $), après cinq obstacles résolus ; import Terraform (ADR-0051) |
+| P4.4 | Critères de fin vérifiés, y compris le blocage par IP |
+
+**La défense en profondeur (ADR-0026), état réel :**
+
+| Couche | État |
+|---|---|
+| 1. CloudFront + WAF (réputation IP, limite par IP, OWASP) | ✅ |
+| 2. Origines verrouillées (OAC, `aws:SourceArn`) | ✅ |
+| 3. Plafond d'exécutions Lambda | ⏳ limite du compte (10) ; réservation en attente du quota (ADR-0043) |
+| 4. Limites dans le code (500 caractères, 10 étapes, 800 tokens, refus sans sources) | ✅ |
+| 5. Budgets et alarmes | P5 |
+| 6. Coupe-circuit budgétaire (Budgets Action → refus Bedrock) | P5 |
+| + Forfait CloudFront sans dépassement facturé | ✅ |
+
+**Critère de fin atteint :** la démo fonctionne via l'URL CloudFront ; un appel direct à la Function URL est refusé ; un dépassement de la limite par IP est bloqué.
+
+---
+
+## 40. P5.1 — Journaux JSON natifs (et une fuite de confidentialité corrigée)
+
+**Code :** [`src/rag_app/handler.py`](src/rag_app/handler.py) (`log`, `JsonFormatter`), [`infra/modules/rag-api/main.tf`](infra/modules/rag-api/main.tf) (`logging_config`) · **Tests :** [`tests/test_handler.py`](tests/test_handler.py) · **ADR :** [0052](docs/adr/0052-journaux-json-natifs-sans-contenu-des-questions.md)
+
+### Le concept : des journaux structurés
+
+En §35, nos lignes étaient du texte suivi de JSON : il fallait `parse` pour en extraire les champs. En format **JSON**, Lambda écrit **un objet JSON par ligne**, et le paramètre `extra` du module `logging` y ajoute nos champs **au premier niveau** :
+
+```python
+logger.info("answered", extra={"latency_ms": 2919, "tools": ["search_constitution"], "refused": False})
+```
+
+```json
+{"timestamp": "…", "level": "INFO", "message": "answered", "logger": "rag_app", "requestId": "…",
+ "latency_ms": 2919, "question_chars": 28, "tools": ["search_constitution"], "refused": false, "input_tokens": 2548, …}
+```
+
+Logs Insights découvre alors les champs **tout seul** :
+
+```
+filter message = "answered" | stats count(), avg(latency_ms), sum(input_tokens), sum(output_tokens)
+```
+
+Les événements de la plateforme deviennent eux aussi des objets (`"type": "platform.report"`, `record.metrics.durationMs`, `initDurationMs`, `maxMemoryUsedMB`) : les requêtes `@type = "REPORT"` de §35 ne s'appliquent plus aux nouveaux journaux.
+
+### Le bruit des bibliothèques
+
+Au niveau INFO, `langchain_aws` journalise les métadonnées de **chaque** appel Bedrock. Dans Lambda en JSON, ce bruit serait ingéré (et facturé) dans CloudWatch, et une bibliothèque pourrait un jour journaliser du contenu. Les bibliothèques tierces sont donc limitées au niveau WARNING.
+
+### La fuite de confidentialité
+
+En lisant la sortie locale, un champ a attiré l'attention :
+
+```
+"tool_calls": ["search_constitution({'query': 'Qui vote la loi ?'})"]
+```
+
+Le premier appel d'outil, **imposé par le graphe**, reçoit la question comme argument : depuis P1.4, **le texte des questions était journalisé**, alors que la page affirme le contraire. Le test de confidentialité ne le voyait pas : sa question (« Que dit le 49.3 ? ») passait par `get_article`, dont l'argument n'est qu'un numéro.
+
+**Correction :** seuls les **noms** des outils sont journalisés (`"tools": ["search_constitution"]`). **Test renforcé :** deux questions contenant un marqueur (« texte confidentiel ») passent l'une par `get_article`, l'autre par `search_constitution` ; le marqueur ne doit apparaître dans aucun journal. Contre-épreuve : avec l'ancienne ligne de code, le nouveau test **échoue**.
+
+Vérifié en production : `filter-log-events` sur les journaux récents → **0** occurrence du texte des questions de test.
+
+### Ce qu'on observe aussi : un refus hors du cadre
+
+« Une recette de tarte tatin ? » → le modèle refuse **avec ses propres mots** (« Je ne suis pas capable de vous aider… ») au lieu de la phrase de refus : la règle de §33 ne le reconnaît pas et 4 sources sans rapport réapparaissent. Le prompt ne prévoit la phrase exacte que si « les outils ne donnent pas la réponse », pas pour une question **hors sujet**. Correction prévue avec P5.4 (prompt + question hors sujet dans le jeu d'évaluation), pour ne reconstruire l'image qu'une fois.
+
+> **Leçons :**
+> 1. Un test de confidentialité doit couvrir **chaque chemin** par lequel la donnée peut passer (ici, chaque outil).
+> 2. Lire ses journaux **réels** : c'est en regardant la sortie que la fuite est apparue.
+> 3. Une promesse faite à l'utilisateur (« le contenu n'est pas conservé ») doit être **testée**, pas seulement écrite.
+
+> **Pièges :**
+> 1. `json.dumps` dans le message : en format JSON, Lambda l'encapsulerait dans `message` (double encodage) ; utiliser `extra`.
+> 2. Passer au niveau INFO sans limiter les bibliothèques : bruit et coût d'ingestion.
+> 3. Une contre-épreuve avec `git stash` retire **aussi** le nouveau test : revenir sur la seule ligne du code.
+
+> **Exercice :** dans Logs Insights, lance `filter type = "platform.report" | stats avg(record.metrics.durationMs), max(record.metrics.initDurationMs), max(record.metrics.maxMemoryUsedMB)`, puis `filter message = "answered" and refused = 1 | count()`.
+
+---
+
+## 41. P5.2 — Alarmes, notifications et tableau de bord
+
+**Code :** [`infra/modules/observability/`](infra/modules/observability/), [`infra/envs/dev/observability/`](infra/envs/dev/observability/) · **ADR :** [0053](docs/adr/0053-observabilite-metriques-metier-alarmes-sns-tableau-de-bord.md) · **Tableau de bord :** CloudWatch → *Dashboards* → `rag-dev`
+
+### Le concept : des journaux aux alertes
+
+```mermaid
+flowchart LR
+    L["Journaux JSON<br/>« answered », « internal_error »"] -->|filtres de métriques| M["Métriques RAG/rag-dev<br/>Questions, Refusals, InternalErrors,<br/>InputTokens, OutputTokens"]
+    LM["Métriques Lambda<br/>Errors, Throttles, Duration, Invocations"] --> A
+    M --> A["6 alarmes"]
+    M -->|calcul de métriques| C["Coût Bedrock estimé<br/>(input × 1,10 + output × 5,50) / 10⁶"]
+    C --> A
+    A -->|changement d'état| S["SNS rag-dev-alerts"] -->|e-mail| U["Toi"]
+    M & LM --> D["Tableau de bord rag-dev<br/>+ CloudFront, WAF (us-east-1)"]
+```
+
+| Notion | Ici |
+|---|---|
+| **Filtre de métriques** | `{ $.message = "answered" && $.refused IS TRUE }` → +1 sur `Refusals` ; `$.input_tokens` → somme des tokens |
+| **Calcul de métriques** (*metric math*) | une alarme sur une **expression** : le coût en dollars sur 24 h, à partir des tokens |
+| **Alarme** | états `OK`, `ALARM`, `INSUFFICIENT_DATA` ; notification à chaque **changement d'état** (vers `ALARM` et retour à `OK`) |
+| **SNS** | sujet auquel s'abonnent des destinataires ; un abonnement e-mail doit être **confirmé** |
+
+**Pourquoi deux alarmes d'erreurs ?** La métrique `Errors` de Lambda ne compte que les **plantages** (timeout, mémoire, échec d'initialisation). Le gestionnaire **intercepte** les exceptions et renvoie un 500 : pour Lambda, l'invocation a réussi. Seule la métrique tirée des journaux (`InternalErrors`) les voit.
+
+**L'adresse e-mail** est lue dans `/rag/shared/alert-email`, un paramètre SSM créé une fois à la main : elle n'apparaît ni dans le dépôt public, ni dans le plan (valeur sensible).
+
+### Ce qu'on observe : un incident réel, dès le premier jour
+
+Juste après l'`apply` (17 ressources, « No changes » ensuite), trois questions de test → **HTTP 500**. Le tableau de bord n'avait pas encore de données, mais les journaux JSON donnaient la cause en une requête :
+
+```
+filter level = "ERROR"
+→ internal_error · ValidationException · "Error 002: Access to Bedrock models is not allowed for this account"
+```
+
+Même erreur avec l'identité administrateur depuis le poste : ce n'est ni le code ni l'IAM de la Lambda, mais une **restriction posée par AWS au niveau du compte** (Bedrock fonctionnait à 19 h 06, plus à 19 h 24). Et l'alarme :
+
+```
+rag-dev-internal-errors  ALARM  Threshold Crossed: 1 datapoint [3.0] was greater than or equal to the threshold (1.0)
+```
+
+La chaîne complète (journaux → filtre → métrique → alarme → SNS) a fonctionné **sur un vrai incident**, quelques minutes après sa création.
+
+> **Leçons :**
+> 1. Les journaux structurés donnent la **cause** (`errorType`, `errorMessage`, pile d'appels) ; les alarmes signalent le **symptôme**.
+> 2. Tester avec deux identités (la Lambda, l'administrateur) sépare un problème d'IAM d'un problème de compte.
+> 3. Une dépendance externe (ici, l'accès au service lui-même) peut tomber sans changement de notre côté : c'est pour cela qu'on surveille.
+
+> **Pièges :**
+> 1. Un abonnement e-mail non confirmé ne reçoit rien (`PendingConfirmation`).
+> 2. Une alarme ne notifie qu'au **changement d'état** : si elle était déjà en `ALARM` avant la confirmation de l'abonnement, l'e-mail ne part pas.
+> 3. Les métriques des filtres n'existent qu'à partir du premier événement correspondant : `INSUFFICIENT_DATA` au départ est normal.
+
+> **Exercice :** ouvre le tableau de bord `rag-dev` ; dans le widget « Dernières erreurs », retrouve l'erreur `Error 002`. Puis teste la chaîne de notification sans incident : `aws cloudwatch set-alarm-state --alarm-name rag-dev-lambda-throttles --state-value ALARM --state-reason "test"` (elle reviendra seule à `OK`).
+
+---
+
+### Suite de l'incident : la cause
+
+Un e-mail d'AWS reçu le soir même : **« Action Required: Amazon Bedrock Service Suspended »** (type d'événement *Amazon Bedrock Verification Suspension*, catégorie *Fraud Prevention*). AWS n'a pas pu valider certaines informations du compte et a suspendu **Bedrock seul** ; les autres services continuent. Démarche : se connecter **soi-même** à la console en utilisateur racine (jamais par un lien d'e-mail), vérifier la cohérence des coordonnées et du moyen de paiement, ouvrir un ticket *Account and billing* demandant un réexamen, et ne **pas** créer d'autre compte.
+
+---
+
+## 42. P5.3 — Le coupe-circuit budgétaire
+
+**Code :** [`infra/modules/budget-guard/`](infra/modules/budget-guard/), [`infra/envs/dev/observability/main.tf`](infra/envs/dev/observability/main.tf) · **ADR :** [0054](docs/adr/0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md)
+
+### Le concept : une action automatique sur un budget
+
+```mermaid
+flowchart LR
+    B["Budget rag-dev-monthly<br/>20 $ / mois (tout le compte)"]
+    B -->|"50 %, 80 % réel<br/>100 % prévision"| E["E-mail (SNS)"]
+    B -->|"100 % réel"| A["Budgets Action<br/>(automatique)"]
+    A -->|"endosse"| R["rôle rag-dev-budgets-action<br/>seul droit : attacher CETTE politique à CE rôle"]
+    R -->|"iam:AttachRolePolicy"| L["rôle rag-dev-api<br/>+ rag-dev-deny-bedrock"]
+    L -.->|"Deny l'emporte sur Allow"| X["Bedrock refusé :<br/>la dépense s'arrête"]
+```
+
+**Pourquoi un `Deny` suffit.** Dans l'évaluation IAM, un **refus explicite l'emporte toujours** sur une autorisation. Le rôle de la Lambda garde ses droits Bedrock, mais la politique de refus attachée les neutralise : réponses 500, plus aucun appel facturé. Et c'est **réversible** : détacher la politique rétablit le service.
+
+**Moindre privilège jusqu'au bout.** AWS Budgets n'agit pas avec ses propres droits : il **endosse un rôle** dont l'unique droit est d'attacher **la** politique de refus (condition `iam:PolicyARN`) **au** rôle `rag-dev-api`.
+
+### Les protections contre les coûts, de la plus rapide à la plus robuste
+
+| Protection | Délai | Effet |
+|---|---|---|
+| WAF (limite par IP) | secondes | bloque un visiteur trop actif |
+| Limites dans le code | immédiat | borne chaque question (500 caractères, 10 étapes, 800 tokens) |
+| Alarme « coût estimé » (P5.2) | minutes | **prévient** (e-mail) |
+| Alertes du budget | heures | **prévient** (e-mail) |
+| **Coupe-circuit** | heures | **arrête** Bedrock, sans intervention humaine |
+
+Les données de coût de Budgets ne sont mises à jour que quelques fois par jour : le coupe-circuit est le **dernier** rempart, pas le premier.
+
+### Ce qu'on observe
+
+- `apply` : 7 ressources ; « No changes » ensuite.
+- Budget : limite 20 $, dépense réelle 0 $ (calculée dans les heures qui suivent la création).
+- Action : **`STANDBY`** (armée), `AUTOMATIC`, seuil 100 %, cible `rag-dev-api`.
+- Rôle `rag-dev-api` : aucune politique de refus attachée.
+
+**Rétablir le service** après un déclenchement (une fois la cause comprise) :
+
+```bash
+aws budgets execute-budget-action --account-id 069295248429 --budget-name rag-dev-monthly \
+  --action-id $(aws ssm get-parameter --name /rag/dev/observability/budget-action-id --query Parameter.Value --output text) \
+  --execution-type RESET_BUDGET_ACTION
+```
+
+**Test en attente :** Bedrock étant suspendu, le test de bout en bout (budget abaissé à 0,01 $ → action exécutée → politique attachée → Lambda refusée → réinitialisation) sera fait au rétablissement.
+
+> **Pièges :**
+> 1. Une action en approbation **manuelle** attend un humain : inutile la nuit.
+> 2. Donner au rôle de Budgets `iam:AttachRolePolicy` sans condition : il pourrait attacher **n'importe quelle** politique (y compris administrateur) à n'importe quel rôle.
+> 3. Compter sur Budgets pour une réaction rapide : ses données ont plusieurs heures de retard.
+
+> **Exercice :** console *Billing and Cost Management* → *Budgets* → `rag-dev-monthly` → onglet *Actions* : retrouve l'action, son seuil et son statut. Puis IAM → rôle `rag-dev-budgets-action` → lis sa politique et sa condition `iam:PolicyARN`.
+
+---
+
+## 43. P5.4 — LangFuse en production, sans contenu
+
+**Code :** [`src/rag_app/tracing.py`](src/rag_app/tracing.py), [`src/rag_app/handler.py`](src/rag_app/handler.py), [`scripts/put_langfuse_keys.py`](scripts/put_langfuse_keys.py) · **Tests :** [`tests/test_tracing.py`](tests/test_tracing.py) · **ADR :** [0055](docs/adr/0055-langfuse-en-production-traces-sans-contenu.md)
+
+### Le choix : des traces sans contenu (option A)
+
+Une trace LangFuse contient par défaut **tout** : la question, les extraits, la réponse. Pour tenir la promesse de la page, le client LangFuse reçoit une **fonction de masquage**, appliquée par le SDK à chaque entrée, sortie et métadonnée **avant l'envoi** :
+
+```python
+def redact(data, **kwargs):
+    return None if data is None else "[masqué]"
+
+Langfuse(public_key=…, secret_key=…, environment="dev", mask=redact)
+```
+
+Ce qui reste visible : la **structure** (étapes du graphe, outils appelés), les **durées**, les **erreurs**, le **modèle** et les **tokens**. Assez pour exploiter, rien pour espionner.
+
+### Des secrets qui n'entrent jamais dans Terraform
+
+```mermaid
+flowchart LR
+    E[".env local"] -->|"scripts/put_langfuse_keys.py<br/>(boto3, rien d'affiché)"| P["SSM SecureString<br/>/rag/dev/langfuse/*-key"]
+    T["Terraform"] -->|"NOMS seulement<br/>RAG_LANGFUSE_*_PARAMETER"| L["Lambda"]
+    T -->|"ssm:GetParameter<br/>sur ces 2 ARN"| L
+    L -->|"démarrage à froid :<br/>lecture + déchiffrement via SSM"| P
+    L -->|"traces masquées"| LF["LangFuse (UE)"]
+```
+
+- Terraform ne lit **jamais** la valeur (pas de `data "aws_ssm_parameter"` sur un secret) : elle ne peut donc pas finir dans l'état.
+- Aucun droit KMS : la clé gérée `aws/ssm` autorise le déchiffrement **via SSM** à toute identité du compte qui a `ssm:GetParameter` sur le paramètre.
+- **Piège rencontré :** l'AWS CLI v2 ne sait pas lire `file:///dev/stdin` (« Invalid JSON received ») ; et passer la clé en argument (`--value "$SECRET"`) l'expose dans la liste des processus. D'où un petit script Python (boto3) : la clé reste en mémoire.
+
+### Un traçage qui ne casse jamais l'API
+
+- Erreur de configuration (clé absente, SSM inaccessible) → traçage **désactivé**, avertissement `tracing_disabled`, l'API répond.
+- `flush()` **avant** de répondre : après la réponse, Lambda gèle l'environnement et les traces en attente seraient perdues.
+
+### Tester la confidentialité sans réseau
+
+`tests/test_tracing.py` utilise un **vrai** client LangFuse, mais remplace l'envoi par un **exportateur OpenTelemetry en mémoire** : on lit exactement ce qui serait parti. Un marqueur est glissé dans la question, les extraits et la réponse ; il ne doit apparaître nulle part, et `[masqué]` doit apparaître (preuve que le contenu a été masqué, pas seulement absent). **Contre-épreuve** : masquage désactivé → le test échoue.
+
+### Ce qu'on observe en production (Bedrock toujours suspendu)
+
+Une question → 500 (Bedrock), mais **aucun** `tracing_disabled` : les clés ont été lues dans SSM. Dans LangFuse (API, environnement `dev`) :
+
+```
+CHAIN  rag-api              niveau=ERROR    entrée='[masqué]'
+CHAIN  force_search         niveau=DEFAULT  entrée='[masqué]'  sortie='[masqué]'
+CHAIN  tools                niveau=ERROR    entrée='[masqué]'
+TOOL   search_constitution  niveau=ERROR    entrée='[masqué]'
+« Qui vote la loi » présent : False
+```
+
+La chaîne Lambda → SSM → LangFuse fonctionne, et le masquage tient **en conditions réelles**. (L'ancienne API `/api/public/traces` répond **410 Gone** : passer par le SDK, `api.observations.get_many(fields="core,basic,io,metadata")`.)
+
+### Le refus hors sujet
+
+Prompt : « Si la question ne porte pas sur la Constitution (cuisine, actualité, culture générale…), réponds exactement : « Je ne sais pas : … » ». Nouvelle question `hors-sujet-cuisine` dans `eval_questions.json` (14 questions). Évaluation **locale** (qwen3:8b, Chroma) : tarte tatin → phrase exacte (donc aucune source), question piège « sept ans » toujours corrigée avec l'article 6 ; recherche 11/11, mots-clés 13/14, citations 11/11.
+
+**En attente du rétablissement de Bedrock :** trace d'une réponse réussie (modèle, tokens) et `evaluate.py lambda` sur Haiku avec la nouvelle question.
+
+> **Pièges :**
+> 1. Un test de confidentialité qui passe ne prouve rien tant qu'on ne l'a pas vu **échouer** (contre-épreuve).
+> 2. `data "aws_ssm_parameter"` sur un secret : la valeur entre dans l'état Terraform.
+> 3. Oublier `flush()` dans une Lambda : traces perdues au gel de l'environnement.
+
+> **Exercice :** dans l'interface LangFuse (environnement `dev`), ouvre la dernière trace `rag-api` : repère les étapes, le niveau `ERROR`, et vérifie que chaque entrée affiche `[masqué]`.
+
+---
+
+## Bilan de P5
+
+| Brique | Résultat |
+|---|---|
+| P5.1 | Journaux JSON natifs ; **fuite de confidentialité corrigée** (la question était journalisée via les arguments d'outils) (ADR-0052) |
+| P5.2 | 5 métriques tirées des journaux, 6 alarmes (dont coût Bedrock estimé), SNS, tableau de bord ; **validé par un incident réel** (ADR-0053) |
+| P5.3 | Budget 20 $/mois et **coupe-circuit** automatique qui refuse Bedrock (ADR-0054) |
+| P5.4 | LangFuse en production **sans contenu**, masquage vérifié en production ; règle hors sujet (ADR-0055) |
+
+**Critère de fin :** une erreur provoquée déclenche une alerte ✅ (l'incident Bedrock a déclenché `internal-errors`) ; les traces apparaissent dans LangFuse ✅ (traces d'erreur masquées) ; un seuil budgétaire de test déclenche une alerte ⏳ (test du coupe-circuit au rétablissement de Bedrock).
+
+**Leçon transversale de P5 :** observer, c'est aussi **se relire** : en regardant nos journaux, on a trouvé une fuite de confidentialité ; en regardant nos alarmes, un incident AWS ; en regardant les réponses, un refus mal formulé.
+
+---
+
+## 44. Les tests en attente (Bedrock toujours suspendu)
+
+### Bedrock : toujours suspendu, partout
+
+`Error 002` en eu-west-3, eu-central-1 et us-east-1, pour la génération comme pour les embeddings : la suspension porte sur **le compte**, pas sur une région. Seul le support AWS peut la lever (examen de la vérification du compte).
+
+### Le quota Lambda est rétabli : la couche 3 devient réelle
+
+`get-service-quota` → **1000** (le ticket de P3.1 a abouti). D'où, dans `infra/envs/dev/app/terraform.tfvars` :
+
+```hcl
+reserved_concurrency = 1   # jamais plus d'une question traitée à la fois en dev
+```
+
+**Test :** 6 requêtes signées **simultanées** :
+
+```
+HTTP 500 en 4.3 s   (la seule traitée : échoue sur Bedrock)
+HTTP 429 en 0.2 s   ReservedFunctionConcurrentInvocationLimitExceeded   ×5
+```
+
+Une seule exécution à la fois, les autres refusées **instantanément** et **sans coût** (Bedrock n'est jamais appelé). Et l'alarme de P5.2 a suivi : `rag-dev-lambda-throttles` → **ALARM** (« 5.0 ≥ 1.0 »).
+
+### Le coupe-circuit : un garde-fou qui doit mesurer la consommation brute
+
+Pour le tester, le budget est abaissé temporairement à 0,01 $ (`terraform apply -var monthly_budget_usd=0.01`). Constat : Budgets affiche une dépense réelle de **0,0 $**. Deux raisons :
+1. Budgets ne recalcule la dépense que **quelques fois par jour** (le budget venait d'être créé) : c'est la latence connue du coupe-circuit, observée en vrai ;
+2. par défaut, un budget compte la dépense **après crédits** (`IncludeCredit: true`). Le compte n'en a pas (`aws freetier get-account-plan-state` → 0 $), mais des crédits futurs **masqueraient** la consommation et empêcheraient le coupe-circuit de se déclencher.
+
+**Correction :** `cost_types { include_credit = false, include_refund = false }` : le garde-fou mesure la consommation **brute**.
+
+### Douze heures plus tard : un prérequis caché
+
+Le lendemain, le budget affiche toujours **0,0 $**, et **aucune prévision**. Cost Explorer répond : « Data is not available… If just enabled Cost Explorer, data might not be ingested yet ». Dans la console : « Welcome to AWS Cost Management. Since this is your first visit, it will take some time to prepare your cost and usage data. Please check back in 24 hours ».
+
+**Cost Explorer n'avait jamais été ouvert** : les données de coût du compte n'étaient pas préparées. Or AWS Budgets s'appuie sur ces mêmes données. **Jusqu'ici, la couche 6 était inopérante sans qu'on le sache** : un budget à 20 $ n'aurait jamais rien mesuré, donc jamais rien coupé. C'est précisément ce que le test devait révéler.
+
+Correction : première visite de Cost Explorer (pas d'API pour l'activer), données sous ~24 h ; prérequis ajouté à l'ADR-0054. Le budget reste à 0,01 $ pour terminer le test dès l'arrivée des données (politique attachée, refus IAM, réinitialisation, retour à 20 $).
+
+Autre constat de la nuit : la surveillance lancée en arrière-plan a perdu ses identifiants à l'expiration de la session SSO (4 h). Une tâche longue a besoin d'identifiants qui se renouvellent seuls : c'est ce qu'apportera l'OIDC de la CI (P6).
+
+> **Leçons :**
+> 1. Un garde-fou budgétaire se règle sur ce qu'on **consomme**, pas sur ce qu'on **paie** : les crédits, remboursements et remises ne doivent pas l'aveugler.
+> 2. Un garde-fou **non testé** n'est qu'une hypothèse : sans le test, on aurait cru la couche 6 active alors qu'elle n'avait aucune donnée à surveiller.
+
+---
+
+## 45. P6.1 — GitHub Actions sans clé : l'OIDC
+
+**Code :** [`infra/modules/github-oidc/`](infra/modules/github-oidc/), [`infra/shared/main.tf`](infra/shared/main.tf) · **ADR :** [0056](docs/adr/0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md)
+
+### Le concept : échanger un jeton signé contre un rôle
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub Actions (exécution)
+    participant OIDC as Émetteur OIDC de GitHub
+    participant STS as AWS STS
+    participant AWS as Ressources AWS
+    GH->>OIDC: demande un jeton (permission id-token: write)
+    OIDC-->>GH: jeton signé : aud=sts.amazonaws.com, sub=repo:FestiFete/RAG-LangChain:pull_request
+    GH->>STS: AssumeRoleWithWebIdentity(rôle github-rag-ci-plan, jeton)
+    STS->>STS: signature valide ? aud et sub conformes aux conditions du rôle ?
+    STS-->>GH: identifiants temporaires (1 h au plus)
+    GH->>AWS: terraform plan (lecture seule)
+```
+
+Aucune clé n'est stockée dans GitHub : chaque exécution obtient des identifiants **neufs et courts**. Rien à voler, rien à faire tourner, et pas de session qui expire en pleine nuit (§44).
+
+### La condition `sub` : toute la sécurité est là
+
+Tous les jetons de GitHub Actions, de **tous les dépôts du monde**, sont signés par le même émetteur. Sans condition sur `sub`, n'importe quel dépôt pourrait endosser nos rôles. `sub` décrit le contexte : `repo:<dépôt>:pull_request`, `repo:<dépôt>:environment:dev`, `repo:<dépôt>:ref:refs/heads/main`…
+
+### Deux rôles, deux niveaux de confiance
+
+| | `github-rag-ci-plan` | `github-rag-ci-deploy` |
+|---|---|---|
+| Qui | toute pull request du dépôt | un job dans l'environnement GitHub **protégé** `dev` |
+| Droits | lecture seule, **sauf** les secrets LangFuse (refus explicite) | tout sauf IAM, + IAM sur `rag-*` seulement |
+| Pourquoi | une PR, c'est du code **non encore relu** | le déploiement a passé la revue |
+
+Le nom des rôles de la CI (`github-rag-ci-*`) ne commence **pas** par `rag-` : le déployeur gère les rôles du projet, pas les siens.
+
+### Ce qu'on observe : la simulation IAM
+
+`aws iam simulate-principal-policy` évalue une action **sans l'exécuter** :
+
+| Rôle | Action | Décision |
+|---|---|---|
+| plan | lire `/rag/dev/langfuse/secret-key` | **explicitDeny** |
+| plan | modifier la Lambda | implicitDeny |
+| deploy | modifier la Lambda, pousser une image | allowed |
+| deploy | attacher `AdministratorAccess` à `rag-dev-api` | implicitDeny |
+| deploy | modifier son **propre** rôle | implicitDeny |
+| deploy | politique **en ligne** sur `rag-dev-api` | **allowed** ← risque résiduel |
+
+Ce dernier point est assumé et documenté (ADR-0056) : la parade complète, les **limites de permissions**, sera examinée à l'audit (P7).
+
+> **Pièges :**
+> 1. Oublier la condition `sub` (ou mettre un joker trop large comme `repo:*`).
+> 2. Donner au rôle des PR des droits d'écriture : une PR malveillante modifierait l'infrastructure avant toute revue.
+> 3. `ReadOnlyAccess` lit **aussi** les SecureString : refuser explicitement les secrets.
+> 4. Un script shell avec plusieurs blocs `<<'EOF'` imbriqués : zsh analyse tout avant d'exécuter, et un délimiteur répété coupe le bloc (rien ne s'exécute).
+
+> **Exercice :** console IAM → rôle `github-rag-ci-deploy` → *Trust relationships* : repère `aud` et `sub`. Puis simule toi-même `iam:AttachRolePolicy` avec la clé de contexte `iam:PolicyARN` = `arn:aws:iam::aws:policy/AdministratorAccess`.
+
+---
+
+## 46. P6.2 — Le workflow des pull requests
+
+**Code :** [`.github/workflows/pull-request.yml`](.github/workflows/pull-request.yml), [`infra/modules/github-oidc/`](infra/modules/github-oidc/) · **ADR :** [0057](docs/adr/0057-ci-workflow-des-pull-requests-pre-commit-et-plan-par-couche.md) · **PR :** #1
+
+### Le concept : vérifier avant la revue humaine
+
+```mermaid
+flowchart LR
+    PR["Pull request<br/>vers develop ou main"] --> C["Contrôles<br/>pre-commit --all-files"]
+    PR --> M["Plan × 5 couches<br/>(en parallèle)"]
+    M --> O["OIDC → github-rag-ci-plan<br/>(lecture seule)"]
+    O --> P["terraform plan -lock=false<br/>-detailed-exitcode"]
+    P --> K["Commentaire par couche<br/>mis à jour à chaque commit"]
+```
+
+- **Mêmes contrôles qu'au poste** : la CI lance `pre-commit`, le même fichier que le hook local. Une seule définition, pas deux qui divergent.
+- **Un plan par couche** : chaque couche a son état (ADR-0027), donc son plan, et une couche en erreur n'arrête pas les autres (`fail-fast: false`).
+- **`-detailed-exitcode`** : 0 = rien à faire, 2 = changements, 1 = erreur. Seul 1 fait échouer le job ; des changements sont une information, pas une faute.
+- **`-lock=false`** : le rôle ne peut pas écrire le verrou dans le bucket d'état ; un plan ne modifie pas l'état.
+- **Actions figées par SHA** : `actions/checkout@v7` est une étiquette que son auteur peut déplacer vers un autre code ; un SHA de commit, non.
+
+### Ce qu'on a observé : trois exécutions pour arriver au vert
+
+| Exécution | Échec | Cause | Correction |
+|---|---|---|---|
+| 1 | OIDC refusé (×5) | Sujet **immuable** : `repo:FestiFete@1170742/RAG-LangChain@1425609029:pull_request` | Le module construit ce sujet (`github_repository_ids`) |
+| 1 | `validate` : fichiers modifiés | Verrous avec la seule empreinte `darwin_arm64` | `terraform providers lock -platform=…` (3 plateformes) |
+| 1 | checkov : 37 échecs (0 en local) | checkov **Homebrew** : contrôles de graphe absents | checkov **PyPI** au poste ; 49 exceptions motivées |
+| 2 | Disque plein | 14 × 775 Mo de fournisseur AWS | `TF_PLUGIN_CACHE_DIR` : une copie partagée |
+| 2 | Plan data/edge : `AccessDenied` | `ReadOnlyAccess` ignore S3 Vectors et les forfaits CloudFront | Politique `read-recent-services` |
+| 3 | ✅ 6 jobs verts | | |
+
+Résultat de la 3ᵉ exécution, comme prévu : 4 couches « aucun changement », `observability` « 0 to add, **1 to change** » avec `limit_amount = "0.01" -> "20"`. C'est le budget laissé à 0,01 $ pour le test du coupe-circuit (§44) : **le plan rend visible un écart entre le code et le compte**.
+
+### Le sujet immuable
+
+Avec `repo:<propriétaire>/<nom>`, la confiance porte sur un **nom**. Si le dépôt est supprimé puis recréé sous ce nom, par toi ou par quelqu'un qui récupère le nom, le nouveau dépôt hérite de l'accès. Le sujet immuable ajoute les **identifiants numériques**, qui ne sont jamais réattribués :
+
+```bash
+gh api repos/FestiFete/RAG-LangChain/actions/oidc/customization/sub
+# {"use_immutable_subject":true,"sub_claim_prefix":"repo:FestiFete@1170742/RAG-LangChain@1425609029"}
+```
+
+### Un outil local plus faible que la CI, sans le savoir
+
+Même version de checkov (3.3.20), résultats différents : le paquet Homebrew n'exécutait aucun contrôle de **graphe** (ceux qui relient plusieurs ressources, comme « ce bucket a-t-il une configuration de cycle de vie ? »). Aucun message, aucun avertissement : seulement **205 contrôles au lieu de 238**. Les risques étaient bien acceptés, mais en commentaire ; ils sont maintenant des exceptions `checkov:skip=<id>:<raison>` posées **à côté de la ressource**.
+
+> **Pièges :**
+> 1. Copier le format `repo:<propriétaire>/<nom>` d'un tutoriel sans vérifier le réglage du dépôt : c'est le jeton réel qui fait foi.
+> 2. Des fichiers de verrouillage générés sur un seul système : la CI (Linux) les modifie et le contrôle échoue.
+> 3. Croire que `ReadOnlyAccess` lit tout : la politique gérée par AWS a du retard sur les nouveaux services.
+> 4. Une action IAM mal orthographiée est **ignorée sans erreur** : `aws accessanalyzer validate-policy` la détecte (ici `pricingplanmanager:ListTagsForResource`, qui n'existe pas).
+> 5. Comparer deux outils « de même version » sans comparer **le nombre de contrôles exécutés**.
+
+> **Exercice :** sur une branche, change la valeur par défaut de `daily_cost_threshold_usd` dans `infra/envs/dev/observability/variables.tf`, pousse et ouvre une PR : observe quel commentaire change, et vérifie qu'il est **mis à jour** (pas dupliqué) quand tu pousses un second commit. Puis ferme la PR sans la fusionner.
+
+---
+
+## 47. P6.3 — Déployer en dev, et laisser le garde-fou dire non
+
+**Code :** [`.github/workflows/deploy-dev.yml`](.github/workflows/deploy-dev.yml), [`scripts/apply-layer.sh`](scripts/apply-layer.sh), [`evaluate.py`](evaluate.py) (`--gate`) · **ADR :** [0058](docs/adr/0058-ci-deploiement-en-dev-gitops-garde-fou-qualite.md) · **PR :** #2
+
+### Le concept : GitOps, le dépôt dit ce qui tourne
+
+```mermaid
+flowchart LR
+    F["Fusion d'une PR<br/>dans develop"] --> I["Image<br/>image_tag de terraform.tfvars<br/>construite si absente (ARM)"]
+    I --> T["Terraform<br/>data → app → edge<br/>plan enregistré puis appliqué"]
+    T --> E{"Garde-fou<br/>evaluate.py lambda --gate"}
+    E -- "scores ≥ seuils" --> OK["✅ candidat à la prod (P6.4)"]
+    E -- "sinon" --> KO["❌ promotion bloquée"]
+```
+
+- **On ne déploie pas « le dernier commit »** : on déploie ce que le dépôt **désigne**. Changer `image_tag` dans un commit, c'est demander le déploiement d'une autre image ; revenir en arrière, c'est un `git revert`.
+- **Plan enregistré** (`plan -out`, puis `apply <fichier>`) : ce qui est appliqué est exactement ce qui a été affiché, même si le code ou le compte bouge entre les deux.
+- **Environnement GitHub `dev`** : seul `develop` peut y entrer, et seul un job de cet environnement peut endosser le rôle de déploiement (`sub = …:environment:dev`). Une PR ou une autre branche ne déploie rien.
+
+### Le garde-fou : un test qui peut échouer
+
+Une évaluation qui **affiche** des scores n'arrête rien. Le garde-fou les compare à des seuils et rend un **code de sortie** : 0 = on continue, 1 = on s'arrête. C'est ce code que la CI lit.
+
+| Mesure | Seuil | Référence (P3.5) |
+|---|---|---|
+| Réponses en erreur | 0 | 0 |
+| Bonne page transmise | ≥ 90 % | 100 % |
+| Mots-clés présents | ≥ 85 % | 100 % |
+| Citations correctes | ≥ 90 % | 100 % |
+
+La marge absorbe le léger non-déterminisme du LLM ; une vraie régression (mauvais découpage, mauvais modèle, prompt cassé) passe largement dessous.
+
+### Ce qu'on a observé : la 1ʳᵉ exécution
+
+| Job | Durée | Résultat |
+|---|---|---|
+| Image (ARM64) | 9 s | ✅ `d2613f048540` déjà dans ECR : rien à construire |
+| Terraform | 44 s | ✅ data, app, edge : aucun changement, rien appliqué, pas d'invalidation |
+| Évaluation | 34 s | ❌ 14/14 HTTP 500 → code de sortie 1 |
+
+Les journaux de la Lambda contiennent l'erreur Bedrock « Error 002 » (compte suspendu) : **le déploiement est sain, le service ne l'est pas**, et le garde-fou le dit. Un workflow rouge n'est pas un échec de la CI : c'est la CI qui fait son travail.
+
+> **Pièges :**
+> 1. Une évaluation sans code de sortie : la CI reste verte quelle que soit la qualité.
+> 2. `tee` dans une étape sans `set -o pipefail` : le code de sortie est celui de `tee` (0), l'échec disparaît.
+> 3. `plan` puis `apply` sans fichier de plan : l'apply recalcule, et peut faire autre chose que ce qu'on a relu.
+> 4. Interrompre un apply (`cancel-in-progress: true`) : l'état et le verrou peuvent rester incohérents.
+> 5. Construire « HEAD » quand le dépôt désigne une autre image : ce qui tourne ne correspond plus à rien de lisible.
+
+> **Exercice :** dans `evaluate.py`, monte provisoirement le seuil `mots_cles` à `1.01`, puis lance `uv run python -c "import evaluate as e; print(e.gate({'recherche':1,'mots_cles':1,'citations':1,'erreurs':0}))"` : qu'affiche le garde-fou, et pourquoi un seuil > 100 % est-il un test utile du garde-fou lui-même ? Remets ensuite `0.85`.
+
+---
+
+## 48. Le coupe-circuit testé de bout en bout
+
+**ADR :** [0054](docs/adr/0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md) · suite du §42 et du §44
+
+Le 2026-10-21, les données de coût sont arrivées (Cost Explorer ouvert la veille) : **0,66 $** dépensés ce mois-ci, pour un budget abaissé à **0,01 $**. Chaque maillon a été vérifié :
+
+| Maillon | Observation |
+|---|---|
+| Mesure | budget : dépense réelle 0,664 $ (= Cost Explorer : 0,6638 $) |
+| Déclenchement | action `APPLY_IAM_POLICY` : `EXECUTION_SUCCESS` |
+| Notification | e-mail d'AWS Budgets reçu (SNS `rag-dev-alerts`) |
+| Effet | `rag-dev-deny-bedrock` attachée à `rag-dev-api` |
+| Résultat | Lambda : `AccessDeniedException … explicit deny in an identity-based policy: …rag-dev-deny-bedrock` |
+| Remise en état | budget → 20 $, **puis** `RESET_BUDGET_ACTION` → `STANDBY`, politique détachée, « No changes » |
+| Retour | Lambda : de nouveau la seule erreur Bedrock « Error 002 » (compte suspendu) |
+
+Remarque : la Lambda était **déjà** bloquée par la suspension de Bedrock. Le refus IAM est pourtant apparu : IAM décide **avant** que la requête n'atteigne Bedrock. Un refus explicite l'emporte sur tout.
+
+### L'ordre compte
+
+L'action est **automatique** : elle se déclenche dès que la dépense dépasse la limite. Réinitialiser l'action alors que le budget vaut encore 0,01 $ (pour 0,66 $ dépensés) la redéclencherait aussitôt. On remonte donc **d'abord** la limite, **ensuite** on réinitialise.
+
+> **Pièges :**
+> 1. Un coupe-circuit jamais déclenché n'est pas un coupe-circuit : sans ce test, l'absence de données de coût (§44) serait passée inaperçue.
+> 2. Réinitialiser avant de remonter le budget : l'action se redéclenche, la Lambda reste coupée.
+> 3. Oublier de remettre la limite : le budget à 0,01 $ couperait Bedrock dès le premier centime du mois suivant.
+
+> **Exercice :** dans la console *Budgets* → `rag-dev-monthly` → onglet *Alerts* puis *Actions* : retrouve l'historique de l'exécution (date, `EXECUTION_SUCCESS`, puis `RESET`). Quel délai sépare le franchissement du seuil de l'exécution de l'action ?
+
+---
+
+## 49. P6.5 — Des dépendances figées, mais pas oubliées
+
+**Code :** [`.github/dependabot.yml`](.github/dependabot.yml), [`.pre-commit-config.yaml`](.pre-commit-config.yaml) (hook `pip-audit`), [`deploy-dev.yml`](.github/workflows/deploy-dev.yml) (job Image) · **ADR :** [0059](docs/adr/0059-dependances-a-jour-et-sures-dependabot-pip-audit.md)
+
+### Le concept : figer ET suivre
+
+Figer les versions rend chaque construction **reproductible**. Le revers : une version figée ne bouge plus, même quand une faille y est publiée. Il faut donc deux outils complémentaires :
+
+| Outil | Question posée | Quand |
+|---|---|---|
+| `pip-audit` (hook pre-commit) | « Une de nos bibliothèques **de production** a-t-elle une faille connue ? » | à chaque modification de `uv.lock`, et dans chaque PR |
+| Alertes Dependabot | « Une faille vient d'être publiée sur une dépendance, quel que soit son groupe ? » | en continu |
+| Mises à jour Dependabot | « Une version plus récente existe-t-elle ? » | chaque semaine, après **7 jours** de délai |
+
+Le délai (`cooldown`) est une protection de la chaîne d'approvisionnement : une version piégée publiée sur un registre est souvent détectée et retirée en quelques jours. Les correctifs de **sécurité**, eux, n'attendent pas.
+
+### Ce qu'on a observé : une faille réelle dès le premier lancement
+
+```text
+certifi 2026.7.22  PYSEC-2026-4320 (GHSA-6q48-6c7w-9gw2)  corrigé en 2026.10.19
+```
+
+`certifi` fournit la liste des autorités de certification auxquelles Python fait confiance. Elle contenait une racine dont **huit intermédiaires ont des clés privées compromises** : avec l'une d'elles, un attaquant placé sur le réseau peut présenter un certificat « valide » pour n'importe quel site, et lire le trafic TLS. Dans notre image, `httpx` (LangChain, LangFuse) s'appuie sur `certifi`.
+
+Correction : `uv lock --upgrade-package certifi`. Contre-épreuve : le hook **échoue** sur l'ancien `uv.lock` et **passe** sur le nouveau.
+
+### Construire, puis désigner
+
+Une PR ne peut désigner (`image_tag`) qu'une image **qui existe déjà** : le plan de la couche `app` lit son empreinte dans ECR. D'où deux temps :
+
+```mermaid
+flowchart LR
+    A["PR 1 : modifie uv.lock<br/>(ou Dockerfile, src/rag_app)"] -->|fusion| B["deploy-dev construit<br/>l'image du commit fusionné"]
+    B --> C["PR 2 : image_tag = ce commit<br/>(plan app : nouvelle empreinte)"]
+    C -->|fusion| D["deploy-dev applique<br/>et évalue"]
+```
+
+La PR 2 est minuscule (une ligne), mais c'est elle qui **décide** du déploiement, et son plan montre l'empreinte qui va changer.
+
+### La branche par défaut
+
+Dependabot lit sa configuration sur la branche **par défaut** du dépôt. C'était `main`, restée au commit initial : le fichier aurait été ignoré sans aucun message. La branche par défaut est maintenant `develop` ; `main` sera la branche des versions de prod (P6.4).
+
+> **Pièges :**
+> 1. Figer sans suivre : la reproductibilité devient de l'obsolescence.
+> 2. Croire que l'analyse d'ECR suffit : elle ne voit que les paquets du système, pas les bibliothèques Python.
+> 3. Une configuration Dependabot sur une autre branche que la branche par défaut : ignorée, sans erreur.
+> 4. Désigner une image dans la PR qui la crée : le plan échoue, l'image n'existe pas encore.
+> 5. Fusionner automatiquement les mises à jour : une mise à jour change le code exécuté.
+
+> **Exercice :** onglet *Security* du dépôt → *Dependabot alerts* : y a-t-il des alertes sur les groupes `local` ou `lab`, que `pip-audit` (production seule) ne voit pas ? Puis *Insights* → *Dependency graph* → *Dependabot* : vérifie que les cinq écosystèmes apparaissent, avec la date de leur dernière vérification.
+
+---
+
+### Ce qu'on a observé : Dependabot dès les premières minutes
+
+| PR | Auteur | Contenu | Suite |
+|---|---|---|---|
+| #4 | nous | certifi corrigé (trouvé par `pip-audit`), Dependabot, hook | fusionnée → image `537a58fef362` construite |
+| #5 | Dependabot (sécurité) | la **même** correction de certifi | **fermée** : doublon, et verrou réécrit dans un format plus ancien (`revision` 5 → 3) |
+| #6 | Dependabot (images) | uv 0.13.4 (même autorité compromise, embarquée dans uv), nouvelle base AWS | empreintes vérifiées contre les registres, fusionnée → image `15d3e81d86af` |
+| #7 | nous | `image_tag = "15d3e81d86af"` | plan : 1 changement (`image_uri`) → fusionnée → Lambda sur `sha256:ef6b023e…` |
+
+Trois leçons :
+- **un outil n'est pas infaillible** : la PR de sécurité était juste sur le fond, mais elle dégradait le verrou. On relit une PR de robot comme une autre ;
+- **le délai de 7 jours ne s'applique pas aux images** de ces registres (« no publication date was available ») : on vérifie l'empreinte nous-mêmes (`docker buildx imagetools inspect public.ecr.aws/lambda/python:3.13`) ;
+- **une nouvelle image de base ne veut pas dire moins de failles** : le scan ECR est resté à 12 élevées. On mesure au lieu de supposer.
+
+On a regroupé deux correctifs en **un seul déploiement** : la #7 visait d'abord `537a58fef362`, puis a été mise à jour vers `15d3e81d86af` après la fusion de la #6.
+
+---
+
+*P6 est terminé (hors garde-fou vert, en attente de Bedrock).*
+
+## 50. P7.0 — L'audit Well-Architected, avant de dupliquer
+
+**Rapport :** [`docs/audit/2026-10-21/`](docs/audit/2026-10-21/README.md)
+
+### Le concept : auditer avant de copier
+
+La prod réutilisera les modules de dev. Un défaut trouvé **avant** la copie se corrige une fois ; **après**, deux fois, et la prod en souffre entre-temps. D'où l'ordre choisi : audit, corrections, puis prod.
+
+### La méthode : douze regards indépendants
+
+| Étape | Ce qui se passe |
+|---|---|
+| Contexte partagé | inventaire du dépôt et scanners lancés **une fois** (checkov, tflint, pip-audit, pytest…) |
+| 12 auditeurs en parallèle | un par dimension : les 6 piliers Well-Architected + architecture, Terraform, modularité, découplage, scalabilité, maintenabilité |
+| Grille pondérée | chaque critère : *Met* (1), *Partial* (0,5), *Missing* (0) ; **pas de preuve (`fichier:ligne`) = pas de crédit** |
+| Consolidation | note globale pondérée (sécurité ×1,5, fiabilité ×1,3), dédoublonnage, feuille de route |
+| Plafonnement | un seul constat *Critical* plafonnerait la maturité à 2/5, quelle que soit la moyenne |
+
+### Ce qu'on a observé
+
+**77/100, maturité 4**, aucun *Critical*. Forts : coûts (89), scalabilité (91), Terraform (85). Faibles : fiabilité (65), modularité (65), excellence opérationnelle (68).
+
+Le seul *High* (SEC-F1) était **déjà écrit dans un ADR** comme « risque résiduel » (ADR-0056) — mais sous-estimé : avec `CreateRole` et `PutRolePolicy` sur `rag-*`, la CI peut créer un rôle administrateur, et détacher le coupe-circuit. Un risque documenté n'est pas un risque traité.
+
+Beaucoup de constats se recoupent : 94 constats bruts, **15 thèmes**. Le même défaut (par exemple des délais SDK de 60 s pour une Lambda de 30 s) est vu par la fiabilité, la performance, le découplage et la scalabilité : c'est le signe d'un vrai problème.
+
+> **Pièges :**
+> 1. Un scanner vert n'est pas un audit : checkov passait à 251/0, l'audit a trouvé 94 constats.
+> 2. Additionner les constats de chaque dimension : un même défaut serait compté quatre fois.
+> 3. Un risque accepté dans un ADR reste un constat s'il est réel ; seule sa sévérité tient compte du contexte.
+> 4. Auditer sans preuve : « je crois que… » ne vaut aucun point.
+
+> **Exercice :** ouvre [`docs/audit/2026-10-21/08-terraform.md`](docs/audit/2026-10-21/08-terraform.md), constat TF-F2 (le bloc `import`). Explique en une phrase ce qui se passerait si l'on copiait `infra/envs/dev/edge` vers `infra/envs/prod/edge` sans le supprimer.
+
+---
+
+*P7.0 terminé.*
+
+## 51. P7.1a — Borner ce que la CI peut donner : la limite de permissions
+
+**Code :** [`infra/modules/github-oidc/main.tf`](infra/modules/github-oidc/main.tf), [`infra/shared/main.tf`](infra/shared/main.tf) · **ADR :** [0060](docs/adr/0060-limite-de-permissions-des-roles-geres-par-la-ci.md) · **Constat d'audit :** SEC-F1
+
+### Le problème : qui peut créer des rôles peut tout faire
+
+Donner à la CI le droit de créer des rôles et d'y écrire des politiques, c'est lui donner le droit de créer un administrateur. Le préfixe `rag-*` ne change rien : `rag-x` avec `*:*` reste un administrateur.
+
+### Le concept : un plafond posé sur chaque rôle
+
+```mermaid
+flowchart LR
+    I["Politiques du rôle<br/>(ce qu'il demande)"] --> E{"Droits effectifs<br/>= intersection"}
+    L["Limite de permissions<br/>(le plafond)"] --> E
+    E --> R["Ce que le rôle peut vraiment faire"]
+```
+
+Une **limite de permissions** ne donne aucun droit : elle plafonne. Même avec `*:*`, un rôle qui porte la limite ne peut faire que ce qu'elle autorise. Il reste à **forcer** la CI à poser la limite : c'est la condition `iam:PermissionsBoundary` sur `CreateRole`, `PutRolePolicy` et les autres actions qui donnent des droits. Sans la limite, la requête est refusée.
+
+### Ce qu'on a observé : la simulation IAM
+
+| Cas | Décision |
+|---|---|
+| créer un rôle sans limite | implicitDeny |
+| créer `rag-prod-api` avec la limite | **allowed** |
+| créer `rag-evil` avec la limite | implicitDeny (seuls les `rag-*-api`) |
+| poser `AdministratorAccess` comme limite | implicitDeny |
+| retirer la limite, détacher ou réécrire le coupe-circuit, modifier le budget | **explicitDeny** |
+| déployer la Lambda, poser la limite sur `rag-dev-api` | allowed |
+
+17/17 conformes. Et un rôle « `*:*` » plafonné par la limite : IAM, état Terraform, budgets, Lambda → refusés ; Bedrock, vecteurs, clés LangFuse → autorisés (les besoins de la Lambda, rien de plus).
+
+**La simulation a montré un trou de la première version.** La CI pouvait encore créer un rôle `rag-evil` limité, mais **hors du coupe-circuit**, qui ne protège que `rag-dev-api`. Correction : la CI ne gère plus que les rôles `rag-*-api`.
+
+> **Pièges :**
+> 1. Nommer la limite avec le préfixe que la CI gère : elle pourrait la réécrire.
+> 2. Oublier d'interdire `DeleteRolePermissionsBoundary` : la limite s'enlève.
+> 3. Une action qui n'existe pas (`budgets:DeleteBudget`) est ignorée sans erreur ; Access Analyzer la signale.
+> 4. Croire qu'un refus est total : la condition ne s'applique pas à `UpdateAssumeRolePolicy` (risque résiduel, borné par la limite et le coupe-circuit).
+
+> **Exercice :** avec `aws iam simulate-custom-policy`, simule une politique `*:*` plafonnée par la limite (récupère-la avec `aws iam get-policy-version`), pour `s3:ListAllMyBuckets` puis pour `bedrock:InvokeModel`. Lequel est autorisé, et pourquoi ?
+
+---
+
+Vérifié après le déploiement par la CI : la limite est posée sur `rag-dev-api`, la Lambda écrit toujours ses journaux, et Bedrock répond « Error 002 » (compte suspendu), pas `AccessDenied` : la limite laisse passer l'appel.
+
+## 52. P7.1b — Ce qui vaut pour tout le compte va dans la couche de compte
+
+**Code :** [`infra/account/`](infra/account/) · **ADR :** [0061](docs/adr/0061-couche-de-compte-budget-et-coupe-circuit-pour-tous-les-environnements.md) · **Constats d'audit :** ARC-F2, MOD-F7, TF-F4
+
+### Le concept : la portée d'une ressource décide de sa couche
+
+| Portée | Couche | Exemples |
+|---|---|---|
+| le compte entier | `infra/account` | budget, coupe-circuit |
+| partagé entre environnements | `infra/shared` | registre d'images, OIDC, limite de permissions |
+| un environnement | `infra/envs/<env>/*` | Lambda, index, CloudFront, alarmes |
+
+Le budget porte sur **tout** le compte : déclaré dans la couche dev, il aurait été recopié avec elle pour la prod, ce qui donne deux budgets de compte et deux coupe-circuits, chacun aveugle à l'autre environnement.
+
+### L'ordre de la bascule : jamais sans protection
+
+1. créer le nouveau budget et le nouveau coupe-circuit (`infra/account`) ;
+2. **ensuite** supprimer les anciens (`envs/dev/observability`).
+
+Dans l'ordre inverse, le compte serait resté quelques minutes sans coupe-circuit.
+
+### Ce qu'on a observé
+
+- Le nouveau budget affiche aussitôt la dépense du mois (0,664 $) : AWS la **recalcule** à partir des données de coût, et la recréation n'a rien perdu.
+- Rôles protégés lus dans les contrats (`/rag/dev/api/role-name`) : il suffira d'ajouter `"prod"` à `environments`.
+- La CI ne peut ni détacher `rag-account-deny-bedrock`, ni modifier le budget (`explicitDeny`, motifs de l'ADR-0060).
+- Nouveau sujet SNS : il faut **confirmer l'abonnement**. Tant que c'est `PendingConfirmation`, aucune alerte n'arrive.
+
+> **Pièges :**
+> 1. Mettre une ressource de compte dans une couche d'environnement : la copie de la couche la duplique.
+> 2. Supprimer l'ancienne protection avant de créer la nouvelle.
+> 3. Oublier de confirmer l'abonnement e-mail : les alertes partent dans le vide.
+
+> **Exercice :** ajoute `"prod"` à `environments` dans `infra/account/variables.tf` et lance `terraform plan` : quelle erreur obtiens-tu, et pourquoi est-ce une bonne chose avant que la prod existe ? Annule ensuite la modification.
+
+---
+
+*P7.1 terminé.*
+
+## 53. P7.2a — Une copie qui se trahit d'elle-même
+
+**Code :** [`scripts/check_layer_identity.py`](scripts/check_layer_identity.py) · **ADR :** [0062](docs/adr/0062-identite-des-couches-verifiee-cle-d-etat-environnement-imports.md) · **Constats d'audit :** TF-F1, TF-F2
+
+### Le danger : une copie silencieusement fausse
+
+Copier `envs/dev/app` vers `envs/prod/app` est le geste prévu pour créer la prod. Mais trois lignes y gardent l'identité de dev, et **Terraform ne dit rien** :
+
+| Ligne copiée | Effet en prod |
+|---|---|
+| `key = "dev/app/terraform.tfstate"` | le plan de prod lit l'**état de dev** et propose de remplacer `rag-dev-api` par `rag-prod-api` |
+| `default = "dev"` (environnement) | la prod lit et écrit les contrats `/rag/dev/*` |
+| bloc `import` (abonnement CloudFront de dev) | deux états gèrent la même ressource |
+
+### Le concept : l'identité se déduit du chemin
+
+Le dossier dit déjà tout : `infra/envs/prod/app`, c'est l'environnement `prod` et la couche `app`. Le contrôle compare ce que disent les fichiers à ce que dit le chemin, et refuse le commit s'ils divergent.
+
+### Ce qu'on a observé : la contre-épreuve
+
+Sur une copie du dépôt, `envs/dev` recopié tel quel vers `envs/prod` donne :
+
+```text
+❌ infra/envs/prod/app/backend.tf : clé d'état « dev/app/terraform.tfstate », attendu « prod/app/terraform.tfstate »
+❌ infra/envs/prod/app/terraform.tfvars : environment = « dev », attendu « prod »
+… (8 erreurs, code de sortie 1)
+```
+
+Et sur le dépôt actuel, avant correction, le contrôle a trouvé les 9 défauts existants, dont le bloc `import` oublié depuis P4.3.
+
+> **Pièges :**
+> 1. Une valeur par défaut « commode » (`default = "dev"`) devient une erreur silencieuse dès qu'on copie.
+> 2. Un bloc `import` laissé « comme trace » reste du code actif : recopié, il agit.
+> 3. Un contrôle qui n'a jamais échoué ne prouve rien : on le fait échouer exprès (contre-épreuve).
+
+> **Exercice :** dans `infra/envs/dev/edge/terraform.tfvars`, remplace `"dev"` par `"prod"`, puis lance `python3 scripts/check_layer_identity.py`. Que dit-il, et pourquoi Terraform, lui, n'aurait rien signalé ? Remets `"dev"`.
+
+---
+
+## 54. P7.2b — Ce qui se recopie doit être mince
+
+**Code :** [`infra/layers/`](infra/layers/), [`infra/modules/contract-publish/`](infra/modules/contract-publish/), [`infra/modules/contract-read/`](infra/modules/contract-read/) · **ADR :** [0063](docs/adr/0063-modules-de-couche-et-contrats-ssm-factorises.md)
+
+### Le concept : séparer la logique des valeurs
+
+```mermaid
+flowchart LR
+    subgraph envs["infra/envs/&lt;env&gt;/app (mince, recopiée)"]
+        V["backend · fournisseurs<br/>environment · image_tag · réservation"]
+    end
+    subgraph layers["infra/layers/app (unique)"]
+        L["contrats lus · ARN Bedrock<br/>variables RAG_* · contrat publié"]
+    end
+    V -->|valeurs| L
+    L --> M["modules/rag-api<br/>modules/contract-*"]
+```
+
+Ce qui **diffère** entre dev et prod (l'identité, quelques valeurs) reste dans la racine. Ce qui doit être **identique** (toute la logique) n'existe qu'une fois. Recopier une racine, c'est recopier 15 lignes de valeurs, pas 100 lignes de câblage.
+
+### Déplacer sans recréer : `moved`
+
+Passer `module.api` dans `module.layer.module.api` change l'**adresse** de chaque ressource dans l'état. Sans précaution, Terraform verrait « une Lambda disparaît, une autre apparaît » et proposerait de détruire puis recréer. Le bloc `moved` lui dit « c'est la même » :
+
+```hcl
+moved {
+  from = module.api
+  to   = module.layer.module.api
+}
+```
+
+### Ce qu'on a observé
+
+| Couche | Plan |
+|---|---|
+| data | 7 déplacés · 0 à ajouter, modifier ou détruire |
+| app | 10 déplacés · 0 |
+| edge | 20 déplacés · 0 (après correction, voir ci-dessous) |
+| observability | 12 déplacés · 0 |
+| shared, account | 6 et 3 déplacés · 0 |
+
+**La première version d'`edge` modifiait 3 fichiers de la page.** Le chemin source passait de `./../../../../web/app.js` à `../../../layers/edge/../../../web/app.js` : c'était le même fichier, mais un chemin texte différent, donc une republication et une invalidation inutiles. Correction : `path.root` au lieu de `path.module`. Lire chaque « update » d'un plan de refactorisation, c'est ce qui l'a révélé.
+
+> **Pièges :**
+> 1. Refactoriser sans `moved` : destruction et recréation, ou deux ressources en conflit de nom.
+> 2. `path.module` et `path.root` ne désignent plus le même dossier une fois la logique déplacée dans un module.
+> 3. Un module qui attend un fournisseur à alias ne passe pas `terraform validate` seul : on le valide à travers sa racine.
+> 4. Un plan « 0 to change » n'est vrai qu'après avoir lu les « will be updated » : un refactoring doit être **neutre**.
+
+> **Exercice :** dans `infra/envs/dev/data`, commente provisoirement le bloc `moved` du module `vector_store` et lance `terraform plan`. Combien de ressources Terraform propose-t-il de détruire, et lesquelles ? Remets le bloc.
+
+---
+
+## 55. P7.3 — Échouer vite, et dire pourquoi
+
+**Code :** [`src/rag_app/errors.py`](src/rag_app/errors.py), [`providers.py`](src/rag_app/providers.py) (`aws_client_config`), [`handler.py`](src/rag_app/handler.py) · **ADR :** [0064](docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md)
+
+### Le concept : une erreur, une cause, une réponse
+
+| Ce qui se passe | Réponse | Qui doit agir ? |
+|---|---|---|
+| la question est vide ou trop longue | **400** + message | le visiteur |
+| Bedrock limité, lent, indisponible, ou en pause | **503** + `Retry-After` | personne : réessayer plus tard |
+| un défaut du code ou de la configuration | **500**, sans détail | l'exploitant (alarme) |
+
+Avant, tout ce qui n'était pas un 400 donnait un 500. Une limitation passagère de Bedrock et un vrai bogue se ressemblaient, pour le visiteur comme dans les alarmes.
+
+### Échouer vite : les délais
+
+Sans réglage, botocore attend **60 s** une réponse, puis réessaie. Notre Lambda s'arrête à **30 s**, et en dev elle n'a qu'**une** exécution : un seul appel bloqué occupait la démo pour tout le monde. Avec 3 s de connexion, 10 s de lecture et 2 tentatives au plus, un appel en panne échoue en quelques secondes, et la place se libère.
+
+### Le piège caché : `ValueError` pour deux choses différentes
+
+`ValueError` signalait une question invalide, mais aussi une **configuration** invalide (`RAG_S3_VECTOR_BUCKET est obligatoire…`). Le gestionnaire renvoyait alors ce message interne en 400, au visiteur. Une exception dédiée (`BadRequest`) sépare les deux. Le test l'a prouvé par contre-épreuve : avec l'ancien `except ValueError`, il échoue.
+
+### Ne pas perdre l'alerte
+
+Une panne de Bedrock passait par `internal_error`, donc par son alarme. Classée en 503, elle n'y passerait plus : sans précaution, **on aurait perdu l'alerte** en croyant améliorer les choses. D'où le journal `upstream_unavailable`, et sa métrique et son alarme dédiées.
+
+> **Pièges :**
+> 1. Garder les délais par défaut d'un SDK : ils sont pensés pour un script, pas pour une fonction de 30 s.
+> 2. Utiliser une exception générique comme signal métier (`ValueError` = « erreur du visiteur »).
+> 3. Reclasser une erreur sans déplacer l'alarme qui la surveillait.
+> 4. Laisser la télémétrie (`flush()`) pouvoir faire échouer la réponse qu'elle observe.
+
+> **Exercice :** dans `tests/test_errors.py`, ajoute le cas `client_error("ModelNotReadyException")`. Quel `reason` et quel `Retry-After` attends-tu ? Lance `uv run pytest tests/test_errors.py -q` pour vérifier.
+
+---
+
+### Vérifié en conditions réelles (image `5aebb2f0027e`)
+
+Par CloudFront, comme un visiteur, avec Bedrock toujours suspendu :
+
+```text
+HTTP/2 503
+retry-after: 3600
+{"error": "Le service est en pause. Réessayez plus tard.", "request_id": "…"}
+```
+
+Dans les journaux : `upstream_unavailable` (`reason: paused`, `errorCode: ValidationException`), et **plus aucun** `internal_error`.
+
+## 56. P7.4 — Évaluer une version avant de la servir
+
+**Code :** [`infra/modules/rag-api/main.tf`](infra/modules/rag-api/main.tf) (`publish`, alias `live`), [`scripts/lambda-release.sh`](scripts/lambda-release.sh) · **ADR :** [0065](docs/adr/0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md)
+
+### Le concept : version, alias, bascule
+
+```mermaid
+flowchart LR
+    A["terraform apply<br/>(nouvelle image)"] --> V["version N publiée<br/>(pas encore servie)"]
+    V --> E{"évaluation de N<br/>appel par son numéro"}
+    E --> P["alias live → N<br/>(Function URL, CloudFront)"]
+    P -. "retour arrière :<br/>live → N-1" .-> R["version N-1"]
+```
+
+- Une **version** est un instantané immuable (image et configuration), numéroté.
+- Un **alias** est un nom qui pointe vers une version ; le déplacer change ce que voient les visiteurs, en quelques secondes.
+- La Function URL sert l'alias `live` : ce n'est plus `terraform apply` qui met en service, c'est la **bascule**.
+
+### Pourquoi Terraform ne déplace pas l'alias
+
+Si Terraform suivait la dernière version, l'alias basculerait **pendant l'apply**, avant l'évaluation : on retomberait dans le problème. `ignore_changes = [function_version]` lui fait créer l'alias, puis l'oublier. C'est la CI qui le déplace, après l'évaluation.
+
+### Dev et prod : même mécanisme, politique différente
+
+| | Évaluation | Bascule |
+|---|---|---|
+| dev | avant la bascule | **toujours** (le workflow reste rouge si l'évaluation échoue) |
+| prod (P7.5) | avant la bascule | **seulement si vert** |
+
+> **Pièges :**
+> 1. Laisser l'outil de déploiement déplacer l'alias : la mise en service précède l'évaluation.
+> 2. Évaluer par la Function URL : on évalue la version **servie**, pas la candidate.
+> 3. Oublier que les autorisations de CloudFront visent l'alias : sans elles, une URL d'alias refuse CloudFront.
+> 4. Compter sur un retour arrière vers une version dont l'image a expiré d'ECR.
+
+> **Exercice :** après le déploiement, lance `AWS_PROFILE=rag-dev scripts/lambda-release.sh status dev`. Quelle version est servie ? Fais un retour arrière vers la précédente avec `rollback`, vérifie avec `status`, puis remets la dernière avec `promote`.
+
+---
+
+## 57. P7.5a — La prod, par copie
+
+**Code :** [`infra/envs/prod/`](infra/envs/prod/), [`scripts/copy_vectors.py`](scripts/copy_vectors.py) · **ADR :** [0066](docs/adr/0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md)
+
+### Ce qu'on a observé : la copie que P7.2 a rendue sûre
+
+1. `cp -R infra/envs/dev/* infra/envs/prod/` puis le contrôle d'identité : **refusé**, 8 erreurs (clés d'état, environnements).
+2. Après correction, `diff` entre `envs/dev/app` et `envs/prod/app` : la clé d'état, `environment = "prod"`, et `reserved_concurrency = 2`. **Rien d'autre.**
+
+C'est tout l'intérêt de P7.2 : la logique n'existe qu'une fois (`infra/layers`), la copie ne porte que l'identité et les valeurs, et une identité oubliée est refusée avant le commit.
+
+### Copier un index sans Bedrock
+
+Un index vectoriel n'est que des triplets (clé, vecteur, métadonnées). Si deux index sont construits pour le **même modèle** et la **même dimension**, recopier les triplets donne exactement le résultat d'une ré-indexation, sans recalculer un seul embedding. Le script le vérifie avant d'écrire, en lisant les contrats des deux couches data.
+
+Vérification : 146 clés, vecteurs et métadonnées **identiques** (empreinte comparée un à un) ; relancer la copie ne change rien.
+
+### Le même octet en dev et en prod
+
+`image_tag = "5aebb2f0027e"` dans les deux environnements, et la même empreinte `c9770f7c…` : ce qui tourne en prod est **exactement** ce qui tourne en dev. On promeut une image, on ne la reconstruit pas.
+
+### La prod en ligne
+
+| Vérification | Résultat |
+|---|---|
+| page | 200 |
+| API par CloudFront | 503 « en pause » (Bedrock suspendu) |
+| Function URL appelée en direct, sans signature | 403 |
+| forfait CloudFront | ACTIVE (accepté par l'API cette fois) |
+| coupe-circuit | protège `rag-dev-api` et `rag-prod-api` |
+
+> **Pièges :**
+> 1. Copier un index entre deux modèles ou deux dimensions différents : les résultats seraient faux, sans erreur. D'où la vérification préalable.
+> 2. Créer les couches dans le désordre : chaque couche lit le contrat de la précédente, et le plan échoue.
+> 3. Oublier de confirmer l'abonnement aux alertes du nouvel environnement.
+
+> **Exercice :** lance `diff -r infra/envs/dev/edge infra/envs/prod/edge -x .terraform -x README.md -x moved.tf`. Combien de lignes diffèrent, et lesquelles ? Que faudrait-il changer pour donner à la prod une limite WAF différente de dev ?
+
+---
+
+## 58. P7.5b — Promouvoir en prod : un geste délibéré, un garde-fou qui dit non
+
+**Code :** [`.github/workflows/deploy-prod.yml`](.github/workflows/deploy-prod.yml) · **ADR :** [0067](docs/adr/0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md)
+
+### Le flux de release
+
+```mermaid
+flowchart LR
+    D["develop<br/>(dev déployé, évalué)"] -->|PR de release| M["main"]
+    M -->|« Run workflow »<br/>= l'approbation| J["deploy-prod"]
+    J --> C{"image dans ECR ?"}
+    C -- non --> X["❌ arrêt (la prod ne construit rien)"]
+    C -- oui --> A["apply data · app · edge"]
+    A --> E{"garde-fou<br/>version candidate"}
+    E -- vert --> P["alias live → candidate"]
+    E -- rouge --> K["live ne bouge pas"]
+```
+
+### Ce qu'on a observé : ce que l'offre gratuite ne permet pas
+
+En voulant exiger une approbation sur l'environnement `prod`, GitHub a répondu :
+
+```text
+Failed to create the environment protection rule. Please ensure the billing plan supports the required reviewers protection rule.
+```
+
+Et pour protéger `main` : « Upgrade to GitHub Pro or make this repository public ». Sur un dépôt **privé** en offre gratuite, il n'y a ni relecteurs d'environnement, ni protection de branche. D'où le déclenchement **manuel** : le déploiement ne part que sur un clic, et ce clic *est* l'approbation.
+
+### Promouvoir, pas reconstruire
+
+La prod vérifie que l'image désignée **existe déjà** dans ECR, c'est-à-dire qu'elle a été construite et évaluée en dev. Si ce n'est pas le cas, elle s'arrête, sans jamais rien construire elle-même.
+
+> **Pièges :**
+> 1. Croire qu'une fonction GitHub est disponible partout : les règles de protection dépendent de l'offre et de la visibilité du dépôt.
+> 2. Déployer automatiquement en prod sans approbation possible.
+> 3. Reconstruire l'image « pour la prod » : on ne servirait pas ce qu'on a évalué.
+
+> **Exercice :** dans l'onglet *Actions*, ouvre `deploy-prod` : pourquoi le bouton « Run workflow » propose-t-il de choisir une branche, et que se passe-t-il si tu choisis `develop` ?
+
+---
+
+*Prochaine étape : la première release (PR `develop` → `main`), puis « Run workflow ».*

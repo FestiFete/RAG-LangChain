@@ -39,9 +39,17 @@ Traçage et expériences LangFuse : copier `.env.example` en `.env` et y renseig
 | `graph_rag.py` | V2 : graphe LangGraph |
 | `grader.py`, `agentic_rag.py` | V3 : correcteur, routeur, graphe correctif |
 | `tool_agent.py` | V3 bis : agent à outils |
-| `evaluate.py`, `eval_questions.json` | Évaluation locale |
+| `evaluate.py`, `eval_questions.json` | Évaluation (locale, ou de la Lambda déployée : `evaluate.py lambda`) |
+| `call_api.py` | Appel signé (SigV4) de la Function URL déployée |
+| `scripts/put_langfuse_keys.py` | Copie des clés LangFuse du `.env` vers SSM SecureString (sans les afficher) |
+| `scripts/invalidate-web.sh` | Invalidation du cache CloudFront après un déploiement de `web/` |
+| [`web/`](web/index.html), `serve_web.py` | Page de démonstration (HTML, JS, CSS sans dépendance) et serveur local qui imite CloudFront |
 | `observability.py`, `experiment.py`, `judge.py`, `experiment_report.py` | V4 : LangFuse, expériences, LLM juge |
 | `01_load.py` … `04_search.py`, `compare_chunking.py`, `hybrid_search.py` | Scripts d'exploration pédagogiques |
+| [`src/rag_app/`](src/rag_app/__init__.py) | **Code de production** : configuration `RAG_*`, fournisseurs Ollama/Bedrock, découpage, base d'articles, agent, ingestion |
+| [`Dockerfile`](Dockerfile), [`scripts/push-image.sh`](scripts/push-image.sh) | Image ARM64 de la Lambda (dépendances de production seulement) et envoi dans ECR |
+| [`infra/`](infra/) | Terraform : `bootstrap` (état), `modules/`, `shared` (ECR), `envs/dev/*` |
+| [`tests/`](tests/) | Tests unitaires (`uv run pytest`), sans réseau ni modèle |
 | [`docs/`](docs/README.md) | Historique, feuille de route, architecture (Mermaid), ADR |
 | [`APPRENTISSAGE.md`](APPRENTISSAGE.md) | Journal d'apprentissage détaillé |
 

@@ -51,9 +51,16 @@ def build_judge(think: bool = True):
     return judge_prompt | llm.with_structured_output(Faithfulness)
 
 
+REFUSAL = "Je ne sais pas : cette information n'est pas dans la Constitution."
+
+
 def is_refusal(answer: str) -> bool:
-    """Un refus n'affirme rien : il est fidèle par définition. Du code, pas besoin du LLM (cf. V3.3)."""
-    return answer.strip().startswith("Je ne sais pas")
+    """Un refus n'affirme rien : il est fidèle par définition. Du code, pas besoin du LLM (cf. V3.3).
+
+    Comparaison EXACTE (aux espaces près) : une réponse qui commence par le refus puis ajoute des
+    affirmations (« …avant 2000, le mandat était de sept ans ») doit passer par le juge (ADR-0038).
+    """
+    return " ".join(answer.split()) == REFUSAL
 
 
 def is_faithful(judge, documents: list[Document], answer: str) -> bool:

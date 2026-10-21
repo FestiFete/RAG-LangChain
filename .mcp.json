@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "aws-mcp": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--python",
+        "3.13",
+        "mcp-proxy-for-aws-cli@1.7.0",
+        "https://aws-mcp.eu-central-1.api.aws/mcp",
+        "--profile",
+        "rag-dev",
+        "--read-only",
+        "--metadata",
+        "AWS_REGION=eu-west-3"
+      ]
+    },
+    "terraform": {
+      "type": "stdio",
+      "command": "${HOME}/.local/bin/terraform-mcp-server",
+      "args": [
+        "stdio",
+        "--toolsets",
+        "registry"
+      ],
+      "env": {
+        "ENABLE_TF_OPERATIONS": "false"
+      }
+    }
+  }
+}

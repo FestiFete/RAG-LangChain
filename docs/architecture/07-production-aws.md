@@ -80,6 +80,46 @@ flowchart TD
     B --> C["3. Plafond d'exécutions simultanées de la Lambda : borne la dépense Bedrock"]
     C --> D["4. Limites dans le code : longueur de question, appels d'outils, max_tokens"]
     D --> E["5. AWS Budgets + alarmes CloudWatch : alerte en cas de dérive"]
+    E --> F["6. Coupe-circuit : Budgets Action → politique IAM qui interdit Bedrock"]
+```
+
+## Rôle IAM de la Lambda (P3.4, ADR-0047)
+
+```mermaid
+flowchart LR
+    L["Lambda rag-dev-api<br/>rôle rag-dev-api"]
+    subgraph autorise["Autorisé, et rien d'autre"]
+        LG["Groupe de journaux<br/>/aws/lambda/rag-dev-api<br/>CreateLogStream, PutLogEvents"]
+        IP["Profils d'inférence eu.<br/>Haiku 4.5, Cohere Embed v4<br/>InvokeModel"]
+        FM["Modèles eu-* uniquement<br/>InvokeModel SI via nos profils"]
+        IX["Index S3 Vectors<br/>constitution-articles<br/>QueryVectors, GetVectors"]
+    end
+    L --> LG & IP & IX
+    IP -->|"routage dans l'UE"| FM
+    X["Appel direct à un modèle,<br/>région hors UE, autre index,<br/>autre groupe de journaux"]
+    L -.->|refusé| X
+    U["Appel non signé<br/>à la Function URL"] -.->|403| L
+```
+
+## Démarrage à froid mesuré (P3.5, ADR-0048)
+
+```mermaid
+sequenceDiagram
+    participant C as Client (call_api.py, SigV4)
+    participant U as Function URL (IAM)
+    participant L as Lambda rag-dev-api
+    participant B as Bedrock + S3 Vectors
+    C->>U: POST /api/ask (signé)
+    U->>U: vérifie la signature (sinon 403)
+    alt environnement à froid
+        U->>L: INIT : image (blocs à la demande) + imports Python
+        Note over L: ~1 s (7 s au tout premier démarrage après déploiement)
+        L->>L: construction du graphe (1ʳᵉ invocation)
+    end
+    U->>L: invocation
+    L->>B: embeddings, recherche, génération
+    B-->>L: extraits, réponse
+    L-->>C: 200 {answer, sources}  (~2 s à chaud)
 ```
 
 ## Organisation Terraform (ADR-0027, ADR-0028)
@@ -92,10 +132,12 @@ flowchart TB
         M3["frontend"]
         M4["observability"]
         M5["github-oidc"]
+        M6["container-registry"]
+        M7["web-acl"]
     end
 
-    BS["infra/bootstrap<br/>bucket d'état (état local, une seule fois)"]
-    SH["infra/shared<br/>OIDC, ECR"]
+    BS["infra/bootstrap<br/>bucket d'état (amorcé en local, puis migré)"]
+    SH["infra/shared<br/>ECR rag-api (P3.2), OIDC GitHub (P6.1)"]
 
     subgraph dev["infra/envs/dev (un état par couche)"]
         D1["data"] --> D2["app"] --> D3["edge"]
@@ -108,9 +150,9 @@ flowchart TB
 
     M1 -.-> D1 & P1
     M2 -.-> D2 & P2
-    M3 -.-> D3 & P3
+    M3 & M7 -.-> D3 & P3
     M4 -.-> D4 & P4
-    M5 -.-> SH
+    M5 & M6 -.-> SH
     BS --> SH --> dev & prod
 ```
 

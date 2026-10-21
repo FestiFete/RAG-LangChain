@@ -1,0 +1,15 @@
+terraform       présent
+tflint          présent
+checkov         présent
+trivy           absent
+tfsec           absent
+terraform-docs  présent
+actionlint      présent
+shellcheck      présent
+gitleaks        absent
+pip-audit       absent
+ruff            absent
+docker          présent
+aws             présent
+gh              présent
+uv              présent

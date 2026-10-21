@@ -1,0 +1,124 @@
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --text: #1d1d1f;
+  --muted: #5f6368;
+  --accent: #1f4e8c;
+  --accent-text: #ffffff;
+  --border: #d9d9d6;
+  --error-bg: #fdecea;
+  --error-text: #8a1c12;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141416;
+    --surface: #1e1f22;
+    --text: #e8e8ea;
+    --muted: #a0a3a8;
+    --accent: #7aa7e6;
+    --accent-text: #0d1b2e;
+    --border: #34363a;
+    --error-bg: #3a1a17;
+    --error-text: #f4b4ad;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 2rem 1rem 3rem;
+}
+
+h1 { margin: 0; font-size: 1.8rem; }
+h2 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+h3 { font-size: 1rem; margin: 1.2rem 0 0.3rem; color: var(--muted); }
+.subtitle { color: var(--muted); margin-top: 0.3rem; }
+
+form, #result {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+  margin-top: 1.5rem;
+}
+
+label { display: block; font-weight: 600; margin-bottom: 0.4rem; }
+
+textarea {
+  width: 100%;
+  padding: 0.6rem;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  resize: vertical;
+}
+
+textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.form-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.6rem;
+}
+
+.counter { color: var(--muted); font-size: 0.9rem; }
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+#submit {
+  background: var(--accent);
+  color: var(--accent-text);
+  border: none;
+  padding: 0.5rem 1.2rem;
+  font-weight: 600;
+}
+
+#submit:disabled { opacity: 0.6; cursor: progress; }
+
+.examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.8rem; }
+
+.example {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  padding: 0.25rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.answer p { margin: 0 0 0.7rem; }
+
+#sources { margin: 0; padding-left: 1.2rem; color: var(--muted); font-size: 0.95rem; }
+
+.error {
+  background: var(--error-bg);
+  color: var(--error-text);
+  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  margin-top: 1rem;
+}
+
+footer { margin-top: 2rem; color: var(--muted); font-size: 0.9rem; }
+footer summary { cursor: pointer; }
+
+@media (max-width: 480px) {
+  .form-row { flex-direction: row; }
+  h1 { font-size: 1.5rem; }
+}

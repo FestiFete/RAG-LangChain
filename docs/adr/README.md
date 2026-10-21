@@ -22,7 +22,7 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0014](0014-agent-a-outils-avec-premier-appel-impose-par-le-graphe.md) | Agent à outils avec premier appel imposé par le graphe | Accepté | V3 bis |
 | [ADR-0015](0015-langfuse-cloud-plutot-qu-auto-heberge.md) | LangFuse Cloud plutôt qu'auto-hébergé | Accepté | V4 |
 | [ADR-0016](0016-llm-juge-de-fidelite-sans-la-question-meta-evalue.md) | LLM juge de fidélité sans la question, méta-évalué | Accepté | V4 |
-| [ADR-0017](0017-refus-traites-de-facon-deterministe-dans-le-juge.md) | Refus traités de façon déterministe dans le juge | Accepté | V4 |
+| [ADR-0017](0017-refus-traites-de-facon-deterministe-dans-le-juge.md) | Refus traités de façon déterministe dans le juge | Accepté, modifié par ADR-0038 | V4 |
 | [ADR-0018](0018-decoupage-structurel-un-chunk-par-article-alineas-numerotes-.md) | Découpage structurel : un chunk par article, alinéas numérotés (pymupdf4llm) | Accepté | Piste 1 |
 | [ADR-0019](0019-rejet-de-la-recherche-hybride-bm25-embeddings.md) | Rejet de la recherche hybride BM25 + embeddings | Rejeté | Piste 1 |
 | [ADR-0020](0020-recherche-exacte-d-article-par-filtre-de-metadonnee.md) | Recherche exacte d'article par filtre de métadonnée | Accepté | Piste 1 |
@@ -40,3 +40,36 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0032](0032-nom-de-domaine-adresse-cloudfront-par-defaut.md) | Nom de domaine : adresse CloudFront par défaut | Accepté | Production |
 | [ADR-0033](0033-version-deployee-agent-a-outils-sur-le-decoupage-par-article.md) | Version déployée : agent à outils sur le découpage par article | Accepté (à confirmer avec Bedrock) | Production |
 | [ADR-0034](0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md) | Abstraction du fournisseur de modèles (Ollama ou Bedrock) | Accepté | Production |
+| [ADR-0035](0035-serveur-mcp-aws-manage-en-lecture-seule-point-d-acces-ue.md) | Serveur MCP AWS managé, en lecture seule, point d'accès UE | Accepté | Production (P0) |
+| [ADR-0036](0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md) | Code de production dans un paquet `src/rag_app`, à côté du laboratoire | Accepté | Production (P1) |
+| [ADR-0037](0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md) | Embeddings de production : Cohere Embed v4 via profil `eu.` | Accepté (précise ADR-0022) | Production (P1.2) |
+| [ADR-0038](0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md) | Modèle de génération : Claude Haiku 4.5 via profil `eu.` | Accepté (précise ADR-0022, ADR-0033) | Production (P1.3) |
+| [ADR-0039](0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md) | Point d'entrée Lambda : gestionnaire simple, sans streaming | Accepté | Production (P1.4) |
+| [ADR-0040](0040-outillage-iac-pre-commit-tflint-checkov-gitleaks-et-mcp-terraform-hashicorp.md) | Outillage IaC : pre-commit, tflint, checkov, gitleaks et MCP Terraform de HashiCorp | Accepté | Production (P2.1) |
+| [ADR-0041](0041-etat-terraform-bucket-s3-amorce-sse-s3-verrouillage-natif.md) | État Terraform : bucket S3 amorcé, SSE-S3, verrouillage natif | Accepté | Production (P2.2) |
+| [ADR-0042](0042-acces-s3-vectors-identifiants-deterministes-et-sur-echantillonnage.md) | Accès à S3 Vectors : identifiants déterministes et sur-échantillonnage | Accepté | Production (P2.4) |
+| [ADR-0043](0043-quota-lambda-retour-a-la-valeur-par-defaut-et-reservation-differee.md) | Quota Lambda : retour à la valeur par défaut par ticket, réservation différée | Accepté (précise ADR-0026) | Production (P3.1) |
+| [ADR-0044](0044-registre-d-images-ecr-partage-etiquettes-immuables.md) | Registre d'images : un dépôt ECR partagé, étiquettes immuables | Accepté | Production (P3.2) |
+| [ADR-0045](0045-image-lambda-arm64-dependances-de-production-separees.md) | Image de la Lambda : ARM64, base figée, dépendances de production séparées | Accepté | Production (P3.3) |
+| [ADR-0046](0046-refus-pur-sans-sources-regle-deterministe.md) | Refus pur sans sources : règle déterministe | Accepté | Production (P3.3 bis) |
+| [ADR-0047](0047-module-rag-api-iam-au-plus-juste-function-url-iam-image-par-empreinte.md) | Module `rag-api` : IAM au plus juste, Function URL IAM, image par empreinte | Accepté | Production (P3.4) |
+| [ADR-0048](0048-memoire-lambda-1024-mo-conservee-apres-mesure.md) | Mémoire de la Lambda : 1024 Mo conservés après mesure | Accepté | Production (P3.5) |
+| [ADR-0049](0049-page-de-demonstration-statique-sans-framework.md) | Page de démonstration : statique, sans framework, rendu sans HTML | Accepté | Production (P4.1) |
+| [ADR-0050](0050-facade-cloudfront-deux-origines-privees-oac-en-tetes-de-securite.md) | Façade CloudFront : deux origines privées (OAC), en-têtes de sécurité | Accepté (modifié par ADR-0051) | Production (P4.2) |
+| [ADR-0051](0051-waf-et-forfait-cloudfront-gratuit.md) | WAF et forfait CloudFront gratuit | Accepté (modifie ADR-0050) | Production (P4.3) |
+| [ADR-0052](0052-journaux-json-natifs-sans-contenu-des-questions.md) | Journaux JSON natifs, sans contenu des questions | Accepté (précise ADR-0039, ADR-0047) | Production (P5.1) |
+| [ADR-0053](0053-observabilite-metriques-metier-alarmes-sns-tableau-de-bord.md) | Observabilité : métriques métier tirées des journaux, alarmes, SNS, tableau de bord | Accepté (précise ADR-0031) | Production (P5.2) |
+| [ADR-0054](0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md) | Coupe-circuit budgétaire : AWS Budgets Action qui refuse Bedrock | Accepté (précise ADR-0026) | Production (P5.3) |
+| [ADR-0055](0055-langfuse-en-production-traces-sans-contenu.md) | LangFuse en production : traces sans contenu | Accepté (précise ADR-0031) | Production (P5.4) |
+| [ADR-0056](0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md) | CI : GitHub Actions par OIDC, deux rôles (plan et déploiement) | Accepté (précise ADR-0029) | Production (P6.1) |
+| [ADR-0057](0057-ci-workflow-des-pull-requests-pre-commit-et-plan-par-couche.md) | CI : workflow des pull requests (pre-commit et plan par couche) | Accepté (précise ADR-0029, ADR-0056) | Production (P6.2) |
+| [ADR-0058](0058-ci-deploiement-en-dev-gitops-garde-fou-qualite.md) | CI : déploiement en dev (GitOps, garde-fou qualité) | Accepté (précise ADR-0029, ADR-0045) | Production (P6.3) |
+| [ADR-0059](0059-dependances-a-jour-et-sures-dependabot-pip-audit.md) | Dépendances à jour et sûres (Dependabot, pip-audit) | Accepté (précise ADR-0045, ADR-0057, ADR-0058) | Production (P6.5) |
+| [ADR-0060](0060-limite-de-permissions-des-roles-geres-par-la-ci.md) | Limite de permissions des rôles gérés par la CI | Accepté (précise ADR-0056) | Production (P7.1a) |
+| [ADR-0061](0061-couche-de-compte-budget-et-coupe-circuit-pour-tous-les-environnements.md) | Couche de compte : budget et coupe-circuit pour tous les environnements | Accepté (précise ADR-0054, ADR-0027) | Production (P7.1b) |
+| [ADR-0062](0062-identite-des-couches-verifiee-cle-d-etat-environnement-imports.md) | Identité des couches vérifiée (clé d'état, environnement, imports) | Accepté (précise ADR-0027, ADR-0028) | Production (P7.2a) |
+| [ADR-0063](0063-modules-de-couche-et-contrats-ssm-factorises.md) | Modules de couche et contrats SSM factorisés | Accepté (précise ADR-0027) | Production (P7.2b) |
+| [ADR-0064](0064-robustesse-de-l-api-delais-503-et-index-protege.md) | Robustesse de l'API : délais bornés, 503 classés, index protégé | Accepté (précise ADR-0039, ADR-0055) | Production (P7.3) |
+| [ADR-0065](0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md) | Versions Lambda et alias `live` : évaluer avant de servir | Accepté (précise ADR-0058) | Production (P7.4) |
+| [ADR-0066](0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md) | Environnement prod créé par copie des racines et des vecteurs | Accepté (précise ADR-0028, ADR-0062, ADR-0063) | Production (P7.5a) |
+| [ADR-0067](0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md) | Promotion en prod : déclenchement manuel depuis `main`, bascule si vert | Accepté (précise ADR-0029, ADR-0058, ADR-0065) | Production (P7.5b) |

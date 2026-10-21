@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- CSP dans la page : le forfait CloudFront gratuit n'accepte pas d'en-têtes personnalisés (ADR-0051).
+       Rien n'est autorisé par défaut ; scripts, styles et appels réseau : uniquement ce site. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'">
+  <title>Constitution 1958 — Assistant</title>
+  <meta name="description" content="Posez une question sur la Constitution française de 1958 : réponse sourcée par article.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Constitution de 1958</h1>
+      <p class="subtitle">Posez une question : la réponse cite les articles du texte en vigueur.</p>
+    </header>
+
+    <form id="ask-form" novalidate>
+      <label for="question">Votre question</label>
+      <textarea id="question" name="question" rows="3" maxlength="500" required
+                placeholder="Ex. : Qui autorise la déclaration de guerre ?"></textarea>
+      <div class="form-row">
+        <span id="counter" class="counter" aria-live="polite">0 / 500</span>
+        <button id="submit" type="submit">Demander</button>
+      </div>
+      <div class="examples" aria-label="Exemples de questions">
+        <button type="button" class="example">Que dit le 49.3 ?</button>
+        <button type="button" class="example">Quelle est la durée du mandat présidentiel ?</button>
+        <button type="button" class="example">Qui vote la loi ?</button>
+      </div>
+    </form>
+
+    <section id="result" aria-live="polite" hidden>
+      <h2>Réponse</h2>
+      <div id="answer" class="answer"></div>
+      <div id="sources-block" hidden>
+        <h3>Sources</h3>
+        <ul id="sources"></ul>
+      </div>
+    </section>
+
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <footer>
+      <details>
+        <summary>Confidentialité et limites</summary>
+        <ul>
+          <li>Votre question est traitée par un modèle d'IA (Amazon Bedrock) dans des centres de données situés dans l'Union européenne.</li>
+          <li>Le contenu de votre question et de la réponse n'est pas conservé : nos journaux (30 jours) et notre outil de suivi technique (LangFuse, hébergé dans l'Union européenne) ne reçoivent que des mesures (longueur de la question, durées, outils utilisés, nombre de mots traités).</li>
+          <li>Les réponses sont générées automatiquement à partir du texte de la Constitution et peuvent comporter des erreurs : vérifiez les articles cités.</li>
+          <li>Projet pédagogique : pas un avis juridique.</li>
+        </ul>
+      </details>
+    </footer>
+  </main>
+</body>
+</html>

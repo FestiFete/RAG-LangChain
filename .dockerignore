@@ -1,0 +1,7 @@
+# Liste d'AUTORISATION : tout est exclu du contexte de construction, sauf ce que l'image utilise.
+# Le .env (clés), chroma_db/, data/, .venv/, infra/ et le laboratoire n'atteignent jamais Docker.
+*
+!pyproject.toml
+!uv.lock
+!src/rag_app/
+**/__pycache__

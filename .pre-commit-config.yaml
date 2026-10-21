@@ -1,0 +1,76 @@
+# Contrôles exécutés automatiquement avant chaque commit (pre-commit install), et dans la CI (P6).
+# Versions figées : une mise à jour est un choix explicite (pre-commit autoupdate), jamais une surprise.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: detect-private-key
+
+  # Secrets (clés AWS, jetons LangFuse…) : bloque le commit avant qu'ils n'atteignent GitHub
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # Terraform (dossier infra/) : format, validation, lint AWS, documentation des modules, sécurité
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.109.2
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_validate
+        args: [--hook-config=--retry-once-with-cleanup=true]
+        # Un module qui attend un fournisseur à alias (configuration_aliases) ne se valide pas seul :
+        # infra/layers/edge est validé à travers ses racines (infra/envs/<env>/edge), qui fournissent us_east_1.
+        exclude: ^infra/layers/edge/
+      - id: terraform_tflint
+        args: [--args=--config=__GIT_WORKING_DIR__/.tflint.hcl]
+      - id: terraform_docs
+        args: [--hook-config=--path-to-file=README.md, --hook-config=--add-to-existing-file=true, --hook-config=--create-file-if-not-exist=true]
+      - id: terraform_checkov
+        args: [--args=--quiet, --args=--compact]
+
+  # Workflows GitHub Actions : syntaxe, expressions, scripts shell (shellcheck)
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # Identité des couches : clé d'état et environnement conformes au chemin, aucun bloc import (ADR-0062)
+  - repo: local
+    hooks:
+      - id: layer-identity
+        name: Identité des couches Terraform
+        entry: python3 scripts/check_layer_identity.py
+        language: system
+        files: ^(infra/.*\.(tf|tfvars)|scripts/check_layer_identity\.py)$
+        pass_filenames: false
+
+  # Tests unitaires du paquet de production
+  - repo: local
+    hooks:
+      - id: pytest
+        name: pytest (rag_app)
+        entry: uv run pytest -q
+        language: system
+        files: ^(src|tests)/
+        pass_filenames: false
+
+      # Vulnérabilités connues des bibliothèques de PRODUCTION (celles de l'image) : l'analyse d'ECR ne couvre
+      # que les paquets du système (P3.3). --strict : un paquet impossible à vérifier fait aussi échouer.
+      - id: pip-audit
+        name: pip-audit (dépendances de production)
+        entry: >-
+          bash -c 'set -o pipefail;
+          uv export --frozen --no-default-groups --no-emit-project --no-hashes --format requirements-txt --quiet
+          | uvx pip-audit@2.10.1 --strict --no-deps --disable-pip --progress-spinner off -r /dev/stdin'
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false

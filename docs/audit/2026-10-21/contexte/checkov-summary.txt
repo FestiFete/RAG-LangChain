@@ -1,0 +1,3 @@
+checkov-infra terraform 251 0 49
+checkov-dockerfile dockerfile 43 0 2
+checkov-gha github_actions 156 0 0

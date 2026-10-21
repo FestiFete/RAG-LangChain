@@ -3,14 +3,44 @@ name = "rag-constitution"
 version = "0.1.0"
 description = "RAG pédagogique sur la Constitution de 1958 avec LangChain, Ollama et Chroma"
 requires-python = ">=3.13,<3.14"
+# Dépendances de PRODUCTION : uniquement ce que la Lambda importe (agent, Bedrock, S3 Vectors, configuration).
+# Tout le reste est dans des groupes, installés en local par défaut mais JAMAIS dans l'image (ADR-0045).
 dependencies = [
+    "langchain-aws>=1.9.0",
+    "langchain-core>=1.6.10",
+    "langfuse>=5.0.1",  # traçage sans contenu (ADR-0055) : entré en production avec le code qui l'importe
+    "langgraph>=1.2.15",
+    "pydantic-settings>=2.16.0",
+]
+
+[dependency-groups]
+# Exécution locale du paquet (RAG_MODEL_PROVIDER=ollama, RAG_VECTOR_STORE=chroma) et ingestion du PDF
+local = [
     "langchain-chroma>=1.1.0",
     "langchain-ollama>=1.1.0",
-    "langchain-text-splitters>=1.1.3",
-    "langfuse>=5.0.1",
-    "langgraph>=1.2.15",
     "pymupdf4llm>=1.28.2",
+]
+# Scripts du laboratoire à la racine (V1 à V4, évaluations, comparaisons)
+lab = [
+    "langchain-text-splitters>=1.1.3",
     "pypdf>=6.20.1",
     "python-dotenv>=1.2.4",
     "rank-bm25>=0.2.2",
 ]
+dev = [
+    "pytest>=9.1.1",
+]
+
+[tool.uv]
+default-groups = ["dev", "local", "lab"]  # `uv sync` / `uv run` en local : tout ; l'image : rien de tout ça
+
+# Le code de production est un paquet installable : src/rag_app/ (les scripts à la racine restent le laboratoire)
+[build-system]
+requires = ["uv_build>=0.13.0,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "rag_app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

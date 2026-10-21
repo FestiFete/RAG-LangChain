@@ -11,3 +11,4 @@ Les schémas sont écrits en [Mermaid](https://mermaid.js.org/) : GitHub les aff
 | [05 — V4 : observabilité et évaluation](05-v4-observabilite-evaluation.md) | Traces, expériences, LLM juge, méta-évaluation | Réalisé (tag `v4`) |
 | [06 — Piste 1 : découpage structurel](06-piste1-decoupage-structurel.md) | Loader structurel, filtre de métadonnée, hybride rejeté | Réalisé |
 | [07 — Production sur AWS](07-production-aws.md) | Composants, requête, sécurité, Terraform, CI/CD, piliers | **Cible** |
+| [08 — Application `rag_app`](08-application-rag-app.md) | Modules, interfaces, gestionnaire Lambda, tests | Réalisé (P1) |
