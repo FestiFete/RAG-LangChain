@@ -31,3 +31,6 @@ crash.log
 
 # Sorties brutes de la compétence audit-waf (le rapport est copié dans docs/audit/)
 /audit/
+
+# Sauvegardes locales (vecteurs exportés avant un destroy intégral, ADR-0069)
+/backups/
