@@ -4704,6 +4704,16 @@ uv run python scripts/call_gateway.py dev get_article '{"number": "49"}'
 > 2. Appeler `get_article` au lieu de `constitution___get_article` : la Gateway ne connaît que le nom **préfixé** par la cible. Le script complète le nom pour toi ; un agent, lui, recopie celui de `tools/list`.
 > 3. Oublier la limite de permissions : le rôle de la Gateway autorise `lambda:InvokeFunction`, mais tant que le plafond ne l'autorise pas, l'appel échoue. Ici, `shared` doit être appliquée **avant** `gateway`.
 > 4. Croire que SigV4 suffit : tout principal du compte qui a `InvokeGateway` passe, y compris un administrateur. Réduire l'entrée au seul rôle du Runtime, c'est P8.3.
+> 5. Créer un rôle et s'en servir dans la même seconde. IAM est **à cohérence différée** : un rôle neuf met quelques secondes à être endossable. Au premier apply, AgentCore a refusé la cible (« Gateway service is not authorized to perform AssumeRole on Gateway role ») alors que la confiance était juste ; relancé une minute plus tard, tout est passé. Le module attend désormais 20 s (`time_sleep`) entre le rôle et la cible.
+
+### Ce qu'on a observé au premier appel
+
+| Appel | Résultat | Ce que ça montre |
+|---|---|---|
+| `initialize` | `MCP 2025-03-26` | le client proposait `2025-06-18` ; le serveur répond avec la version qu'il parle : c'est la **négociation** |
+| `get_article "49"` | ✅ l'article 49 | le même résultat qu'en appel direct (P8.1) : la Gateway n'a rien changé au contenu |
+| `get_article "abc"` | ⚠️ `{"error": …}`, `isError: false` | pour MCP, l'outil a **répondu** : c'est l'agent qui lira le message et corrigera |
+| `search_constitution` | ❌ `isError: true`, « An internal error occurred » | l'exception de la Lambda (Bedrock suspendu) est **masquée** : ni pile, ni message interne ne sortent |
 
 > **Exercice :** lance `tools/list` et compare chaque description au fichier `tool_schemas.json`. Puis appelle `get_article` avec `{"number": "abc"}`, puis `search_constitution`. Lequel renvoie `isError: true`, et pourquoi le premier ne le renvoie-t-il pas, alors que c'est aussi une erreur ?
 

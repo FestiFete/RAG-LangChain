@@ -60,6 +60,17 @@ resource "aws_iam_role_policy" "this" {
   policy = data.aws_iam_policy_document.permissions.json
 }
 
+# Un rôle tout neuf met quelques secondes à être endossable : AgentCore le vérifie en créant la cible, et refuse
+# trop tôt (« Gateway service is not authorized to perform AssumeRole on Gateway role »). Constaté au premier apply.
+resource "time_sleep" "role_propagation" {
+  create_duration = "20s"
+
+  triggers = {
+    role_arn = aws_iam_role.this.arn
+    policy   = aws_iam_role_policy.this.policy
+  }
+}
+
 # --- Gateway (entrée) ---------------------------------------------------------------------------------------
 resource "aws_bedrockagentcore_gateway" "this" {
   name        = var.name
@@ -88,6 +99,8 @@ resource "aws_bedrockagentcore_gateway_target" "tools" {
   name               = var.target_name
   gateway_identifier = aws_bedrockagentcore_gateway.this.gateway_id
   description        = "Outils de la Lambda ${var.tools_function_name}"
+
+  depends_on = [time_sleep.role_propagation]
 
   credential_provider_configuration {
     gateway_iam_role {}

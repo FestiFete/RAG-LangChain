@@ -36,7 +36,7 @@ class Gateway:
             headers["Mcp-Session-Id"] = self._session_id
         request = AWSRequest(method="POST", url=self._url, data=json.dumps(message), headers=headers)
         SigV4Auth(self._credentials, "bedrock-agentcore", REGION).add_auth(request)  # signe corps et en-têtes
-        http = urllib.request.Request(self._url, data=request.body.encode(), headers=dict(request.headers), method="POST")
+        http = urllib.request.Request(self._url, data=request.body, headers=dict(request.headers), method="POST")
         with urllib.request.urlopen(http, timeout=30) as response:  # une erreur HTTP lève HTTPError (403 : IAM)
             self._session_id = response.headers.get("Mcp-Session-Id", self._session_id)
             reply = parse(response.headers.get("Content-Type", ""), response.read().decode())
@@ -70,6 +70,7 @@ def main(env: str, what: str, arguments: str = "{}") -> int:
         print(f"❌ Outil inconnu de la Gateway : {what}")
         return 1
     result = gateway.rpc("tools/call", {"name": names[0], "arguments": json.loads(arguments)})
+    refused = False
     for block in result.get("content", []):
         text = block.get("text", "")
         try:  # la Lambda renvoie du JSON : on l'affiche lisiblement, textes tronqués
@@ -79,8 +80,11 @@ def main(env: str, what: str, arguments: str = "{}") -> int:
             text = json.dumps(payload, ensure_ascii=False, indent=2)
         except (json.JSONDecodeError, AttributeError):
             pass
-        print(f"{'❌' if result.get('isError') else '✅'} {names[0]}\n{text}")
-    return 1 if result.get("isError") else 0
+        # isError : l'outil a échoué (la Gateway masque le détail). {"error": …} : l'outil a refusé les arguments,
+        # une réponse normale pour MCP, que l'agent lit pour corriger son appel.
+        refused = refused or '"error"' in text
+        print(f"{'❌' if result.get('isError') else '⚠️ ' if refused else '✅'} {names[0]}\n{text}")
+    return 1 if result.get("isError") or refused else 0
 
 
 if __name__ == "__main__":

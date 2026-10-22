@@ -7,5 +7,9 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.69" # ≥ 6.69, < 7.0 : correctifs et nouveautés, jamais de rupture de version majeure
     }
+    time = {
+      source  = "hashicorp/time"
+      version = "~> 0.14" # time_sleep : attendre la propagation d'un rôle IAM neuf
+    }
   }
 }
