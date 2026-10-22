@@ -4576,4 +4576,46 @@ L'exception, c'est `account` : sa portée est le compte, mais elle **dépend** d
 
 ---
 
-*Prochaine étape : P7.6 — documentation finale (exploitation, coûts constatés, limites).*
+*Reste de P7 : P7.6, documentation finale (exploitation, coûts constatés, limites).*
+
+# Migration vers Amazon Bedrock AgentCore (P8)
+
+## 61. P8.0 — Cadrer avant de migrer : chaque service doit servir l'application
+
+**Feuille de route :** [`docs/roadmap-agentcore.md`](docs/roadmap-agentcore.md) · **ADR :** [0070](docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md) · **Cible :** [09-agentcore-cible](docs/architecture/09-agentcore-cible.md)
+
+### Le concept : AgentCore, une boîte à outils, pas un bloc
+
+AgentCore n'est pas « un service » : ce sont des briques **indépendantes**, facturées à l'usage, qu'on assemble selon le besoin.
+
+| Brique | Ce qu'elle fait | Chez nous |
+|---|---|---|
+| **Runtime** | héberge un agent écrit par nous (n'importe quel framework), en microVM isolée | l'agent LangGraph |
+| **Harness** | héberge un agent **déclaré en configuration** (boucle gérée, Strands) | atelier de comparaison |
+| **Gateway** | expose des API ou des Lambda comme outils **MCP** | `search_constitution`, `get_article` |
+| **Policy** | autorise ou refuse chaque appel d'outil (Cedar), de façon déterministe | seuls nos 2 outils, avec des paramètres valides |
+| **Identity** | qui peut appeler quoi (SigV4, JWT, jetons vers l'extérieur) | BFF → Runtime → Gateway |
+| **Memory** | mémoire courte (la session) et longue (des faits retenus) | courte seulement, ~1 h |
+| **Observability** | traces OTEL et métriques dans CloudWatch | remplace LangFuse en production |
+| **Evaluations** | juge LLM sur les traces (fidélité, choix d'outil…) | par lots en CI |
+| **Browser, Code Interpreter** | navigateur et bac à sable de code pour l'agent | **non** : atelier isolé |
+
+### Ce que le cadrage a montré
+
+- **Tout est disponible à Paris**, et Terraform sait tout gérer (21 ressources `aws_bedrockagentcore_*`).
+- **Le compte accède à AgentCore**, mais Bedrock reste suspendu : on construira d'abord ce qui se teste **sans modèle**.
+- **Le piège de l'accès public** : AgentCore n'accepte que SigV4 ou JWT, et un visiteur anonyme n'a ni l'un ni l'autre. D'où un **BFF**, une petite Lambda qui signe à sa place, derrière le WAF.
+- **Le dilemme confidentialité contre évaluation** : un juge LLM a besoin du contenu, et notre promesse est de le masquer. Solution : évaluer **nos** questions de test en dev et en CI, masquer celles des visiteurs en prod.
+- **Les agents « frontier » d'AWS** : FinOps Agent (coûts) et Security Agent (tests d'intrusion) serviront à **auditer** la démo, pas à la faire fonctionner.
+
+> **Pièges :**
+> 1. Adopter toutes les briques « parce qu'elles existent » : chacune doit avoir une raison d'être, sinon c'est de la surface d'attaque et du coût.
+> 2. Exposer un Runtime en direct pour une démo publique : sans authentification possible, ni WAF, ni plafond.
+> 3. Promettre la confidentialité et activer l'évaluation en ligne, qui lit le contenu.
+> 4. Oublier que la mémoire change la promesse faite aux visiteurs.
+
+> **Exercice :** dans la [feuille de route](docs/roadmap-agentcore.md), repère les briques 🧱 (testables sans modèle) et 🔒 (qui attendent Bedrock). Pourquoi `get_article` par clé déterministe est-il testable, mais pas `search_constitution` ?
+
+---
+
+*Prochaine étape : P8.1 — la Lambda d'outils (`get_article` par clé, sans Bedrock).*

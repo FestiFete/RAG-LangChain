@@ -75,3 +75,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0067](0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md) | Promotion en prod : déclenchement manuel depuis `main`, bascule si vert | Accepté (précise ADR-0029, ADR-0058, ADR-0065) | Production (P7.5b) |
 | [ADR-0068](0068-deployer-et-detruire-un-environnement-scripts-env.md) | Déployer et détruire un environnement (`scripts/env.sh`) | Accepté (précise ADR-0027, ADR-0063) | Production (P7) |
 | [ADR-0069](0069-destruction-integrale-et-reconstruction-depuis-zero.md) | Destruction intégrale et reconstruction depuis zéro (`scripts/everything.sh`) | Accepté (précise ADR-0068) | Production (P7) |
+| [ADR-0070](0070-migration-vers-amazon-bedrock-agentcore-cadrage.md) | Migration vers Amazon Bedrock AgentCore : cadrage | Accepté (remplace en partie ADR-0024 ; précise ADR-0055) | Migration AgentCore (P8.0) |
