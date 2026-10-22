@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        layer: [account, shared, envs/dev/data, envs/dev/app, envs/dev/edge, envs/dev/observability, envs/prod/data, envs/prod/app, envs/prod/edge, envs/prod/observability]
+        layer: [account, shared, envs/dev/data, envs/dev/app, envs/dev/tools, envs/dev/edge, envs/dev/observability, envs/prod/data, envs/prod/app, envs/prod/edge, envs/prod/observability]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -84,10 +84,19 @@ jobs:
         id: plan
         # -lock=false : le rôle est en lecture seule (pas d'écriture du verrou) ; un plan ne modifie pas l'état.
         # -detailed-exitcode : 0 = aucun changement, 2 = changements, 1 = erreur.
+        # 3 (ADR-0071) = couche ABSENTE : état vide ET toutes les erreurs sont des contrats SSM introuvables
+        # (couche précédente non déployée, ex. après scripts/env.sh down). Toute autre erreur reste un échec.
+        env:
+          LAYER_DIR: infra/${{ matrix.layer }}
         run: |
           set +e
-          terraform -chdir=infra/${{ matrix.layer }} plan -lock=false -input=false -no-color -detailed-exitcode > plan.txt 2>&1
+          terraform -chdir="$LAYER_DIR" plan -lock=false -input=false -no-color -detailed-exitcode > plan.txt 2>&1
           code=$?
+          if [ "$code" -eq 1 ] && [ -z "$(terraform -chdir="$LAYER_DIR" state list 2>/dev/null)" ]; then
+            errors="$(grep -c '^Error: ' plan.txt)"
+            missing="$(grep -c "^Error: reading SSM Parameter .*couldn't find resource" plan.txt)"
+            [ "$errors" -gt 0 ] && [ "$errors" -eq "$missing" ] && code=3
+          fi
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
           tail -40 plan.txt
           [ "$code" -ne 1 ]
@@ -104,7 +113,8 @@ jobs:
             const code = process.env.EXITCODE;
             const text = fs.readFileSync('plan.txt', 'utf8');
             const summary = (text.match(/^(Plan: .*|No changes\..*)$/m) || ['(voir le détail)'])[0];
-            const status = { '0': '✅ aucun changement', '2': '📝 changements', '1': '❌ erreur' }[code] || code;
+            const status = { '0': '✅ aucun changement', '2': '📝 changements', '1': '❌ erreur',
+                             '3': '⏭️ absente (couches dont elle dépend non déployées)' }[code] || code;
             const marker = `<!-- plan:${layer} -->`;
             const body = `${marker}\n### Plan \`${layer}\` : ${status}\n\n\`${summary}\`\n\n<details><summary>Détail</summary>\n\n\`\`\`\n${text.slice(-60000)}\n\`\`\`\n</details>`;
             const { owner, repo } = context.repo;

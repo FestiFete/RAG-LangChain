@@ -12,3 +12,4 @@ Les schémas sont écrits en [Mermaid](https://mermaid.js.org/) : GitHub les aff
 | [06 — Piste 1 : découpage structurel](06-piste1-decoupage-structurel.md) | Loader structurel, filtre de métadonnée, hybride rejeté | Réalisé |
 | [07 — Production sur AWS](07-production-aws.md) | Composants, requête, sécurité, Terraform, CI/CD, piliers | **Cible** |
 | [08 — Application `rag_app`](08-application-rag-app.md) | Modules, interfaces, gestionnaire Lambda, tests | Réalisé (P1) |
+| [09 — Cible AgentCore](09-agentcore-cible.md) | Runtime, Gateway, Policy, Identity, Memory, Observability, Evaluations ; BFF ; identités | **Cible** (P8) |

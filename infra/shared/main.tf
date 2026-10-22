@@ -17,7 +17,7 @@ module "registry" {
 }
 
 # --- CI/CD : GitHub Actions par OIDC, sans clé stockée (ADR-0029, ADR-0056) ----------------------------------
-# Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins de la Lambda, rien d'autre.
+# Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins des Lambda (agent, outils), rien d'autre.
 # Les politiques de chaque rôle restreignent ensuite aux ressources précises (journal, index, profils…).
 data "aws_iam_policy_document" "workload_boundary" {
   statement {
@@ -36,9 +36,10 @@ data "aws_iam_policy_document" "workload_boundary" {
     ]
   }
 
+  # ListVectors : la Lambda d'outils lit un article PAR CLÉ (P8.1, ADR-0072) ; lecture seule dans tous les cas.
   statement {
     sid       = "ReadProjectVectors"
-    actions   = ["s3vectors:QueryVectors", "s3vectors:GetVectors"]
+    actions   = ["s3vectors:QueryVectors", "s3vectors:GetVectors", "s3vectors:ListVectors"]
     resources = ["arn:aws:s3vectors:*:${local.account_id}:bucket/${var.project}-*"]
   }
 

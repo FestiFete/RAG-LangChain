@@ -44,3 +44,4 @@ module-name = "rag_app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]  # rag_tools (la Lambda d'outils, P8.1) n'est pas dans le paquet installé : il est empaqueté à part

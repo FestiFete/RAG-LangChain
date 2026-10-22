@@ -4571,9 +4571,98 @@ L'exception, c'est `account` : sa portée est le compte, mais elle **dépend** d
 > 2. Détruire le bucket d'état avant les autres couches : Terraform ne saurait plus ce qu'il a créé.
 > 3. Supprimer une clé KMS encore utilisée (celle d'IAM Identity Center) : on perd l'accès au SSO.
 > 4. Retirer `prevent_destroy` du code « pour pouvoir détruire » : la protection disparaît pour toujours.
+> 5. `x="$(commande)"` sous `set -e` : si la commande échoue (ici, un paramètre SSM absent, code 254), le script s'arrête **sans aucun message**. C'est ce qui a laissé le bucket d'état, `shared` et les données dev en place lors du premier `down` (ADR-0071).
+
+### Une couche absente n'est pas une couche en erreur (ADR-0071)
+
+Après une destruction partielle, le plan d'une couche dont les dépendances n'existent plus échoue : il lit un contrat SSM introuvable. La CI affichait alors 6 plans rouges **en permanence**, et un rouge permanent finit par ne plus être lu. La règle retenue est étroite : une couche est « ⏭️ absente » seulement si son état est **vide** et que **toutes** ses erreurs sont des contrats introuvables. Une seule autre erreur, et elle redevient rouge.
 
 > **Exercice :** lance `AWS_PROFILE=rag-dev scripts/everything.sh inventory`. Combien de ressources du projet comptes-tu, et lesquelles sont gratuites ? Puis `echo non | AWS_PROFILE=rag-dev scripts/everything.sh down` : jusqu'où le script va-t-il ?
 
 ---
 
-*Prochaine étape : P7.6 — documentation finale (exploitation, coûts constatés, limites).*
+*Reste de P7 : P7.6, documentation finale (exploitation, coûts constatés, limites).*
+
+# Migration vers Amazon Bedrock AgentCore (P8)
+
+## 61. P8.0 — Cadrer avant de migrer : chaque service doit servir l'application
+
+**Feuille de route :** [`docs/roadmap-agentcore.md`](docs/roadmap-agentcore.md) · **ADR :** [0070](docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md) · **Cible :** [09-agentcore-cible](docs/architecture/09-agentcore-cible.md)
+
+### Le concept : AgentCore, une boîte à outils, pas un bloc
+
+AgentCore n'est pas « un service » : ce sont des briques **indépendantes**, facturées à l'usage, qu'on assemble selon le besoin.
+
+| Brique | Ce qu'elle fait | Chez nous |
+|---|---|---|
+| **Runtime** | héberge un agent écrit par nous (n'importe quel framework), en microVM isolée | l'agent LangGraph |
+| **Harness** | héberge un agent **déclaré en configuration** (boucle gérée, Strands) | atelier de comparaison |
+| **Gateway** | expose des API ou des Lambda comme outils **MCP** | `search_constitution`, `get_article` |
+| **Policy** | autorise ou refuse chaque appel d'outil (Cedar), de façon déterministe | seuls nos 2 outils, avec des paramètres valides |
+| **Identity** | qui peut appeler quoi (SigV4, JWT, jetons vers l'extérieur) | BFF → Runtime → Gateway |
+| **Memory** | mémoire courte (la session) et longue (des faits retenus) | courte seulement, ~1 h |
+| **Observability** | traces OTEL et métriques dans CloudWatch | remplace LangFuse en production |
+| **Evaluations** | juge LLM sur les traces (fidélité, choix d'outil…) | par lots en CI |
+| **Browser, Code Interpreter** | navigateur et bac à sable de code pour l'agent | **non** : atelier isolé |
+
+### Ce que le cadrage a montré
+
+- **Tout est disponible à Paris**, et Terraform sait tout gérer (21 ressources `aws_bedrockagentcore_*`).
+- **Le compte accède à AgentCore**, mais Bedrock reste suspendu : on construira d'abord ce qui se teste **sans modèle**.
+- **Le piège de l'accès public** : AgentCore n'accepte que SigV4 ou JWT, et un visiteur anonyme n'a ni l'un ni l'autre. D'où un **BFF**, une petite Lambda qui signe à sa place, derrière le WAF.
+- **Le dilemme confidentialité contre évaluation** : un juge LLM a besoin du contenu, et notre promesse est de le masquer. Solution : évaluer **nos** questions de test en dev et en CI, masquer celles des visiteurs en prod.
+- **Les agents « frontier » d'AWS** : FinOps Agent (coûts) et Security Agent (tests d'intrusion) serviront à **auditer** la démo, pas à la faire fonctionner.
+
+> **Pièges :**
+> 1. Adopter toutes les briques « parce qu'elles existent » : chacune doit avoir une raison d'être, sinon c'est de la surface d'attaque et du coût.
+> 2. Exposer un Runtime en direct pour une démo publique : sans authentification possible, ni WAF, ni plafond.
+> 3. Promettre la confidentialité et activer l'évaluation en ligne, qui lit le contenu.
+> 4. Oublier que la mémoire change la promesse faite aux visiteurs.
+
+> **Exercice :** dans la [feuille de route](docs/roadmap-agentcore.md), repère les briques 🧱 (testables sans modèle) et 🔒 (qui attendent Bedrock). Pourquoi `get_article` par clé déterministe est-il testable, mais pas `search_constitution` ?
+
+---
+
+## 62. P8.1 — Les outils hors de l'agent : lire un article sans modèle
+
+Jusqu'ici, l'agent **et** ses outils vivaient dans la même Lambda. Avec AgentCore, l'agent passera sur Runtime, et les outils derrière une Gateway MCP. On commence donc par les sortir : une Lambda `rag-dev-tools` qui ne sait faire que deux choses, sans rien savoir des LLM.
+
+### Ce qui change pour `get_article`
+
+| | Avant (`rag_app.store`) | Maintenant (`rag_tools`) |
+|---|---|---|
+| Méthode | recherche **par similarité** de « ARTICLE 49 », filtrée sur le numéro | **lecture par clé** : `ListVectors` → préfixe → `GetVectors` |
+| Bedrock | oui (embedding de « ARTICLE 49 ») | **non** |
+| Exhaustif ? | approximatif (recherche ANN) | exact : tous les chunks, dans l'ordre des alinéas |
+| Bedrock suspendu | échec | **fonctionne** |
+
+L'astuce tient à la forme des clés, fabriquées à l'ingestion : `constitution-de-1958--article-49--alineas-1-4`. On ne connaît pas les alinéas, mais on connaît le **début** de la clé. Le séparateur `--alineas-` fait partie du préfixe cherché, sinon l'article 4 ramènerait aussi le 49.
+
+### Le même embedding, sans LangChain
+
+`search_constitution` doit produire **exactement** le vecteur que l'ingestion aurait produit pour la même phrase. Sinon la recherche « marche », mais renvoie de mauvais passages, sans aucune erreur. On a donc relu ce que fait `langchain_aws` (`input_type: search_query`, sauts de ligne remplacés, norme 1), et un test vérifie le corps de la requête au caractère près.
+
+### Le contrat d'une cible de Gateway, avant la Gateway
+
+La Gateway enverra les **arguments** comme événement, et le **nom** de l'outil dans le contexte client (`cible___outil`). `scripts/call_tool.py` envoie la même chose : ce qu'on teste aujourd'hui est donc le chemin de demain.
+
+```bash
+AWS_PROFILE=rag-dev uv run python scripts/call_tool.py dev get_article '{"number": "49.3"}'
+```
+
+### Un zip reproductible
+
+Le paquet est construit par Terraform au moment du plan, chaque fichier écrit explicitement et le mode fixé. Résultat : la même source donne le même zip, horodaté à 1980, avec la même empreinte. Le plan ne montre un changement de la Lambda **que si le code a changé**.
+
+> **Pièges :**
+> 1. Chercher par préfixe `article-4` sans le séparateur : l'article 4 renvoie aussi le 40 à 49.
+> 2. Calculer l'embedding de la requête autrement qu'à l'ingestion (autre `input_type`, pas de normalisation) : aucune erreur, juste de mauvais résultats.
+> 3. Faire confiance aux arguments d'un outil : ils viennent d'un LLM, qui peut lui-même avoir été manipulé par la question.
+> 4. Oublier la limite de permissions : la politique du rôle autorise `ListVectors`, mais tant que le plafond ne l'autorise pas, l'appel est refusé (`AccessDenied`). Il faut que **les deux** l'autorisent.
+> 5. Zipper un dossier entier : `__pycache__` et les fichiers locaux entrent dans le paquet, et l'empreinte change d'une machine à l'autre.
+
+> **Exercice :** une fois la couche appliquée, lance `call_tool.py dev get_article '{"number": "4"}'`, puis `'{"number": "49.3"}'` et `'{"number": "abc"}'`. Combien de passages pour chacun, et pourquoi le troisième ne coûte-t-il aucun appel à S3 Vectors ? Puis `search_constitution` : quelle erreur, et pourquoi la Lambda lève-t-elle une exception au lieu de renvoyer `{"error": …}` ?
+
+---
+
+*Prochaine étape : P8.2 — la Gateway AgentCore (MCP), avec la Lambda d'outils comme cible.*

@@ -2,9 +2,9 @@
 # Déployer, détruire ou vérifier un environnement complet (dev, prod), couche par couche (ADR-0068).
 #
 #   scripts/env.sh status dev|prod|all            # chaque couche : à jour, écart, ou absente
-#   scripts/env.sh up     dev|prod|all [--yes]    # data → app → edge → observability (dev puis prod)
+#   scripts/env.sh up     dev|prod|all [--yes]    # data → app → tools → edge → observability (dev puis prod)
 #                                                   (index vide : VECTORS_BACKUP=<fichier> pour restaurer)
-#   scripts/env.sh down   dev|prod|all [--yes]    # observability → edge → app (prod puis dev)
+#   scripts/env.sh down   dev|prod|all [--yes]    # observability → edge → tools → app (prod puis dev)
 #
 # À lancer avec une identité administrateur (AWS_PROFILE=rag-dev, session SSO active).
 #
@@ -47,11 +47,14 @@ confirm() {  # confirm <question> [mot attendu]
   fi
 }
 
-param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null; }
+# Paramètre absent → chaîne vide, SANS échec : avec set -e, « x="$(param …)" » arrêterait le script (code 254).
+param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null || true; }
 
 # Plan enregistré puis application de CE plan. Code de retour : 0 appliqué ou rien à faire, 1 refusé.
 run_layer() {  # run_layer <env> <couche> <plan|destroy>
   local env="$1" layer="$2" mode="$3" dir="infra/envs/$1/$2" plan="$WORK/$1-$2.tfplan" out="$WORK/$1-$2.txt" code
+  # Couche pas encore écrite pour cet environnement (ex. prod/tools avant P8.14) : rien à faire.
+  [[ -d "$dir" ]] || { echo "   $env/$layer : pas de racine dans ce dépôt, ignorée"; return 0; }
   terraform -chdir="$dir" init -input=false -no-color >/dev/null
   set +e
   if [[ "$mode" == destroy ]]; then
@@ -80,6 +83,7 @@ run_layer() {  # run_layer <env> <couche> <plan|destroy>
 
 layer_status() {  # layer_status <env> <couche>
   local dir="infra/envs/$1/$2" code
+  [[ -d "$dir" ]] || { echo "   ➖ $1/$2 : pas de racine dans ce dépôt"; return 0; }
   terraform -chdir="$dir" init -input=false -no-color >/dev/null
   set +e
   terraform -chdir="$dir" plan -input=false -no-color -detailed-exitcode >"$WORK/s.txt" 2>&1
@@ -92,7 +96,14 @@ layer_status() {  # layer_status <env> <couche>
        else
          echo "   ⚠️  $1/$2 : écart ($(grep -E '^Plan:' "$WORK/s.txt"))"
        fi ;;
-    *) echo "   ❌ $1/$2 : plan en erreur (contrat manquant ? couche précédente absente ?)" ;;
+    *) local errors missing
+       errors="$(grep -c '^Error: ' "$WORK/s.txt" || true)"
+       missing="$(grep -c "^Error: reading SSM Parameter .*couldn't find resource" "$WORK/s.txt" || true)"
+       if [[ -z "$(terraform -chdir="$dir" state list 2>/dev/null)" && "$errors" -gt 0 && "$errors" -eq "$missing" ]]; then
+         echo "   ⬜ $1/$2 : absente (couches dont elle dépend non déployées)"
+       else
+         echo "   ❌ $1/$2 : plan en erreur"
+       fi ;;
   esac
 }
 
@@ -108,7 +119,7 @@ for env in "${ENVS[@]}"; do
   case "$ACTION" in
     status)
       say "État de $env"
-      for layer in data app edge observability; do layer_status "$env" "$layer"; done
+      for layer in data app tools edge observability; do layer_status "$env" "$layer"; done
       ;;
 
     up)
@@ -140,6 +151,7 @@ for env in "${ENVS[@]}"; do
         fi
       fi
       run_layer "$env" app plan || exit 1
+      run_layer "$env" tools plan || exit 1
       run_layer "$env" edge plan || exit 1
       run_layer "$env" observability plan || exit 1
 
@@ -154,9 +166,9 @@ for env in "${ENVS[@]}"; do
       ;;
 
     down)
-      say "Destruction de $env (observability → edge → app ; data, images, état et budget conservés)"
+      say "Destruction de $env (observability → edge → tools → app ; data, images, état et budget conservés)"
       confirm "⚠️  La démo $env sera retirée d'Internet." "$env" || { echo "Abandon."; exit 1; }
-      for layer in observability edge app; do
+      for layer in observability edge tools app; do
         run_layer "$env" "$layer" destroy || exit 1
       done
       say "✅ $env détruit (couche data conservée). Pour le recréer : scripts/env.sh up $env"
