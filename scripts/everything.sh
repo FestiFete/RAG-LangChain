@@ -26,7 +26,8 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
-param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null; }
+# Paramètre absent → chaîne vide, SANS échec : avec set -e, « x="$(param …)" » arrêterait le script (code 254).
+param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null || true; }
 usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ "$ACTION" =~ ^(inventory|down|up)$ ]] || usage
 
