@@ -4484,4 +4484,53 @@ La prod vérifie que l'image désignée **existe déjà** dans ECR, c'est-à-dir
 
 ---
 
-*Prochaine étape : la première release (PR `develop` → `main`), puis « Run workflow ».*
+### Ce qu'on a observé : la première release (21 octobre)
+
+PR `develop` → `main` (71 commits, 10 plans « aucun changement »), puis « Run workflow » :
+
+| Étape | Résultat |
+|---|---|
+| image dans ECR | ✅ `5aebb2f0027e` |
+| data, app, edge prod | ✅ aucun changement |
+| version candidate | 1 |
+| évaluation | ❌ 14/14 (Bedrock suspendu) |
+| **mise en service** | **non exécutée** : `live` reste sur la version 1 |
+
+En dev, la même situation se termine par « servie quand même, bloquerait la prod ». En prod, l'échec arrête le job **avant** la bascule : c'est toute la différence de politique.
+
+## 59. Tout déployer, tout détruire, et ce que ça rapporte vraiment
+
+**Code :** [`scripts/env.sh`](scripts/env.sh) · **ADR :** [0068](docs/adr/0068-deployer-et-detruire-un-environnement-scripts-env.md)
+
+```bash
+AWS_PROFILE=rag-dev scripts/env.sh status all   # chaque couche : à jour, écart, absente
+AWS_PROFILE=rag-dev scripts/env.sh down prod    # observability → edge → app (data conservée)
+AWS_PROFILE=rag-dev scripts/env.sh up prod      # data → (vecteurs) → app → edge → observability
+```
+
+### Ce qu'on a observé : mesurer avant de détruire
+
+Avant d'écrire le destroy, on a demandé à Cost Explorer ce que coûte l'infrastructure **au repos** : environ 0,08 $ par jour. Et le premier poste n'était **pas** dans le projet : deux clés KMS gérées par le client, à 1 $ par mois chacune, créées le 19 octobre avec **IAM Identity Center** (la clé principale et sa réplique multi-région). Elles protègent la connexion SSO : on n'y touche pas.
+
+Le reste (Lambda, CloudFront sous forfait gratuit, WAF, CloudWatch) coûte quasiment zéro quand personne ne l'utilise : c'est le principe d'une architecture **à l'usage**. Un destroy n'économise donc que quelques centimes ; il sert surtout à **retirer la démo d'Internet**.
+
+### Ce qu'on garde, et pourquoi
+
+| Conservé | Raison |
+|---|---|
+| data (vecteurs) | les recalculer exige Bedrock ; `prevent_destroy` les protège |
+| shared (images, OIDC) | les images servent aux retours arrière |
+| account (budget, coupe-circuit) | la protection doit survivre à tout |
+| bootstrap (état) | sans état, Terraform ne sait plus rien |
+
+> **Pièges :**
+> 1. Détruire « pour économiser » sans avoir mesuré : ici, le gain est de quelques centimes.
+> 2. Détruire dans le désordre : une couche lit le contrat d'une autre.
+> 3. Oublier qu'une distribution sous forfait ne peut pas être supprimée tant que le forfait existe (Terraform l'annule d'abord).
+> 4. Après une recréation : nouvelle adresse CloudFront, abonnement aux alertes à reconfirmer.
+
+> **Exercice :** lance `printf 'prod\nn\n' | AWS_PROFILE=rag-dev scripts/env.sh down prod`. Que montre le script, et pourquoi rien n'est-il détruit ?
+
+---
+
+*Prochaine étape : P7.6 — documentation finale (exploitation, coûts constatés, limites).*
