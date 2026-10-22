@@ -17,7 +17,8 @@ module "registry" {
 }
 
 # --- CI/CD : GitHub Actions par OIDC, sans clé stockée (ADR-0029, ADR-0056) ----------------------------------
-# Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins des Lambda (agent, outils), rien d'autre.
+# Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins des Lambda (agent, outils) et de la
+# Gateway, rien d'autre.
 # Les politiques de chaque rôle restreignent ensuite aux ressources précises (journal, index, profils…).
 data "aws_iam_policy_document" "workload_boundary" {
   statement {
@@ -41,6 +42,13 @@ data "aws_iam_policy_document" "workload_boundary" {
     sid       = "ReadProjectVectors"
     actions   = ["s3vectors:QueryVectors", "s3vectors:GetVectors", "s3vectors:ListVectors"]
     resources = ["arn:aws:s3vectors:*:${local.account_id}:bucket/${var.project}-*"]
+  }
+
+  # La Gateway AgentCore invoque la Lambda d'outils avec son propre rôle (P8.2, ADR-0074) : les outils seulement.
+  statement {
+    sid       = "InvokeProjectTools"
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:aws:lambda:*:${local.account_id}:function:${var.project}-*-tools"]
   }
 
   statement {

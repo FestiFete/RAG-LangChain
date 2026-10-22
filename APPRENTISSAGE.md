@@ -4665,4 +4665,48 @@ Le paquet est construit par Terraform au moment du plan, chaque fichier écrit e
 
 ---
 
-*Prochaine étape : P8.2 — la Gateway AgentCore (MCP), avec la Lambda d'outils comme cible.*
+*Suite : P8.2, ci-dessous.*
+
+## 63. P8.2 — La Gateway : des outils qu'un agent découvre
+
+En P8.1, on appelait la Lambda **en la connaissant** : son nom, son format d'événement. Un agent ne devrait connaître ni l'un ni l'autre. La **Gateway** AgentCore lui offre une seule adresse HTTPS qui parle **MCP** (*Model Context Protocol*), le protocole standard entre un agent et ses outils.
+
+### MCP en trois messages
+
+MCP, c'est du JSON-RPC 2.0 sur HTTP :
+
+| Message | Question | Réponse de la Gateway |
+|---|---|---|
+| `initialize` | « Qui es-tu, quelle version parles-tu ? » | nom, version du protocole, `instructions` (à quoi servent ces outils) |
+| `tools/list` | « Quels outils as-tu ? » | `constitution___get_article`, `constitution___search_constitution`, avec description et arguments |
+| `tools/call` | « Appelle `constitution___get_article` avec `{"number": "49"}` » | le résultat de la Lambda, dans `content[0].text` |
+
+Le LLM ne voit **que** la description renvoyée par `tools/list`. Elle vit dans `src/rag_tools/tool_schemas.json`, que Terraform lit pour la Gateway et que les tests comparent au gestionnaire : une seule source.
+
+### Deux portes, deux identités
+
+```text
+appelant ──SigV4──► Gateway ──rôle rag-dev-gateway──► Lambda rag-dev-tools ──rôle rag-dev-tools──► S3 Vectors
+   (1) entrée : qui peut parler à la Gateway ?        (2) sortie : que peut faire la Gateway ?
+```
+
+1. **Entrée `AWS_IAM`** : chaque requête est **signée** (SigV4) avec tes identifiants. La Gateway demande à IAM : « cette identité a-t-elle `bedrock-agentcore:InvokeGateway` sur moi ? ». Pas de mot de passe, pas de jeton à stocker.
+2. **Sortie `GATEWAY_IAM_ROLE`** : la Gateway endosse **son** rôle, qui ne peut qu'invoquer **cette** Lambda. Même si quelqu'un ajoutait une cible malveillante, le rôle refuserait de l'appeler.
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/call_gateway.py dev tools/list
+uv run python scripts/call_gateway.py dev get_article '{"number": "49"}'
+```
+
+> **Pièges :**
+> 1. Signer avec le mauvais nom de service : c'est `bedrock-agentcore`, pas `bedrock`. La Gateway répond 403, comme pour un droit manquant.
+> 2. Appeler `get_article` au lieu de `constitution___get_article` : la Gateway ne connaît que le nom **préfixé** par la cible. Le script complète le nom pour toi ; un agent, lui, recopie celui de `tools/list`.
+> 3. Oublier la limite de permissions : le rôle de la Gateway autorise `lambda:InvokeFunction`, mais tant que le plafond ne l'autorise pas, l'appel échoue. Ici, `shared` doit être appliquée **avant** `gateway`.
+> 4. Croire que SigV4 suffit : tout principal du compte qui a `InvokeGateway` passe, y compris un administrateur. Réduire l'entrée au seul rôle du Runtime, c'est P8.3.
+
+> **Exercice :** lance `tools/list` et compare chaque description au fichier `tool_schemas.json`. Puis appelle `get_article` avec `{"number": "abc"}`, puis `search_constitution`. Lequel renvoie `isError: true`, et pourquoi le premier ne le renvoie-t-il pas, alors que c'est aussi une erreur ?
+
+---
+
+*Prochaine étape : P8.3 — Identity : n'accepter que le rôle du futur Runtime à l'entrée de la Gateway.*

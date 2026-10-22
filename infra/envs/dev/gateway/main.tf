@@ -1,0 +1,10 @@
+# Couche « gateway » de l'environnement : la Gateway AgentCore (MCP) devant la Lambda d'outils (P8.2, ADR-0074).
+# Toute la logique est dans le module de couche infra/layers/gateway (ADR-0063) ; cette racine ne porte que
+# l'identité (backend, environnement) et les fournisseurs.
+
+module "layer" {
+  source = "../../../layers/gateway"
+
+  project     = var.project
+  environment = var.environment
+}

@@ -146,23 +146,3 @@ class Tools:
                                         topK=self._k * OVERSAMPLING, queryVector={"float32": self.embed_query(query)},
                                         returnMetadata=True, returnDistance=True)["vectors"][:self._k]
         return {"passages": [passage(v.get("metadata", {}), distance=round(v.get("distance", 0.0), 4)) for v in found]}
-
-
-# Description des outils pour la Gateway (P8.2) : le LLM ne voit QUE ceci. Même mode d'emploi que rag_app.agent.
-TOOL_SCHEMAS = [
-    {
-        "name": "search_constitution",
-        "description": "Recherche dans la Constitution française de 1958 les passages dont le SENS est proche de la "
-                       "requête. À utiliser pour une question sur un thème (ex. « qui vote les lois », « durée du "
-                       "mandat présidentiel »).",
-        "inputSchema": {"type": "object", "properties": {"query": {"type": "string", "description": "La question ou le thème recherché."}},
-                        "required": ["query"]},
-    },
-    {
-        "name": "get_article",
-        "description": "Renvoie le texte exact d'un article de la Constitution à partir de son numéro. À utiliser quand "
-                       "la question cite un article précis. Exemples de numéro : '49', '34-1', '1'.",
-        "inputSchema": {"type": "object", "properties": {"number": {"type": "string", "description": "Numéro de l'article."}},
-                        "required": ["number"]},
-    },
-]

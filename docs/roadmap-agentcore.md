@@ -9,7 +9,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 | Phase | Statut |
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
-| P8.1 à P8.4 Outils, Gateway, Identity, Policy | En cours : P8.1 construit (ADR-0072) |
+| P8.1 à P8.4 Outils, Gateway, Identity, Policy | En cours : P8.1 fait (ADR-0072), P8.2 construit (ADR-0074) |
 | P8.5 à P8.7 Agent sur Runtime, BFF, Memory | À faire |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
@@ -30,6 +30,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - Gateway MCP, cible Lambda (schéma des 2 outils), `tools/list` puis `tools/call get_article`.
 - **Concept** : MCP, un outil décrit une fois et utilisable par n'importe quel agent.
 - **Coût** : 0,005 $ pour 1 000 appels.
+- **Fait** (ADR-0074) : module `agentcore-gateway`, couche `gateway` (entrée SigV4, sortie par le rôle de la Gateway), description des outils dans `src/rag_tools/tool_schemas.json`, `scripts/call_gateway.py`.
 
 ### P8.3 🧱 AgentCore Identity
 - Entrée de la Gateway : **SigV4**, avec seulement le rôle du futur Runtime ; sortie vers la Lambda : rôle de service, avec protection contre le *confused deputy*.
@@ -83,7 +84,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - Ré-audit `audit-waf`, en différentiel avec le 2026-10-21.
 
 ### P8.11 🧱 FinOps
-- Coupe-circuit étendu (refus de Bedrock sur les rôles du Runtime et des outils `rag-*-tools`), étiquettes de répartition, détection d'anomalies de coûts (COST-F6).
+- Coupe-circuit étendu (refus de Bedrock sur les rôles du Runtime et des outils `rag-*-tools`), CI autorisée à gérer `rag-*-tools` et `rag-*-gateway`, étiquettes de répartition, détection d'anomalies de coûts (COST-F6).
 - **AWS FinOps Agent** : rapport de coûts du compte, opportunités, enquête sur une anomalie.
 - Coût par question mesuré, comparé à celui de la Lambda (ADR-0048).
 
