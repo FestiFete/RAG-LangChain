@@ -4663,6 +4663,25 @@ Le paquet est construit par Terraform au moment du plan, chaque fichier écrit e
 
 > **Exercice :** une fois la couche appliquée, lance `call_tool.py dev get_article '{"number": "4"}'`, puis `'{"number": "49.3"}'` et `'{"number": "abc"}'`. Combien de passages pour chacun, et pourquoi le troisième ne coûte-t-il aucun appel à S3 Vectors ? Puis `search_constitution` : quelle erreur, et pourquoi la Lambda lève-t-elle une exception au lieu de renvoyer `{"error": …}` ?
 
+### Ce qui s'est passé à l'exercice
+
+| Appel | Résultat | Pourquoi |
+|---|---|---|
+| `"49.3"` | l'article 49, alinéas 1 à 4 | aucune clé `article-49.3--` : repli sur `49` |
+| `"4"` | l'article 4 seul | le séparateur du préfixe exclut le 49 |
+| `"abc"` | `{"error": …}` | refusé **avant** tout appel AWS : l'agent corrigera son appel |
+| `search_constitution` | exception `Error 002` | panne amont (Bedrock suspendu) : réessayer autrement ne sert à rien |
+
+### Le GitOps a reconstruit ce qu'on avait détruit (ADR-0073)
+
+La fusion de la PR a lancé `deploy-dev`, qui a **recréé** `app` et `edge` (dont le WAF payant), puis échoué au garde-fou faute de Bedrock. C'est le GitOps qui fait son travail : develop dit « dev doit exister », la CI l'impose. Pour que dev reste détruit, il faut le **dire** au dépôt :
+
+```bash
+gh variable set DEV_DEPLOY_ENABLED --body false   # chaque push n'affiche plus que « ⏸️ Déploiement suspendu »
+```
+
+> **Piège :** détruire un environnement à la main alors qu'une CI le réconcilie. Le `destroy` réussit, et la prochaine fusion annule tout. Un état voulu se déclare dans le dépôt, pas seulement dans le compte.
+
 ---
 
 *Suite : P8.2, ci-dessous.*

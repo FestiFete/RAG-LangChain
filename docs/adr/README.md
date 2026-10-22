@@ -78,4 +78,5 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0070](0070-migration-vers-amazon-bedrock-agentcore-cadrage.md) | Migration vers Amazon Bedrock AgentCore : cadrage | Accepté (remplace en partie ADR-0024 ; précise ADR-0055) | Migration AgentCore (P8.0) |
 | [ADR-0071](0071-couche-absente-distinguee-d-une-erreur.md) | Une couche absente n'est pas une erreur | Accepté (précise ADR-0057, ADR-0068, ADR-0069) | Production (P7) |
 | [ADR-0072](0072-lambda-d-outils-hors-de-l-agent.md) | Une Lambda d'outils hors de l'agent, en zip, sans LangChain | Accepté (précise ADR-0070 ; corrige en partie REL-F1) | Migration AgentCore (P8.1) |
+| [ADR-0073](0073-interrupteur-du-deploiement-en-dev.md) | Un interrupteur pour le déploiement en dev (`DEV_DEPLOY_ENABLED`) | Accepté (précise ADR-0058, ADR-0068) | Migration AgentCore (P8.1) |
 | [ADR-0074](0074-gateway-agentcore-mcp-devant-les-outils.md) | Une Gateway AgentCore (MCP, SigV4) devant la Lambda d'outils | Accepté (précise ADR-0070, ADR-0072) | Migration AgentCore (P8.2) |

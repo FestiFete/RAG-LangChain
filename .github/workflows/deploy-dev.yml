@@ -4,6 +4,8 @@
 # edge a changé, puis évalue la Lambda déployée (garde-fou qualité, bloquant pour la prod).
 # Rôle github-rag-ci-deploy, endossable seulement depuis l'environnement GitHub « dev », lui-même réservé à
 # la branche develop (ADR-0056). La couche observability reste manuelle (test du coupe-circuit en cours).
+# Interrupteur (ADR-0073) : la variable de dépôt DEV_DEPLOY_ENABLED=false suspend le déploiement au push
+# (ex. Bedrock indisponible, dev détruit pour couper les coûts). Un lancement manuel passe toujours.
 name: deploy-dev
 
 on:
@@ -26,8 +28,27 @@ env:
   TERRAFORM_VERSION: 1.16.6
 
 jobs:
+  # Interrupteur coupé : rien n'est construit ni déployé, et le récapitulatif dit pourquoi.
+  paused:
+    name: Déploiement suspendu
+    if: github.event_name == 'push' && vars.DEV_DEPLOY_ENABLED == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Expliquer la suspension
+        run: |
+          # shellcheck disable=SC2016  # accents graves voulus : code Markdown dans le récapitulatif
+          {
+            echo '### ⏸️ Déploiement en dev suspendu'
+            echo
+            echo 'La variable de dépôt `DEV_DEPLOY_ENABLED` vaut `false` : ce push ne déploie rien (ADR-0073).'
+            echo 'Pour reprendre : `gh variable set DEV_DEPLOY_ENABLED --body true`, puis relancer deploy-dev à la main.'
+          } >>"$GITHUB_STEP_SUMMARY"
+
   image:
     name: Image (ARM64)
+    # Absente, la variable laisse le GitOps actif : il faut la couper volontairement.
+    if: github.event_name != 'push' || vars.DEV_DEPLOY_ENABLED != 'false'
     runs-on: ubuntu-24.04-arm # même architecture que la Lambda : construction native, sans émulation
     environment: dev
     timeout-minutes: 20
