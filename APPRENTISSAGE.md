@@ -4623,4 +4623,46 @@ AgentCore n'est pas « un service » : ce sont des briques **indépendantes**, f
 
 ---
 
-*Prochaine étape : P8.1 — la Lambda d'outils (`get_article` par clé, sans Bedrock).*
+## 62. P8.1 — Les outils hors de l'agent : lire un article sans modèle
+
+Jusqu'ici, l'agent **et** ses outils vivaient dans la même Lambda. Avec AgentCore, l'agent passera sur Runtime, et les outils derrière une Gateway MCP. On commence donc par les sortir : une Lambda `rag-dev-tools` qui ne sait faire que deux choses, sans rien savoir des LLM.
+
+### Ce qui change pour `get_article`
+
+| | Avant (`rag_app.store`) | Maintenant (`rag_tools`) |
+|---|---|---|
+| Méthode | recherche **par similarité** de « ARTICLE 49 », filtrée sur le numéro | **lecture par clé** : `ListVectors` → préfixe → `GetVectors` |
+| Bedrock | oui (embedding de « ARTICLE 49 ») | **non** |
+| Exhaustif ? | approximatif (recherche ANN) | exact : tous les chunks, dans l'ordre des alinéas |
+| Bedrock suspendu | échec | **fonctionne** |
+
+L'astuce tient à la forme des clés, fabriquées à l'ingestion : `constitution-de-1958--article-49--alineas-1-4`. On ne connaît pas les alinéas, mais on connaît le **début** de la clé. Le séparateur `--alineas-` fait partie du préfixe cherché, sinon l'article 4 ramènerait aussi le 49.
+
+### Le même embedding, sans LangChain
+
+`search_constitution` doit produire **exactement** le vecteur que l'ingestion aurait produit pour la même phrase. Sinon la recherche « marche », mais renvoie de mauvais passages, sans aucune erreur. On a donc relu ce que fait `langchain_aws` (`input_type: search_query`, sauts de ligne remplacés, norme 1), et un test vérifie le corps de la requête au caractère près.
+
+### Le contrat d'une cible de Gateway, avant la Gateway
+
+La Gateway enverra les **arguments** comme événement, et le **nom** de l'outil dans le contexte client (`cible___outil`). `scripts/call_tool.py` envoie la même chose : ce qu'on teste aujourd'hui est donc le chemin de demain.
+
+```bash
+AWS_PROFILE=rag-dev uv run python scripts/call_tool.py dev get_article '{"number": "49.3"}'
+```
+
+### Un zip reproductible
+
+Le paquet est construit par Terraform au moment du plan, chaque fichier écrit explicitement et le mode fixé. Résultat : la même source donne le même zip, horodaté à 1980, avec la même empreinte. Le plan ne montre un changement de la Lambda **que si le code a changé**.
+
+> **Pièges :**
+> 1. Chercher par préfixe `article-4` sans le séparateur : l'article 4 renvoie aussi le 40 à 49.
+> 2. Calculer l'embedding de la requête autrement qu'à l'ingestion (autre `input_type`, pas de normalisation) : aucune erreur, juste de mauvais résultats.
+> 3. Faire confiance aux arguments d'un outil : ils viennent d'un LLM, qui peut lui-même avoir été manipulé par la question.
+> 4. Oublier la limite de permissions : la politique du rôle autorise `ListVectors`, mais tant que le plafond ne l'autorise pas, l'appel est refusé (`AccessDenied`). Il faut que **les deux** l'autorisent.
+> 5. Zipper un dossier entier : `__pycache__` et les fichiers locaux entrent dans le paquet, et l'empreinte change d'une machine à l'autre.
+
+> **Exercice :** une fois la couche appliquée, lance `call_tool.py dev get_article '{"number": "4"}'`, puis `'{"number": "49.3"}'` et `'{"number": "abc"}'`. Combien de passages pour chacun, et pourquoi le troisième ne coûte-t-il aucun appel à S3 Vectors ? Puis `search_constitution` : quelle erreur, et pourquoi la Lambda lève-t-elle une exception au lieu de renvoyer `{"error": …}` ?
+
+---
+
+*Prochaine étape : P8.2 — la Gateway AgentCore (MCP), avec la Lambda d'outils comme cible.*
