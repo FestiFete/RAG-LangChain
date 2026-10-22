@@ -53,6 +53,11 @@ param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter
 run_layer() {  # run_layer <env> <couche> <plan|destroy>
   local env="$1" layer="$2" mode="$3" dir="infra/envs/$1/$2" plan="$WORK/$1-$2.tfplan" out="$WORK/$1-$2.txt" code
   terraform -chdir="$dir" init -input=false -no-color >/dev/null
+  # Couche absente (état vide) : rien à détruire. Son plan échouerait de toute façon, faute de contrats à lire.
+  if [[ "$mode" == destroy && -z "$(terraform -chdir="$dir" state list 2>/dev/null)" ]]; then
+    echo "   $env/$layer : absente, rien à détruire"
+    return 0
+  fi
   set +e
   if [[ "$mode" == destroy ]]; then
     terraform -chdir="$dir" plan -destroy -input=false -no-color -detailed-exitcode -out="$plan" >"$out" 2>&1
@@ -67,12 +72,14 @@ run_layer() {  # run_layer <env> <couche> <plan|destroy>
     return 1
   fi
   local summary
-  summary="$(grep -E '^(Plan: |No changes\.)' "$out" | head -1)"
+  summary="$(grep -m1 -E '^(Plan: |No changes\.)' "$out")"
   if [[ $code -eq 0 ]]; then
     echo "   $env/$layer : rien à faire ($summary)"
     return 0
   fi
-  grep -E '^\s+# .* (will|must) be ' "$out" | sed 's/^ */     /' | head -30
+  # awk lit tout (pas de « head » : avec pipefail, un tuyau coupé arrête le script, code 141)
+  grep -E '^\s+# .* (will|must) be ' "$out" | awk 'NR <= 30 { sub(/^ */, "     "); print }'
+
   echo "   $env/$layer : $summary"
   confirm "   Appliquer ce plan ?" || { echo "   $env/$layer : abandon."; return 1; }
   terraform -chdir="$dir" apply -input=false -no-color "$plan" | tail -1
@@ -144,10 +151,11 @@ for env in "${ENVS[@]}"; do
       run_layer "$env" observability plan || exit 1
 
       domain="$(param "/rag/$env/edge/distribution-domain")"
-      scripts/lambda-release.sh status "$env" | head -1 | sed 's/^/   /'
+      scripts/lambda-release.sh status "$env" | awk 'NR == 1 { print "   " $0 }'
       topic="$(param "/rag/$env/observability/alerts-topic-arn")"
-      if aws sns list-subscriptions-by-topic --region "$REGION" --topic-arn "$topic" \
-           --query 'Subscriptions[].SubscriptionArn' --output text | grep -q PendingConfirmation; then
+      subscriptions="$(aws sns list-subscriptions-by-topic --region "$REGION" --topic-arn "$topic" \
+        --query 'Subscriptions[].SubscriptionArn' --output text)"
+      if [[ "$subscriptions" == *PendingConfirmation* ]]; then
         echo "   ⚠️  Alertes $env : confirme l'e-mail « Subscription Confirmation » (sinon aucune alerte n'arrive)"
       fi
       say "✅ $env : https://$domain"

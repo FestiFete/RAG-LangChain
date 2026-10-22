@@ -4571,6 +4571,19 @@ L'exception, c'est `account` : sa portée est le compte, mais elle **dépend** d
 > 2. Détruire le bucket d'état avant les autres couches : Terraform ne saurait plus ce qu'il a créé.
 > 3. Supprimer une clé KMS encore utilisée (celle d'IAM Identity Center) : on perd l'accès au SSO.
 > 4. Retirer `prevent_destroy` du code « pour pouvoir détruire » : la protection disparaît pour toujours.
+> 5. `set -o pipefail` avec `| head` ou `| grep -q` : le tuyau coupé (SIGPIPE, code 141) arrête le script.
+
+### Ce qu'on a observé : le test en vrai
+
+`down` a tout détruit. `up` a reconstruit l'état, `shared`, l'image, puis **dev en entier**… et s'est arrêté. Ni prod, ni budget.
+
+La cause tient en une ligne : `lambda-release.sh status | head -1`. `head` lit une ligne puis **ferme le tuyau** ; le programme qui écrivait encore reçoit le signal SIGPIPE et sort en erreur. Avec `set -o pipefail`, ce code d'erreur (141) devient celui de toute la ligne, et `set -e` arrête le script. Reproduit en une commande :
+
+```bash
+bash -c 'set -euo pipefail; scripts/lambda-release.sh status dev | head -1 >/dev/null; echo "suite"'   # → code 141, pas de « suite »
+```
+
+Correction : des formes qui lisent leur entrée **jusqu'au bout** (`awk 'NR == 1'`, `grep -m1` sur un fichier). Et `down` passe désormais une couche déjà absente au lieu d'échouer : il devient rejouable après un arrêt.
 
 > **Exercice :** lance `AWS_PROFILE=rag-dev scripts/everything.sh inventory`. Combien de ressources du projet comptes-tu, et lesquelles sont gratuites ? Puis `echo non | AWS_PROFILE=rag-dev scripts/everything.sh down` : jusqu'où le script va-t-il ?
 

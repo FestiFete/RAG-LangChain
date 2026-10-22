@@ -42,6 +42,10 @@ tf() {  # tf <dossier> <plan|destroy>
   plan="$WORK/${1//\//-}.tfplan"
   out="$plan.txt"
   terraform -chdir="$dir" init -input=false -no-color >/dev/null
+  if [[ "$mode" == destroy && -z "$(terraform -chdir="$dir" state list 2>/dev/null)" ]]; then
+    echo "   $dir : absente, rien à détruire"
+    return 0
+  fi
   set +e
   if [[ "$mode" == destroy ]]; then
     terraform -chdir="$dir" plan -destroy -input=false -no-color -detailed-exitcode -out="$plan" >"$out" 2>&1
@@ -51,7 +55,7 @@ tf() {  # tf <dossier> <plan|destroy>
   code=$?
   set -e
   [[ $code -eq 1 ]] && { cat "$out" >&2; echo "❌ $dir : plan en erreur" >&2; return 1; }
-  echo "   $dir : $(grep -E '^(Plan: |No changes\.)' "$out" | head -1)"
+  echo "   $dir : $(grep -m1 -E '^(Plan: |No changes\.)' "$out")"
   [[ $code -eq 2 ]] && terraform -chdir="$dir" apply -input=false -no-color "$plan" | tail -1
   return 0
 }
@@ -67,9 +71,9 @@ inventory() {
   aws ecr describe-repositories --region "$REGION" --query "repositories[?starts_with(repositoryName, 'rag-')].repositoryName" \
     --output text 2>/dev/null | tr '\t' '\n' | grep . | sed 's/^/   [ecr] /' || true
   aws cloudfront list-distributions --query "DistributionList.Items[?contains(Comment, 'rag-')].[Id,Comment]" \
-    --output text 2>/dev/null | grep . | sed 's/^/   [cloudfront] /' || true
+    --output text 2>/dev/null | grep -v '^None$' | grep . | sed 's/^/   [cloudfront] /' || true
   aws budgets describe-budgets --account-id "$ACCOUNT" --query "Budgets[?starts_with(BudgetName, 'rag-')].BudgetName" \
-    --output text 2>/dev/null | tr '\t' '\n' | grep . | sed 's/^/   [budget] /' || true
+    --output text 2>/dev/null | tr '\t' '\n' | grep -v '^None$' | grep . | sed 's/^/   [budget] /' || true
   aws iam list-roles --query "Roles[?starts_with(RoleName, 'rag-') || starts_with(RoleName, 'github-rag-')].RoleName" \
     --output text | tr '\t' '\n' | grep . | sed 's/^/   [iam] /' || true
   aws ssm describe-parameters --region "$REGION" --parameter-filters Key=Name,Option=BeginsWith,Values=/rag/ \
