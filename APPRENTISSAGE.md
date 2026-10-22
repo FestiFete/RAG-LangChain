@@ -4533,4 +4533,47 @@ Le reste (Lambda, CloudFront sous forfait gratuit, WAF, CloudWatch) coûte quasi
 
 ---
 
+## 60. Tout détruire, sans perdre ce qui ne se recalcule pas
+
+**Code :** [`scripts/everything.sh`](scripts/everything.sh), [`scripts/copy_vectors.py`](scripts/copy_vectors.py) (`export`, `import`) · **ADR :** [0069](docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md)
+
+```bash
+AWS_PROFILE=rag-dev scripts/everything.sh inventory                  # ce qui existe encore
+AWS_PROFILE=rag-dev scripts/everything.sh down                       # sauvegarde des vecteurs, puis tout
+AWS_PROFILE=rag-dev scripts/everything.sh up backups/vectors-dev-….json   # reconstruction depuis zéro
+```
+
+### Le concept : l'ordre de destruction est l'inverse des dépendances, avec une exception
+
+| Étape | Pourquoi à ce moment |
+|---|---|
+| 1. sauvegarde des vecteurs | sans Bedrock, ils ne se recalculent pas : c'est le seul exemplaire |
+| 2. account | elle **lit** les contrats des environnements : il faut la détruire avant eux |
+| 3. environnements | observability → edge → app |
+| 4. data | `prevent_destroy` : suppression par l'API, puis retrait de l'état |
+| 5. shared | même chose pour le dépôt ECR ; puis l'OIDC de la CI |
+| 6. bucket d'état | il contient l'état de tous les autres : en dernier |
+
+L'exception, c'est `account` : sa portée est le compte, mais elle **dépend** des contrats des environnements. Elle doit donc partir **avant** eux, à l'inverse de l'intuition « le plus global en dernier ».
+
+### `prevent_destroy` : un garde-fou, pas un mur
+
+`prevent_destroy` empêche Terraform de détruire par accident. Pour une destruction **voulue**, on ne l'enlève pas du code, ce qui l'affaiblirait pour toujours. On supprime la ressource par l'API, explicitement et après confirmation, puis on la retire de l'état (`terraform state rm`).
+
+### Ce qui reste, et ce qui ne se reconstruit pas
+
+- **Gratuit, gardé** : les paramètres SSM créés hors Terraform (e-mail, clés LangFuse).
+- **Hors projet** : les clés KMS d'IAM Identity Center (~1,94 $/mois), retirées par une procédure manuelle et réversible pendant 30 jours.
+- **Perdu à la reconstruction** : les adresses CloudFront, l'historique des versions de Lambda, les confirmations d'abonnement e-mail.
+
+> **Pièges :**
+> 1. Détruire des données qui ne se recalculent pas sans les sauvegarder (ici, les embeddings, à cause de Bedrock suspendu).
+> 2. Détruire le bucket d'état avant les autres couches : Terraform ne saurait plus ce qu'il a créé.
+> 3. Supprimer une clé KMS encore utilisée (celle d'IAM Identity Center) : on perd l'accès au SSO.
+> 4. Retirer `prevent_destroy` du code « pour pouvoir détruire » : la protection disparaît pour toujours.
+
+> **Exercice :** lance `AWS_PROFILE=rag-dev scripts/everything.sh inventory`. Combien de ressources du projet comptes-tu, et lesquelles sont gratuites ? Puis `echo non | AWS_PROFILE=rag-dev scripts/everything.sh down` : jusqu'où le script va-t-il ?
+
+---
+
 *Prochaine étape : P7.6 — documentation finale (exploitation, coûts constatés, limites).*

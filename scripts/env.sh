@@ -3,6 +3,7 @@
 #
 #   scripts/env.sh status dev|prod|all            # chaque couche : à jour, écart, ou absente
 #   scripts/env.sh up     dev|prod|all [--yes]    # data → app → edge → observability (dev puis prod)
+#                                                   (index vide : VECTORS_BACKUP=<fichier> pour restaurer)
 #   scripts/env.sh down   dev|prod|all [--yes]    # observability → edge → app (prod puis dev)
 #
 # À lancer avec une identité administrateur (AWS_PROFILE=rag-dev, session SSO active).
@@ -24,7 +25,7 @@ REGION="${AWS_REGION:-eu-west-3}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ "$ACTION" =~ ^(status|up|down)$ && "$TARGET" =~ ^(dev|prod|all)$ ]] || usage
 
 case "$ACTION:$TARGET" in
@@ -122,14 +123,20 @@ for env in "${ENVS[@]}"; do
       done
 
       run_layer "$env" data plan || exit 1
-      # Index vide (prod recréée) : recopier les vecteurs depuis dev, sans Bedrock (ADR-0066).
-      if [[ "$env" != dev ]]; then
-        bucket="$(param "/rag/$env/vector-store/bucket-name")"; index="$(param "/rag/$env/vector-store/index-name")"
-        first="$(aws s3vectors list-vectors --region "$REGION" --vector-bucket-name "$bucket" --index-name "$index" \
-          --max-results 1 --query 'vectors[0].key' --output text 2>/dev/null || true)"
-        if [[ -z "$first" || "$first" == None ]]; then
+      # Index vide (environnement recréé) : restaurer les vecteurs SANS Bedrock (ADR-0066, ADR-0069) :
+      # depuis la sauvegarde VECTORS_BACKUP si elle est donnée, sinon depuis l'index de dev (pour prod).
+      bucket="$(param "/rag/$env/vector-store/bucket-name")"; index="$(param "/rag/$env/vector-store/index-name")"
+      first="$(aws s3vectors list-vectors --region "$REGION" --vector-bucket-name "$bucket" --index-name "$index" \
+        --max-results 1 --query 'vectors[0].key' --output text 2>/dev/null || true)"
+      if [[ -z "$first" || "$first" == None ]]; then
+        if [[ -n "${VECTORS_BACKUP:-}" ]]; then
+          echo "   Index $env vide : restauration depuis $VECTORS_BACKUP"
+          uv run python scripts/copy_vectors.py import "$VECTORS_BACKUP" "$env"
+        elif [[ "$env" != dev ]]; then
           echo "   Index $env vide : copie des vecteurs depuis dev"
           uv run python scripts/copy_vectors.py dev "$env"
+        else
+          echo "   ⚠️  Index dev vide : ingestion (python -m rag_app.ingest, exige Bedrock) ou VECTORS_BACKUP=<fichier>"
         fi
       fi
       run_layer "$env" app plan || exit 1
