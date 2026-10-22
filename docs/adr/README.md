@@ -76,3 +76,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0068](0068-deployer-et-detruire-un-environnement-scripts-env.md) | Déployer et détruire un environnement (`scripts/env.sh`) | Accepté (précise ADR-0027, ADR-0063) | Production (P7) |
 | [ADR-0069](0069-destruction-integrale-et-reconstruction-depuis-zero.md) | Destruction intégrale et reconstruction depuis zéro (`scripts/everything.sh`) | Accepté (précise ADR-0068) | Production (P7) |
 | [ADR-0070](0070-migration-vers-amazon-bedrock-agentcore-cadrage.md) | Migration vers Amazon Bedrock AgentCore : cadrage | Accepté (remplace en partie ADR-0024 ; précise ADR-0055) | Migration AgentCore (P8.0) |
+| [ADR-0071](0071-couche-absente-distinguee-d-une-erreur.md) | Une couche absente n'est pas une erreur | Accepté (précise ADR-0057, ADR-0068, ADR-0069) | Production (P7) |

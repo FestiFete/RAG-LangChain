@@ -4571,6 +4571,11 @@ L'exception, c'est `account` : sa portée est le compte, mais elle **dépend** d
 > 2. Détruire le bucket d'état avant les autres couches : Terraform ne saurait plus ce qu'il a créé.
 > 3. Supprimer une clé KMS encore utilisée (celle d'IAM Identity Center) : on perd l'accès au SSO.
 > 4. Retirer `prevent_destroy` du code « pour pouvoir détruire » : la protection disparaît pour toujours.
+> 5. `x="$(commande)"` sous `set -e` : si la commande échoue (ici, un paramètre SSM absent, code 254), le script s'arrête **sans aucun message**. C'est ce qui a laissé le bucket d'état, `shared` et les données dev en place lors du premier `down` (ADR-0071).
+
+### Une couche absente n'est pas une couche en erreur (ADR-0071)
+
+Après une destruction partielle, le plan d'une couche dont les dépendances n'existent plus échoue : il lit un contrat SSM introuvable. La CI affichait alors 6 plans rouges **en permanence**, et un rouge permanent finit par ne plus être lu. La règle retenue est étroite : une couche est « ⏭️ absente » seulement si son état est **vide** et que **toutes** ses erreurs sont des contrats introuvables. Une seule autre erreur, et elle redevient rouge.
 
 > **Exercice :** lance `AWS_PROFILE=rag-dev scripts/everything.sh inventory`. Combien de ressources du projet comptes-tu, et lesquelles sont gratuites ? Puis `echo non | AWS_PROFILE=rag-dev scripts/everything.sh down` : jusqu'où le script va-t-il ?
 

@@ -47,7 +47,8 @@ confirm() {  # confirm <question> [mot attendu]
   fi
 }
 
-param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null; }
+# Paramètre absent → chaîne vide, SANS échec : avec set -e, « x="$(param …)" » arrêterait le script (code 254).
+param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null || true; }
 
 # Plan enregistré puis application de CE plan. Code de retour : 0 appliqué ou rien à faire, 1 refusé.
 run_layer() {  # run_layer <env> <couche> <plan|destroy>
@@ -92,7 +93,14 @@ layer_status() {  # layer_status <env> <couche>
        else
          echo "   ⚠️  $1/$2 : écart ($(grep -E '^Plan:' "$WORK/s.txt"))"
        fi ;;
-    *) echo "   ❌ $1/$2 : plan en erreur (contrat manquant ? couche précédente absente ?)" ;;
+    *) local errors missing
+       errors="$(grep -c '^Error: ' "$WORK/s.txt" || true)"
+       missing="$(grep -c "^Error: reading SSM Parameter .*couldn't find resource" "$WORK/s.txt" || true)"
+       if [[ -z "$(terraform -chdir="$dir" state list 2>/dev/null)" && "$errors" -gt 0 && "$errors" -eq "$missing" ]]; then
+         echo "   ⬜ $1/$2 : absente (couches dont elle dépend non déployées)"
+       else
+         echo "   ❌ $1/$2 : plan en erreur"
+       fi ;;
   esac
 }
 
