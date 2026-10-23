@@ -37,17 +37,19 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["arn:aws:logs:*:${local.account_id}:log-group:/aws/lambda/${var.project}-*"]
   }
 
-  # Un Runtime AgentCore crée lui-même ses groupes de journaux, puis y écrit (P8.5c, ADR-0080). Les Runtimes
-  # s'écrivent avec « _ » (rag_dev_agent-<suffixe>).
+  # Un Runtime AgentCore crée lui-même ses groupes de journaux, puis y écrit (P8.5c, ADR-0080), et y laisse écrire
+  # X-Ray, pour ses traces (politique de ressource du groupe, P8.8, ADR-0085). Les Runtimes s'écrivent avec « _ »
+  # (rag_dev_agent-<suffixe>).
   statement {
     sid = "RuntimeOwnLogs"
     actions = [
       "logs:CreateLogGroup", "logs:DescribeLogStreams", "logs:CreateLogStream", "logs:PutLogEvents",
+      "logs:PutResourcePolicy",
     ]
     resources = ["arn:aws:logs:*:${local.account_id}:log-group:/aws/bedrock-agentcore/runtimes/${var.project}_*"]
   }
 
-  # Le Runtime envoie ses traces à X-Ray (P8.8, ADR-0085) ; ces actions n'ont pas de ressource.
+  # Le Runtime et le BFF envoient leurs traces à X-Ray (P8.8, ADR-0085) ; ces actions n'ont pas de ressource.
   statement {
     sid = "WriteTraces"
     actions = [

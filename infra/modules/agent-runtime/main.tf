@@ -74,6 +74,15 @@ data "aws_iam_policy_document" "permissions" {
     resources = ["${local.log_groups}:log-stream:*"]
   }
 
+  # Les traces vont dans le flux « spans » du groupe de l'agent (P8.8, ADR-0085) : à chaque mise à jour, AgentCore
+  # pose, avec CE rôle, la politique de ressource du groupe qui autorise X-Ray à y écrire. Sans ce droit : refus
+  # (constaté dans CloudTrail), et toutes les traces sont perdues, sans erreur visible dans le conteneur.
+  statement {
+    sid       = "AllowTracesIntoOwnLogGroups"
+    actions   = ["logs:PutResourcePolicy"]
+    resources = [local.log_groups]
+  }
+
   # Les traces de l'agent (P8.8, ADR-0085) : ADOT les envoie à X-Ray (OTLP), qui les range dans aws/spans
   # (Transaction Search). Ces actions n'ont pas de ressource (« * » imposé par AWS).
   statement {

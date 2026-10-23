@@ -86,7 +86,7 @@ module "runtime" {
   source = "../../modules/agent-runtime"
 
   name        = "${var.project}_${var.environment}_agent"
-  description = "Agent constitutionnel (${var.environment}) : LangGraph, outils par la Gateway"
+  description = "Agent constitutionnel (${var.environment}) : LangGraph, outils par la Gateway, traces ADOT"
   # Le nom que la Gateway accepte d'avance (layers/gateway : runtime_role_name, ADR-0075 ; Cedar, ADR-0076).
   role_name = "${local.prefix}-runtime"
 
