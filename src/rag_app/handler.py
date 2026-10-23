@@ -141,25 +141,41 @@ def handler(event: dict, context) -> dict:
         return error(404, "Ressource introuvable.", request_id)
     if method != "POST":
         return error(405, "Méthode non autorisée.", request_id)
+    try:
+        question = parse_question(event)
+    except BadRequest as exc:
+        log("bad_request", request_id=request_id, reason=str(exc))
+        return error(400, str(exc), request_id)
+    status, body, headers = answer(question, request_id)
+    return response(status, body, headers)
 
+
+def answer(question, request_id: str) -> tuple[int, dict, dict]:
+    """Le cœur commun à la Lambda et au Runtime (P8.5b) : (code HTTP, corps JSON, en-têtes).
+
+    `question` est le champ reçu, pas encore validé. 400 requête invalide, 503 + Retry-After service amont
+    indisponible, 500 défaut interne (ADR-0064) : la même réponse, quelle que soit l'enveloppe.
+    """
     start = time.time()
     tracer = get_tracer()
     try:
-        question = parse_question(event)
+        if not isinstance(question, str):
+            raise BadRequest("Le champ « question » (texte) est obligatoire.")
         config = tracer.config() if tracer else None
         result = ask(get_graph(), question, get_settings(), config)  # ask() valide aussi la longueur (couche 4)
     except BadRequest as exc:  # erreur du visiteur : message explicite
         log("bad_request", request_id=request_id, reason=str(exc))
-        return error(400, str(exc), request_id)
+        return 400, {"error": str(exc), "request_id": request_id}, {}
     except Exception as exc:
         unavailable = classify_upstream(exc)
         if unavailable:  # service amont limité, lent ou en pause : le visiteur peut réessayer
             logger.warning("upstream_unavailable", extra={"request_id": request_id, "reason": unavailable.reason,
                                                           "errorCode": unavailable.code})
-            return error(503, unavailable.message, request_id, {"retry-after": str(unavailable.retry_after)})
+            return (503, {"error": unavailable.message, "request_id": request_id},
+                    {"retry-after": str(unavailable.retry_after)})
         # défaut interne : détail dans les journaux, jamais exposé au visiteur
         logger.exception("internal_error", extra={"request_id": request_id})
-        return error(500, "Erreur interne. Réessayez plus tard.", request_id)
+        return 500, {"error": "Erreur interne. Réessayez plus tard.", "request_id": request_id}, {}
     finally:
         if tracer:
             tracer.flush()
@@ -169,7 +185,7 @@ def handler(event: dict, context) -> dict:
         # Noms des outils SEULEMENT : search_constitution reçoit la question comme argument (confidentialité).
         tools=[call.split("(", 1)[0] for call in result.tool_calls], refused=result.refused,
         input_tokens=result.input_tokens, output_tokens=result.output_tokens)
-    return response(200, {"answer": result.answer, "sources": format_sources(result), "request_id": request_id})
+    return 200, {"answer": result.answer, "sources": format_sources(result), "request_id": request_id}, {}
 
 
 def make_event(method: str, path: str, body: dict | None = None) -> dict:

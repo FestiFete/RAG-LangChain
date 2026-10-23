@@ -30,9 +30,13 @@ lab = [
 dev = [
     "pytest>=9.1.1",
 ]
+# Serveur AgentCore Runtime (/ping, /invocations) : dans l'image du Runtime seulement (Dockerfile.runtime, ADR-0079)
+runtime = [
+    "bedrock-agentcore>=1.24.2",
+]
 
 [tool.uv]
-default-groups = ["dev", "local", "lab"]  # `uv sync` / `uv run` en local : tout ; l'image : rien de tout ça
+default-groups = ["dev", "local", "lab", "runtime"]  # `uv sync` / `uv run` en local et en CI : tout ; les images : rien de tout ça
 
 # Le code de production est un paquet installable : src/rag_app/ (les scripts à la racine restent le laboratoire)
 [build-system]

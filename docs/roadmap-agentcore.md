@@ -10,7 +10,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
 | P8.1 à P8.4 Outils, Gateway, Identity, Policy | ✅ (ADR-0072, ADR-0074, ADR-0075, ADR-0076, ADR-0077) |
-| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | En cours : P8.5a fait (ADR-0078) |
+| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | En cours : P8.5a fait (ADR-0078), P8.5b fait (ADR-0079) |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
 | P8.12 à P8.13 Ateliers Harness, Browser et Code Interpreter | À faire |
@@ -55,6 +55,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - 🔒 réponses réelles.
 - Découpage, Bedrock étant suspendu : **P8.5a** outils découverts dans la Gateway (agent local, Ollama) ; **P8.5b** contrat HTTP du Runtime (SDK `bedrock-agentcore`, conteneur ARM64 local) ; **P8.5c** Terraform (dépôt, rôle `rag-<env>-runtime`, Runtime, endpoint `live`) ; **P8.5d** 🔒 réponses réelles.
 - **Fait P8.5a** (ADR-0078) : `rag_app/gateway.py` (client MCP maison), `RAG_TOOLS_SOURCE=gateway`. Constaté avec Qwen3 en local : l'agent se corrige après un refus Cedar (`49-3` puis `49`) ; une panne d'outil fait un 503 au lieu d'un faux « je ne sais pas ».
+- **Fait P8.5b** (ADR-0079) : `rag_app/runtime.py` (SDK `bedrock-agentcore`, groupe `runtime`), cœur commun `handler.answer`, `Dockerfile.runtime` (ARM64, non root). Constaté : `request_id` du Runtime suivi jusqu'aux journaux ; conteneur prêt en 1 s ; Bedrock suspendu → 503 `paused`.
 
 ### P8.6 🧱 Le BFF, et la bascule
 - La Lambda mince derrière CloudFront, OAC, WAF et le forfait gratuit : validation, `InvokeAgentRuntime` (SigV4), conversion du flux en JSON `{answer, sources}`, codes 400, 503 et 500 conservés (ADR-0064).
