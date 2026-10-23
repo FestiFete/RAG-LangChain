@@ -68,3 +68,15 @@ variable "managed_role_name_patterns" {
   type        = list(string)
   default     = null
 }
+
+variable "content_log_group_patterns" {
+  description = "Groupes de journaux qui contiennent des conversations (traces, journaux de l'agent) : le rôle de plan ne peut pas les lire. Liste vide : pas de refus."
+  type        = list(string)
+  default     = []
+}
+
+variable "content_bucket_patterns" {
+  description = "Buckets dont les objets peuvent contenir des conversations (piste CloudTrail) : le rôle de plan ne peut pas les lire."
+  type        = list(string)
+  default     = []
+}

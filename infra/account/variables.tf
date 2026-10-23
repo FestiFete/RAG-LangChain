@@ -43,3 +43,9 @@ variable "trace_indexing_percent" {
     error_message = "Entre 0 et 100."
   }
 }
+
+variable "trail_retention_days" {
+  description = "Conservation des fichiers de la piste CloudTrail, en jours (P8.10, ADR-0087)."
+  type        = number
+  default     = 90
+}

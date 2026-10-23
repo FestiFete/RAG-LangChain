@@ -13,7 +13,8 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 | P8.5 à P8.7 Agent sur Runtime, BFF, Memory | ✅ (ADR-0078 à ADR-0084) ; retrait de l'ancienne Lambda reporté à P8.14 |
 | P8.8 Observability | ✅ (ADR-0085) ; retrait de LangFuse reporté à P8.14 |
 | P8.9 Evaluations | ✅ construit et vérifié sur l'agent local (ADR-0086) ; 🔒 mesure de l'agent déployé et CI (P8.14) |
-| P8.10 à P8.11 Sécurité, FinOps | À faire |
+| P8.10 Sécurité | ✅ IAM, CI, accès aux conversations, piste CloudTrail (ADR-0087) ; test d'intrusion reporté au retour de Bedrock ; ré-audit à faire |
+| P8.11 FinOps | À faire |
 | P8.12 à P8.13 Ateliers Harness, Browser et Code Interpreter | À faire |
 | P8.14 Prod et documentation | À faire |
 
@@ -97,6 +98,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - CloudTrail, conservation et accès aux journaux du Runtime (qui contiennent des payloads).
 - **AWS Security Agent** : test d'intrusion de la démo publique (essai gratuit), puis correction des constats.
 - Ré-audit `audit-waf`, en différentiel avec le 2026-10-21.
+- **Fait** (ADR-0087) : `bedrock:InvokeModel` réservé par la limite aux rôles `api`, `runtime`, `tools` (protégés par le coupe-circuit) ; la CI gère les rôles d'AgentCore ; le rôle de plan ne lit plus les conversations (journaux, `aws/spans`, mémoire, traces, piste) ; piste CloudTrail `rag-account` (données d'AgentCore hors chemin normal : les corps des requêtes portent la question) ; `scripts/simulate_iam.py` 28/28. **Reportés** : test d'intrusion (retour de Bedrock, procédure dans ADR-0087).
 
 ### P8.11 🧱 FinOps
 - Coupe-circuit étendu (refus de Bedrock sur les rôles du Runtime et des outils `rag-*-tools`) : **fait en P8.8** (ADR-0085, rôles lus dans les contrats existants). CI autorisée à gérer `rag-*-tools` et `rag-*-gateway`, étiquettes de répartition, détection d'anomalies de coûts (COST-F6).

@@ -5,6 +5,12 @@ data "aws_caller_identity" "current" {}
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
+  # Les rôles qui appellent Bedrock (ancienne Lambda, Runtime, outils) : tous protégés par le coupe-circuit.
+  bedrock_roles = ["${var.project}-*-api", "${var.project}-*-runtime", "${var.project}-*-tools"]
+  # Les rôles que la CI déploie (P8.10, ADR-0087) : ceux qui appellent Bedrock, plus le BFF, la Gateway et le
+  # testeur de la Gateway, que la limite tient à l'écart de Bedrock.
+  ci_managed_roles = concat(local.bedrock_roles,
+  ["${var.project}-*-bff", "${var.project}-*-gateway", "${var.project}-*-gateway-tester"])
 }
 
 module "registry" {
@@ -70,6 +76,9 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["*"]
   }
 
+  # Bedrock : seulement les rôles que le coupe-circuit protège (couche account : contrats api, agent, tools ;
+  # P8.10, ADR-0087). Le BFF, la Gateway et le rôle testeur ne pourront jamais appeler un modèle, même si
+  # leur politique le leur donnait : leur dépense échapperait au coupe-circuit.
   statement {
     sid     = "InvokeModels"
     actions = ["bedrock:InvokeModel"]
@@ -78,6 +87,12 @@ data "aws_iam_policy_document" "workload_boundary" {
       "arn:aws:bedrock:*:${local.account_id}:application-inference-profile/*",
       "arn:aws:bedrock:*::foundation-model/*",
     ]
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:PrincipalArn"
+      values   = [for role in local.bedrock_roles : "arn:aws:iam::${local.account_id}:role/${role}"]
+    }
   }
 
   # ListVectors : la Lambda d'outils lit un article PAR CLÉ (P8.1, ADR-0072) ; lecture seule dans tous les cas.
@@ -141,9 +156,13 @@ module "github_oidc" {
   github_repository_ids     = var.github_repository_ids
   deploy_environments       = ["dev", "prod"] # environnements GitHub protégés (prod : approbation obligatoire)
   protected_parameter_paths = ["/${var.project}/*/langfuse/*"]
+  # Ce qui contient des conversations (contenu en dev, ADR-0085) : interdit en lecture aux PR (P8.10, ADR-0087).
+  content_log_group_patterns = ["/aws/bedrock-agentcore/*", "aws/spans*"] # agent, évaluations, Transaction Search
+  content_bucket_patterns    = ["${var.project}-cloudtrail-*"]            # piste CloudTrail (couche account)
 
   workload_boundary_policy_json = data.aws_iam_policy_document.workload_boundary.json
-  managed_role_name_patterns    = ["${var.project}-*-api"] # les seuls rôles déployés par la CI, protégés par le coupe-circuit
+  managed_role_name_patterns    = local.ci_managed_roles
+  pass_role_services            = ["lambda.amazonaws.com", "bedrock-agentcore.amazonaws.com"] # Lambda, Runtime et Gateway
   protected_policy_arn_patterns = ["arn:aws:iam::${local.account_id}:policy/${var.project}-*-deny-bedrock"]
 }
 
