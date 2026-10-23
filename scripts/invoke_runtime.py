@@ -39,7 +39,11 @@ def main(env: str, question: str, session_id: str | None = None) -> int:
               f"{time.monotonic() - started:.1f} s)\n{error.response['Error'].get('Message')}")
         return 1
     body = reply["response"].read().decode()
-    print(f"{'✅' if reply.get('statusCode', 200) < 400 else '⚠️ '} HTTP {reply.get('statusCode')} "
+    try:  # l'enveloppe du Runtime (ADR-0081) : le vrai code est dans le corps, le transport est toujours 200
+        status = json.loads(body).get("status")
+    except (json.JSONDecodeError, AttributeError):
+        status = None
+    print(f"{'✅' if status == 200 else '⚠️ '} HTTP {reply.get('statusCode')}, enveloppe {status} "
           f"({reply.get('contentType')}, {time.monotonic() - started:.1f} s)")
     try:
         print(json.dumps(json.loads(body), ensure_ascii=False, indent=2))
