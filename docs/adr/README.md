@@ -83,3 +83,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0075](0075-entree-de-la-gateway-reservee-au-runtime.md) | L'entrée de la Gateway réservée au Runtime (politique de ressource) | Accepté (précise ADR-0070, ADR-0074) | Migration AgentCore (P8.3) |
 | [ADR-0076](0076-politiques-cedar-des-appels-d-outils.md) | Des politiques Cedar pour chaque appel d'outil (AgentCore Policy) | Accepté (précise ADR-0070, ADR-0074, ADR-0075) | Migration AgentCore (P8.4) |
 | [ADR-0077](0077-redaction-des-politiques-en-langage-naturel.md) | La rédaction des politiques en langage naturel : un brouillon, pas une source | Accepté (précise ADR-0076) | Migration AgentCore (P8.4) |
+| [ADR-0078](0078-outils-de-l-agent-decouverts-dans-la-gateway.md) | Les outils de l'agent, découverts dans la Gateway (client MCP maison) | Accepté (précise ADR-0070, ADR-0064, ADR-0076) | Migration AgentCore (P8.5a) |

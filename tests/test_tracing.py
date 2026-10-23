@@ -6,7 +6,7 @@ import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from rag_app import tracing
-from rag_app.agent import ask, build_agent
+from rag_app.agent import ask, build_agent, local_tools
 from rag_app.config import Settings
 
 from conftest import FakeChatModel, FakeStore, make_doc
@@ -45,7 +45,7 @@ def exported_spans():
     tracer = tracing.build_tracer(settings, span_exporter=exporter)
     assert tracer is not None
     store = FakeStore({"35": [make_doc("35", 12, "1-4", f"Le Parlement autorise la guerre. {MARKER}")]})
-    graph = build_agent(FakeChatModel(reply=f"Le Parlement (page 12). {MARKER}"), store, settings)
+    graph = build_agent(FakeChatModel(reply=f"Le Parlement (page 12). {MARKER}"), local_tools(store, settings), settings)
     ask(graph, f"Qui déclare la guerre ? {MARKER}", settings, tracer.config())
     tracer.flush()
     return exporter.get_finished_spans()

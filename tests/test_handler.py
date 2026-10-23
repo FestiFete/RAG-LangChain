@@ -4,7 +4,7 @@ import json
 import pytest
 
 from rag_app import handler as h
-from rag_app.agent import REFUSAL, build_agent
+from rag_app.agent import REFUSAL, build_agent, local_tools
 
 from conftest import FakeChatModel, FakeStore, make_doc
 
@@ -17,7 +17,7 @@ class Context:
 def fake_graph(monkeypatch, settings):
     """Remplace le vrai graphe (modèle, base) par un graphe construit sur des doublures."""
     store = FakeStore({"49": [make_doc("49", 16, "1-4"), make_doc("49", 17, "1-4")]})  # doublon volontaire
-    graph = build_agent(FakeChatModel(), store, settings)
+    graph = build_agent(FakeChatModel(), local_tools(store, settings), settings)
     monkeypatch.setattr(h, "get_graph", lambda: graph)
     monkeypatch.setattr(h, "get_settings", lambda: settings)
     monkeypatch.setattr(h, "_tracer", None)  # traçage désactivé (testé à part, test_tracing.py)
@@ -78,7 +78,7 @@ def test_internal_error_is_not_leaked(monkeypatch):
 
 def test_refusal_returns_no_sources(monkeypatch, settings):
     store = FakeStore({"67": [make_doc("67", 20, "1-3")]})
-    graph = build_agent(FakeChatModel(reply=REFUSAL + " Je ne parle que de la Constitution."), store, settings)
+    graph = build_agent(FakeChatModel(reply=REFUSAL + " Je ne parle que de la Constitution."), local_tools(store, settings), settings)
     monkeypatch.setattr(h, "get_graph", lambda: graph)
     status, body = call(h.make_event("POST", "/api/ask", {"question": "Une recette de tarte tatin ?"}))
     assert status == 200 and body["answer"] == REFUSAL and body["sources"] == []
