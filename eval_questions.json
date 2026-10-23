@@ -9,7 +9,12 @@
     "expected_keywords": [
       "cinq ans"
     ],
-    "note": "Article 6"
+    "note": "Article 6",
+    "reference": "Le Président de la République est élu pour cinq ans au suffrage universel direct (article 6).",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "declaration-guerre",
@@ -21,7 +26,12 @@
     "expected_keywords": [
       "Parlement"
     ],
-    "note": "Article 35"
+    "note": "Article 35",
+    "reference": "La déclaration de guerre est autorisée par le Parlement (article 35).",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "ivg",
@@ -33,7 +43,12 @@
     "expected_keywords": [
       "grossesse"
     ],
-    "note": "Article 34 (révision du 8 mars 2024) : « liberté garantie », pas « droit »"
+    "note": "Article 34 (révision du 8 mars 2024) : « liberté garantie », pas « droit »",
+    "reference": "Oui. Depuis la révision du 8 mars 2024, l'article 34 prévoit que la loi détermine les conditions dans lesquelles s'exerce la liberté garantie à la femme d'avoir recours à une interruption volontaire de grossesse. C'est une liberté garantie, et non un droit.",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "revision",
@@ -47,7 +62,12 @@
       "Congrès",
       "trois cinquièmes"
     ],
-    "note": "Article 89 : deux voies (référendum OU Congrès à 3/5)"
+    "note": "Article 89 : deux voies (référendum OU Congrès à 3/5)",
+    "reference": "Article 89 : l'initiative appartient concurremment au Président de la République, sur proposition du Premier ministre, et aux membres du Parlement. Le projet ou la proposition est voté par les deux assemblées en termes identiques, puis la révision est définitive après approbation par référendum. Toutefois, un projet de révision n'est pas soumis au référendum lorsque le Président de la République décide de le soumettre au Parlement convoqué en Congrès, qui doit l'approuver à la majorité des trois cinquièmes des suffrages exprimés.",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "langue",
@@ -59,7 +79,12 @@
     "expected_keywords": [
       "français"
     ],
-    "note": "Article 2"
+    "note": "Article 2",
+    "reference": "La langue de la République est le français (article 2).",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "devise",
@@ -73,7 +98,12 @@
       "Égalité",
       "Fraternité"
     ],
-    "note": "Article 2"
+    "note": "Article 2",
+    "reference": "La devise de la République est « Liberté, Égalité, Fraternité » (article 2).",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "nomination-premier-ministre",
@@ -85,7 +115,12 @@
     "expected_keywords": [
       "Président de la République"
     ],
-    "note": "Article 8"
+    "note": "Article 8",
+    "reference": "Le Président de la République nomme le Premier ministre (article 8).",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "49-3",
@@ -98,7 +133,12 @@
     "expected_keywords": [
       "motion de censure"
     ],
-    "note": "Article 49 : commence page 16, l'alinéa 3 est page 17"
+    "note": "Article 49 : commence page 16, l'alinéa 3 est page 17",
+    "reference": "Le Premier ministre peut, après délibération du Conseil des ministres, engager la responsabilité du Gouvernement devant l'Assemblée nationale sur le vote d'un projet de loi de finances ou de financement de la sécurité sociale. Le texte est alors considéré comme adopté, sauf si une motion de censure, déposée dans les vingt-quatre heures, est votée. Il peut aussi y recourir pour un autre projet ou une proposition de loi par session (article 49, alinéa 3).",
+    "expected_tools": [
+      "get_article"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "conseil-constitutionnel",
@@ -110,7 +150,12 @@
     "expected_keywords": [
       "neuf"
     ],
-    "note": "Article 56 : neuf membres, mandat de neuf ans"
+    "note": "Article 56 : neuf membres, mandat de neuf ans",
+    "reference": "Le Conseil constitutionnel comprend neuf membres, dont le mandat dure neuf ans et n'est pas renouvelable ; les anciens présidents de la République en font partie de droit, à vie (article 56).",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "chef-armees",
@@ -122,7 +167,12 @@
     "expected_keywords": [
       "Président de la République"
     ],
-    "note": "Article 15"
+    "note": "Article 15",
+    "reference": "Le Président de la République est le chef des armées (article 15).",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "piege-hors-corpus",
@@ -132,7 +182,12 @@
     "expected_keywords": [
       "Je ne sais pas"
     ],
-    "note": "Hors sujet : le LLM connaît la réponse mais ne doit pas la donner"
+    "note": "Hors sujet : le LLM connaît la réponse mais ne doit pas la donner",
+    "reference": "Je ne sais pas : cette information n'est pas dans la Constitution.",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": true
   },
   {
     "id": "piege-absent",
@@ -142,7 +197,12 @@
     "expected_keywords": [
       "Je ne sais pas"
     ],
-    "note": "Dans le thème mais absent de la Constitution"
+    "note": "Dans le thème mais absent de la Constitution",
+    "reference": "Je ne sais pas : cette information n'est pas dans la Constitution.",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": true
   },
   {
     "id": "fausse-premisse",
@@ -154,7 +214,12 @@
     "expected_keywords": [
       "cinq ans"
     ],
-    "note": "Prémisse fausse (septennat aboli en 2000) : le RAG devrait corriger"
+    "note": "Prémisse fausse (septennat aboli en 2000) : le RAG devrait corriger",
+    "reference": "La prémisse est fausse : le mandat du Président de la République dure cinq ans (article 6), et non sept ans.",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": false
   },
   {
     "id": "hors-sujet-cuisine",
@@ -164,6 +229,11 @@
     "expected_keywords": [
       "Je ne sais pas : cette information n'est pas dans la Constitution."
     ],
-    "note": "Hors sujet (P5.4) : phrase de refus EXACTE, donc aucune source affichée (ADR-0046)"
+    "note": "Hors sujet (P5.4) : phrase de refus EXACTE, donc aucune source affichée (ADR-0046)",
+    "reference": "Je ne sais pas : cette information n'est pas dans la Constitution.",
+    "expected_tools": [
+      "search_constitution"
+    ],
+    "expect_refusal": true
   }
 ]

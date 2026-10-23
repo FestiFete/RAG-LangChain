@@ -5330,3 +5330,48 @@ En dev, la trace montre la question, l'argument de l'outil (`{"number":"89"}`) e
 ---
 
 *Suite : P8.9 — AgentCore Evaluations : juger les réponses, à partir des traces.*
+
+## 75. P8.9 — Faire juger l'agent : des juges qui lisent les traces
+
+Le garde-fou de P6.3 compte des **mots-clés** : « cinq ans » est-il dans la réponse ? Il ne sait pas si la réponse est juste, ni si elle vient vraiment de ce que l'agent a lu. AgentCore Evaluations confie ce jugement à des **juges LLM**, qui lisent la **trace** de la session : la question, les appels d'outils, ce qu'ils ont renvoyé, la réponse.
+
+```text
+question (session neuve) ─► agent ─► traces (CloudWatch) ─► Evaluate ─┬─ TrajectoryInOrderMatch : bon premier outil ?  (calcul)
+                                                                       ├─ Correctness  : conforme à la référence ?       (juge)
+                                                                       └─ Faithfulness : appuyée sur les extraits lus ?  (juge)
+                                       + refus attendu ? (is_refusal, déterministe)
+```
+
+### Juger sans Bedrock
+
+Bedrock est suspendu : l'agent déployé ne répond pas. Mais deux faits ont rendu la brique possible :
+
+1. les **juges** sont des modèles gérés par AgentCore, pas ceux du compte : ils répondent ;
+2. l'agent tourne en **local** (Ollama, Chroma), instrumenté par ADOT, et ses traces vont dans CloudWatch comme celles du Runtime.
+
+### Ce qu'on a observé
+
+| Essai | Résultat |
+|---|---|
+| Session de dev (appel au modèle en erreur) | refusée : `SpanStatusErrorException` |
+| Contenu déplacé hors des spans (défaut d'ADOT en local) | refusée : le juge ne trouve pas la question (`AgentSpanMappingException`) |
+| Contenu sur les spans | jugée |
+| 14 questions, agent local | trajectoire 100 %, exactitude 93 %, fidélité 100 %, 0,26 $ |
+| `Builtin.Refusal` sur « Je ne sais pas : cette information n'est pas dans la Constitution » | 0 : pour ce juge, ce n'est pas un refus |
+
+### Un juge mesure ce qu'il mesure
+
+`Builtin.Refusal` détecte l'**esquive** : un agent qui se dérobe. Notre agent, lui, dit honnêtement que la Constitution ne contient pas la réponse : le juge y voit une réponse fondée, pas une dérobade. Le nom de l'évaluateur ressemblait à notre besoin ; sa définition, non. Le refus attendu se vérifie donc sans juge : la phrase est **exacte** (`is_refusal`).
+
+> **Pièges :**
+> 1. Lire la **définition** d'un évaluateur, pas son nom (`get-evaluator`) : Refusal ≠ « refuse quand il faut ».
+> 2. Une session qui contient un span en erreur n'est pas jugée, même par un simple calcul.
+> 3. Un juge ne lit que ce qui est **sur** les spans : contenu masqué (prod) = rien à juger ; contenu déplacé vers les journaux = question introuvable.
+> 4. Les traces arrivent par lots, et un lot peut se perdre : vérifier qu'une session est complète avant de la juger.
+> 5. Le premier outil est imposé par le graphe : la trajectoire teste surtout le routeur. Le vrai jugement est dans l'exactitude et la fidélité.
+
+> **Exercice :** lance le Runtime local instrumenté (commande dans `scripts/evaluate_agentcore.py`), puis `AWS_PROFILE=rag-dev uv run python scripts/evaluate_agentcore.py local --only revision`. Lis l'explication du juge Correctness : que manque-t-il à la réponse ? Modifie la `reference` de cette question dans `eval_questions.json` pour n'exiger que l'initiative, relance : la note change-t-elle ? Qu'en conclure sur la responsabilité de celui qui écrit la référence ?
+
+---
+
+*Suite : P8.10 — Sécurité.*
