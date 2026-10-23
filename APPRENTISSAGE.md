@@ -4967,4 +4967,69 @@ Deux corrections :
 
 ---
 
-*Suite : P8.5b — le même agent derrière le contrat HTTP du Runtime (`/ping`, `/invocations`), dans un conteneur ARM64.*
+*Suite : P8.5b, ci-dessous.*
+
+## 68. P8.5b — Le contrat du Runtime : deux routes, un port, une architecture
+
+AgentCore Runtime ne connaît pas notre code. Il connaît un **contrat** : un conteneur **ARM64** qui écoute sur le port **8080** et sert deux routes.
+
+| Route | Rôle | Qui y répond |
+|---|---|---|
+| `GET /ping` | « Es-tu vivant ? Es-tu occupé ? » : `Healthy` ou `HealthyBusy` | le SDK, seul, même pendant un calcul |
+| `POST /invocations` | le travail : `{"question": …}` → `{"answer", "sources", "request_id"}` | notre fonction `@app.entrypoint` |
+
+Le Runtime passe aussi deux en-têtes : l'identifiant de **requête** (une question) et l'identifiant de **session** (une conversation, pour la mémoire de P8.7).
+
+### Une enveloppe de plus, le même cœur
+
+```text
+Lambda   : événement Function URL ─┐
+                                   ├─► answer(question, request_id) → (code, corps, en-têtes) ─► agent
+Runtime  : POST /invocations ──────┘
+```
+
+`answer` valide, appelle l'agent, et classe les erreurs : 400, 503 + Retry-After, 500 (ADR-0064). La Lambda et le Runtime ne font que traduire leur enveloppe.
+
+### Essayer, sans conteneur puis avec
+
+```bash
+export AWS_PROFILE=rag-dev
+export RAG_TOOLS_SOURCE=gateway
+export RAG_GATEWAY_URL=$(aws ssm get-parameter --name /rag/dev/gateway/gateway-url --query Parameter.Value --output text)
+export RAG_GATEWAY_ROLE_ARN=$(aws ssm get-parameter --name /rag/dev/gateway/tester-role-arn --query Parameter.Value --output text)
+uv run --group runtime python -m rag_app.runtime
+```
+
+```bash
+curl -s -i localhost:8080/invocations -H 'content-type: application/json' -H 'X-Amzn-Bedrock-AgentCore-Runtime-Request-Id: essai-1' -d '{"question": "Que dit l article 89 ?"}'
+```
+
+Puis l'image, telle que le Runtime la recevra :
+
+```bash
+docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.runtime -t rag-agent:local --load .
+docker run -d --rm --name rag-agent -p 8080:8080 --env-file <(aws configure export-credentials --profile rag-dev --format env-no-export) -e AWS_REGION=eu-west-3 -e RAG_MODEL_PROVIDER=bedrock -e RAG_LLM_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0 -e RAG_TOOLS_SOURCE=gateway -e RAG_GATEWAY_URL=$RAG_GATEWAY_URL -e RAG_GATEWAY_ROLE_ARN=$RAG_GATEWAY_ROLE_ARN rag-agent:local
+until curl -sf localhost:8080/ping; do sleep 1; done
+curl -s -i localhost:8080/invocations -H 'content-type: application/json' -d '{"question": "Que dit l article 89 ?"}'
+docker logs rag-agent
+docker stop rag-agent
+```
+
+| Essai | Résultat |
+|---|---|
+| processus local, Ollama | ✅ réponse, `request_id: "essai-1"` : l'en-tête du Runtime suit la requête jusqu'à nos journaux |
+| conteneur, Bedrock suspendu | **503**, `Retry-After: 3600`, `reason: "paused"` : le même classement que dans la Lambda |
+| démarrage du conteneur | **1 s** jusqu'au premier `/ping` |
+
+> **Pièges :**
+> 1. Interroger un conteneur juste après `docker run` : il n'écoute pas encore, et `curl -s` se tait. Attendre `/ping` (`until curl -sf …/ping`).
+> 2. Les journaux en double : le SDK a son propre gestionnaire, et ses messages remontent aussi au nôtre. `propagate = False` sur le journal `bedrock_agentcore`.
+> 3. `--platform linux/arm64` : sur un Mac Apple Silicon, l'image est ARM64 par défaut ; sur un PC ou un runner x86, il faut l'émulation, ou un runner ARM.
+> 4. Croire que `HealthyBusy` signifie « je traite une requête » : constaté, `/ping` reste `Healthy` pendant une invocation. Le Runtime voit déjà les requêtes en cours ; `HealthyBusy` signale le travail qui **continue après la réponse** (tâches déclarées par `add_async_task`), pour que la session ne soit pas arrêtée comme inactive.
+> 5. Passer des identifiants à un conteneur : `--env-file <(aws configure export-credentials …)` les donne sans les écrire sur le disque ; jamais `-e AWS_SECRET_ACCESS_KEY=…`, qui reste dans l'historique du terminal.
+
+> **Exercice :** dans `rag_app/runtime.py`, entoure (le temps de l'essai, sans commiter) l'appel à `answer` de `task_id = app.add_async_task("agent")` et `app.complete_async_task(task_id)`, puis relance l'interrogation de `/ping` pendant un calcul. Que lis-tu maintenant, et `time_of_last_update` change-t-il ? Pourquoi ne garde-t-on pas cette modification ?
+
+---
+
+*Suite : P8.5c — dépôt d'images, rôle `rag-dev-runtime`, et le Runtime lui-même, en Terraform.*
