@@ -30,6 +30,14 @@ PROTOCOL_VERSION = "2025-06-18"
 TOOL_NAME_DELIMITER = "___"  # la Gateway nomme les outils « <cible>___<outil> »
 
 
+class McpError(RuntimeError):
+    """Une erreur JSON-RPC renvoyée par la Gateway, avec le code HTTP qui la portait."""
+
+    def __init__(self, method: str, error: dict, status: int):
+        super().__init__(f"{method} : {error}")
+        self.code, self.message, self.status = error.get("code"), error.get("message", ""), status
+
+
 class Gateway:
     def __init__(self, session: boto3.Session | None, url: str):
         self._credentials = session.get_credentials() if session else None  # None : requête non signée
@@ -47,8 +55,9 @@ class Gateway:
         with urllib.request.urlopen(http, timeout=30) as response:  # une erreur HTTP lève HTTPError (403 : IAM)
             self._session_id = response.headers.get("Mcp-Session-Id", self._session_id)
             reply = parse(response.headers.get("Content-Type", ""), response.read().decode())
+            status = response.status
         if "error" in reply:
-            raise RuntimeError(f"{method} : {reply['error']}")
+            raise McpError(method, reply["error"], status)
         return reply["result"]
 
 
@@ -99,7 +108,12 @@ def talk(gateway: Gateway, what: str, arguments: str) -> int:
     if not names:
         print(f"❌ Outil inconnu de la Gateway : {what}")
         return 1
-    result = gateway.rpc("tools/call", {"name": names[0], "arguments": json.loads(arguments)})
+    try:
+        result = gateway.rpc("tools/call", {"name": names[0], "arguments": json.loads(arguments)})
+    except McpError as error:  # la politique Cedar refuse AVANT la Lambda (P8.4) : erreur JSON-RPC, pas un résultat
+        denied = "policy enforcement" in error.message
+        print(f"{'🛡️ ' if denied else '❌'} {names[0]} (HTTP {error.status}, JSON-RPC {error.code})\n{error.message}")
+        return 1
     refused = False
     for block in result.get("content", []):
         text = block.get("text", "")

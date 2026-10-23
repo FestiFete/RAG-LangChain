@@ -7,7 +7,9 @@ data "aws_caller_identity" "current" {}
 locals {
   account_id = data.aws_caller_identity.current.account_id
   # Le rôle du Runtime (P8.5) n'existe pas encore : son nom est réservé ici, et la Gateway l'accepte d'avance.
-  runtime_role_arn = "arn:aws:iam::${local.account_id}:role/${var.project}-${var.environment}-runtime"
+  runtime_role_name = "${var.project}-${var.environment}-runtime"
+  tester_role_name  = "${var.project}-${var.environment}-gateway-tester"
+  runtime_role_arn  = "arn:aws:iam::${local.account_id}:role/${local.runtime_role_name}"
 }
 
 module "tools" {
@@ -42,6 +44,7 @@ module "gateway" {
   tool_schemas = jsondecode(file("${path.module}/../../../src/rag_tools/tool_schemas.json"))
 
   permissions_boundary_arn = module.ci.values["workload-boundary-arn"]
+  policy_engine_mode       = var.policy_engine_mode
   # Entrée (P8.3, ADR-0075) : le Runtime, et en dev le rôle testeur. Personne d'autre, administrateur compris.
   allowed_invoker_arns = concat([local.runtime_role_arn], aws_iam_role.tester[*].arn)
 }
@@ -71,7 +74,7 @@ data "aws_iam_policy_document" "tester_assume" {
 resource "aws_iam_role" "tester" {
   count = var.tester_permission_set == null ? 0 : 1
 
-  name                 = "${var.project}-${var.environment}-gateway-tester"
+  name                 = local.tester_role_name
   description          = "Tests manuels de la Gateway ${var.project}-${var.environment}-gateway (dev) : InvokeGateway, rien d'autre"
   assume_role_policy   = data.aws_iam_policy_document.tester_assume[0].json
   permissions_boundary = module.ci.values["workload-boundary-arn"]
@@ -94,6 +97,41 @@ resource "aws_iam_role_policy" "tester" {
   policy = data.aws_iam_policy_document.tester.json
 }
 
+# --- Politiques Cedar des appels d'outils (P8.4, ADR-0076) ---------------------------------------------------
+# Une politique par outil, dans policies/*.cedar.tftpl : du Cedar lisible, complété ici. Cedar voit l'appelant
+# SigV4 comme AgentCore::IamEntity, dont l'id est l'ARN STS du rôle endossé, sans nom de session.
+locals {
+  callers = concat(
+    ["arn:aws:sts::${local.account_id}:assumed-role/${local.runtime_role_name}"],
+    [for r in aws_iam_role.tester : "arn:aws:sts::${local.account_id}:assumed-role/${r.name}"],
+  )
+  policy_variables = {
+    target      = module.gateway.target_name
+    gateway_arn = module.gateway.gateway_arn
+    callers     = local.callers
+    articles    = jsondecode(file("${path.module}/policies/articles.json")) # scripts/list_articles.py
+  }
+}
+
+resource "aws_bedrockagentcore_policy" "tools" {
+  for_each = toset(["get_article", "search_constitution"])
+
+  name             = each.key
+  policy_engine_id = module.gateway.policy_engine_id
+  description      = "Appels autorisés de l'outil ${each.key} (${var.environment})"
+
+  # FAIL_ON_ANY_FINDINGS (défaut) : la politique est refusée si l'analyse automatique la trouve invalide,
+  # trop large (autorise tout) ou sans effet.
+  definition {
+    cedar {
+      statement = templatefile("${path.module}/policies/${each.key}.cedar.tftpl", local.policy_variables)
+    }
+  }
+
+  # La politique est vérifiée contre le schéma des outils, que la Gateway tire de sa cible : la cible d'abord.
+  depends_on = [module.gateway]
+}
+
 # --- Contrat publié pour le Runtime (P8.5) et les scripts -------------------------------------------------
 module "contract" {
   source = "../../modules/contract-publish"
@@ -108,6 +146,7 @@ module "contract" {
     "gateway-url" = module.gateway.gateway_url
     "role-name"   = module.gateway.role_name
     # « - » : pas de testeur (prod). Un paramètre SSM ne peut pas être vide.
-    "tester-role-arn" = try(aws_iam_role.tester[0].arn, "-")
+    "tester-role-arn"  = try(aws_iam_role.tester[0].arn, "-")
+    "policy-engine-id" = module.gateway.policy_engine_id
   }
 }

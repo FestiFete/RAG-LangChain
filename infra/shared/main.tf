@@ -59,6 +59,17 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["arn:aws:bedrock-agentcore:*:${local.account_id}:gateway/${var.project}-*"]
   }
 
+  # La Gateway consulte son moteur de politiques Cedar avant chaque appel d'outil (P8.4, ADR-0076). Les moteurs
+  # s'écrivent avec « _ » (rag_dev_gateway-<suffixe>) : la Gateway, avec « - ».
+  statement {
+    sid     = "AuthorizeWithProjectPolicyEngines"
+    actions = ["bedrock-agentcore:GetPolicyEngine", "bedrock-agentcore:AuthorizeAction", "bedrock-agentcore:PartiallyAuthorizeActions"]
+    resources = [
+      "arn:aws:bedrock-agentcore:*:${local.account_id}:policy-engine/${var.project}_*",
+      "arn:aws:bedrock-agentcore:*:${local.account_id}:gateway/${var.project}-*",
+    ]
+  }
+
   statement {
     sid       = "ReadOwnSecrets"
     actions   = ["ssm:GetParameter"]

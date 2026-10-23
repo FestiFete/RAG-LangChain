@@ -67,3 +67,14 @@ variable "allowed_invoker_arns" {
     error_message = "Au moins un ARN de rôle IAM (arn:aws:iam::<compte>:role/…) : sans liste, personne ne pourrait appeler."
   }
 }
+
+variable "policy_engine_mode" {
+  description = "Mode du moteur de politiques : ENFORCE (les refus s'appliquent) ou LOG_ONLY (tout passe, décisions mesurées)."
+  type        = string
+  default     = "ENFORCE"
+
+  validation {
+    condition     = contains(["ENFORCE", "LOG_ONLY"], var.policy_engine_mode)
+    error_message = "ENFORCE ou LOG_ONLY."
+  }
+}
