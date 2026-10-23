@@ -4870,4 +4870,46 @@ Le même code `-32002` pour IAM et Cedar : c'est le **code HTTP** qui dit à que
 
 ---
 
-*Suite : P8.4, seconde brique — rédiger la même politique en langage naturel et comparer le Cedar généré.*
+*Suite : P8.4, seconde brique, ci-dessous.*
+
+## 66. P8.4 — Rédiger une politique en français : ce que l'analyse automatique vérifie, et ce qu'elle ne vérifie pas
+
+AgentCore peut écrire le Cedar à ta place : tu décris la règle en langage naturel, il lit la description des outils de la Gateway, propose des politiques, et passe chacune à l'**analyse automatique**. On lui a dicté **nos** deux politiques, pour comparer.
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/generate_policy.py dev
+uv run python scripts/generate_policy.py dev "Tout le monde peut utiliser tous les outils."
+uv run python scripts/generate_policy.py dev --show <policyGenerationId>
+```
+
+### Ce qu'il a écrit
+
+Le texte français est **traduit en anglais**, puis découpé en **une proposition par phrase** :
+
+| Phrase | Ce qu'il a écrit | Constat |
+|---|---|---|
+| `get_article` et ses articles | `permit (principal == IamEntity::"rag-dev-runtime", …) when { [108 articles].contains(context.input.number) }` | `NOT_TRANSLATABLE` |
+| `search_constitution` | `permit (principal == IamEntity::"rag-dev-runtime", …);` | `NOT_TRANSLATABLE` |
+| « tout le reste est refusé » | `forbid (…) unless { principal == "rag-dev-runtime" \|\| … }` | `DENY_ALL` |
+| « seuls ces rôles » | `permit (principal == IamEntity::"rag-dev-runtime", action in [2 outils], …);` | **aucun** |
+| « tout le monde, tous les outils » | `permit (principal, action, resource == …);` | `ALLOW_ALL` |
+
+### Ce que ça enseigne
+
+1. **Il connaît les outils, pas les identités.** Noms d'actions, ARN de la Gateway, `context.input.number`, liste des articles : tout est juste. Mais `IamEntity::"rag-dev-runtime"` n'est pas l'identité qu'AgentCore compare (`arn:aws:sts::…:assumed-role/rag-dev-runtime`) : la politique est **valide et ne sert à rien**, elle n'autoriserait jamais personne. Et le testeur a disparu.
+2. **« Aucun constat » ne veut pas dire « correct ».** La 4e proposition passe l'analyse sans un mot. Pourtant, avec la bonne identité, elle autoriserait `get_article` pour **n'importe quel** numéro : les `permit` se **cumulent**, et celle-ci, sans condition, rendrait la liste d'articles inutile.
+3. **L'analyse attrape l'absurde, pas la trahison.** `ALLOW_ALL` (tout le monde, tout) et `DENY_ALL` (personne, rien) sont des propriétés **logiques** de la politique ; « fait-elle ce que je voulais ? » n'en est pas une.
+
+D'où la décision (ADR-0077) : la génération est un **brouillon** ; les politiques relues à la main, dans `infra/layers/gateway/policies/`, restent la seule source.
+
+> **Pièges :**
+> 1. Lire `definition.cedar` : la génération écrit dans `definition.policy` (le langage d'AgentCore, sur-ensemble de Cedar). Le script affichait « (pas de Cedar) » pour des propositions bien réelles.
+> 2. Raisonner politique par politique : un `permit` large **s'ajoute** aux autres, il ne se combine pas avec leurs conditions. Seul un `forbid` retire.
+> 3. Payer deux fois : chaque génération est facturée (les tokens du texte, ici avec 108 numéros) ; `--show` relit une génération existante gratuitement, pendant 7 jours.
+
+> **Exercice :** réécris le texte pour aider le générateur, en donnant **toi-même** l'identité exacte : « Seul le principal `arn:aws:sts::<compte>:assumed-role/rag-dev-runtime` peut appeler search_constitution. » Le Cedar proposé est-il alors correct ? Quel constat obtiens-tu ? Puis, avec `--show`, relis la 3e proposition de la première génération : pourquoi l'analyse la juge-t-elle `DENY_ALL`, alors qu'elle épargne deux rôles ?
+
+---
+
+*Prochaine étape : P8.5 — l'agent LangGraph sur AgentCore Runtime, avec le rôle `rag-dev-runtime` réservé depuis P8.3.*
