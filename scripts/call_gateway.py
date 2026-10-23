@@ -16,56 +16,16 @@ Depuis P8.3 (ADR-0075), la Gateway refuse tout le monde sauf le Runtime et, en d
 import json
 import os
 import sys
-from itertools import count
-
 import urllib.error
-import urllib.request
+from pathlib import Path
 
 import boto3
-from botocore.auth import SigV4Auth
-from botocore.awsrequest import AWSRequest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))  # le client MCP de l'agent (P8.5a)
+
+from rag_app.gateway import TOOL_NAME_DELIMITER, GatewayClient, McpError  # noqa: E402
 
 REGION = os.environ.get("AWS_REGION", "eu-west-3")
-PROTOCOL_VERSION = "2025-06-18"
-TOOL_NAME_DELIMITER = "___"  # la Gateway nomme les outils « <cible>___<outil> »
-
-
-class McpError(RuntimeError):
-    """Une erreur JSON-RPC renvoyée par la Gateway, avec le code HTTP qui la portait."""
-
-    def __init__(self, method: str, error: dict, status: int):
-        super().__init__(f"{method} : {error}")
-        self.code, self.message, self.status = error.get("code"), error.get("message", ""), status
-
-
-class Gateway:
-    def __init__(self, session: boto3.Session | None, url: str):
-        self._credentials = session.get_credentials() if session else None  # None : requête non signée
-        self._url, self._ids, self._session_id = url, count(1), None
-
-    def rpc(self, method: str, params: dict | None = None) -> dict:
-        message = {"jsonrpc": "2.0", "id": next(self._ids), "method": method, "params": params or {}}
-        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-        if self._session_id:
-            headers["Mcp-Session-Id"] = self._session_id
-        request = AWSRequest(method="POST", url=self._url, data=json.dumps(message), headers=headers)
-        if self._credentials:
-            SigV4Auth(self._credentials, "bedrock-agentcore", REGION).add_auth(request)  # signe corps et en-têtes
-        http = urllib.request.Request(self._url, data=request.body, headers=dict(request.headers), method="POST")
-        with urllib.request.urlopen(http, timeout=30) as response:  # une erreur HTTP lève HTTPError (403 : IAM)
-            self._session_id = response.headers.get("Mcp-Session-Id", self._session_id)
-            reply = parse(response.headers.get("Content-Type", ""), response.read().decode())
-            status = response.status
-        if "error" in reply:
-            raise McpError(method, reply["error"], status)
-        return reply["result"]
-
-
-def parse(content_type: str, body: str) -> dict:
-    """Réponse JSON, ou flux SSE (« data: {...} ») : MCP autorise les deux."""
-    if content_type.startswith("text/event-stream"):
-        return json.loads([line[5:].strip() for line in body.splitlines() if line.startswith("data:")][-1])
-    return json.loads(body)
 
 
 def assume_tester(session: boto3.Session, env: str) -> boto3.Session:
@@ -88,15 +48,14 @@ def main(env: str, what: str, arguments: str = "{}", identity: str | None = None
     elif identity == "anonymous":
         caller = None
     try:
-        return talk(Gateway(caller, url), what, arguments)
+        return talk(GatewayClient(url, caller.get_credentials() if caller else None, REGION), what, arguments)
     except urllib.error.HTTPError as error:  # 401 : pas identifié ; 403 : identifié, mais refusé (IAM, ressource)
         print(f"🚫 HTTP {error.code} {error.reason}\n{error.read().decode()[:300]}")
         return 1
 
 
-def talk(gateway: Gateway, what: str, arguments: str) -> int:
-    server = gateway.rpc("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-                                        "clientInfo": {"name": "call_gateway", "version": "1"}})
+def talk(gateway: GatewayClient, what: str, arguments: str) -> int:
+    server = gateway.initialize()
     print(f"🔌 {server.get('serverInfo', {}).get('name', '?')} (MCP {server.get('protocolVersion')})")
     tools = gateway.rpc("tools/list")["tools"]
     if what == "tools/list":
@@ -111,8 +70,7 @@ def talk(gateway: Gateway, what: str, arguments: str) -> int:
     try:
         result = gateway.rpc("tools/call", {"name": names[0], "arguments": json.loads(arguments)})
     except McpError as error:  # la politique Cedar refuse AVANT la Lambda (P8.4) : erreur JSON-RPC, pas un résultat
-        denied = "policy enforcement" in error.message
-        print(f"{'🛡️ ' if denied else '❌'} {names[0]} (HTTP {error.status}, JSON-RPC {error.code})\n{error.message}")
+        print(f"{'🛡️ ' if error.denied_by_policy else '❌'} {names[0]} (HTTP {error.status}, JSON-RPC {error.code})\n{error.message}")
         return 1
     refused = False
     for block in result.get("content", []):

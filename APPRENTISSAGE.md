@@ -4913,4 +4913,58 @@ D'où la décision (ADR-0077) : la génération est un **brouillon** ; les polit
 
 ---
 
-*Prochaine étape : P8.5 — l'agent LangGraph sur AgentCore Runtime, avec le rôle `rag-dev-runtime` réservé depuis P8.3.*
+*Suite : P8.5a, ci-dessous.*
+
+## 67. P8.5a — L'agent découvre ses outils : un refus se corrige, une panne remonte
+
+Jusqu'ici, l'agent **fabriquait** ses outils sur la base vectorielle. Désormais, il les **découvre** : au démarrage, il demande `tools/list` à la Gateway, et chaque outil annoncé devient un outil LangChain, avec la description et le schéma que la Gateway fournit. L'agent ne sait plus qu'il existe une Lambda, ni S3 Vectors.
+
+```text
+LLM ─► graphe LangGraph ─► outil « get_article » (fabriqué depuis tools/list)
+                              └─► client MCP signé ─► Gateway ─► IAM ─► Cedar ─► Lambda ─► S3 Vectors
+```
+
+Et comme `get_article` n'a pas besoin de Bedrock, l'agent **complet** se teste en local, avec Qwen3 (Ollama) comme modèle et la vraie Gateway comme outils :
+
+```bash
+export AWS_PROFILE=rag-dev
+export RAG_TOOLS_SOURCE=gateway
+export RAG_GATEWAY_URL=$(aws ssm get-parameter --name /rag/dev/gateway/gateway-url --query Parameter.Value --output text)
+export RAG_GATEWAY_ROLE_ARN=$(aws ssm get-parameter --name /rag/dev/gateway/tester-role-arn --query Parameter.Value --output text)
+uv run python -m rag_app.handler "Que dit l'article 49-3 ?"
+```
+
+### Deux erreurs, deux chemins
+
+Un outil peut échouer de deux façons, qui n'appellent pas la même réponse :
+
+| | Un **refus** | Une **panne** |
+|---|---|---|
+| Exemple | Cedar refuse `get_article("49-3")` | Bedrock suspendu : `search_constitution` échoue |
+| Ce que reçoit le client | HTTP 200, JSON-RPC `-32002` « policy enforcement » | `isError: true`, « An internal error occurred » |
+| L'agent peut-il y remédier ? | **Oui** : corriger l'argument, changer d'outil | **Non** |
+| Donc | rendu au **LLM**, avec un mode d'emploi | **remonte** jusqu'au gestionnaire : **503 + Retry-After** |
+
+### Ce qu'on a observé, avant et après
+
+| Question | Avant | Après |
+|---|---|---|
+| « article 49-3 » | Cedar refuse ; l'agent lit « refusé », abandonne : « Je ne sais pas » | `get_article` × 2 : `49-3` refusé, puis `49` ; réponse juste, pages 16-17 |
+| « Qui vote les lois ? » | **200** « Je ne sais pas : ce n'est pas dans la Constitution » | **503** « momentanément indisponible » |
+
+Deux corrections :
+
+1. **Un refus doit dire quoi faire.** Le message « Appel refusé » ne suffisait pas : le LLM a abandonné. Il dit maintenant « corrige l'argument, ou utilise un autre outil », et la **description de l'argument** `number` (dans la Gateway, donc dans `tools/list`) explique : « pour le 49-3, demande '49' ». C'est elle qui a appris à l'agent à se corriger.
+2. **Une panne ne doit pas devenir une réponse.** Rendue au LLM, l'erreur « internal error » devenait « ce n'est pas dans la Constitution » : une réponse **fausse**, donnée avec assurance. Avec les outils locaux, l'exception Bedrock remontait jusqu'au 503 ; en passant par la Gateway, je l'avais transformée en message. Elle lève désormais `ToolUnavailable`.
+
+> **Pièges :**
+> 1. `handle_tool_error=True` sur un outil LangChain : pratique pour les erreurs d'arguments, dangereux pour les pannes. Le LLM ne distingue pas « je n'ai pas trouvé » de « je n'ai pas pu chercher ».
+> 2. `tools/list` affiche la description de l'**outil**, pas celle de ses **arguments** : le mode d'emploi de `number` est dans `inputSchema`, que le LLM lit aussi.
+> 3. Le préfixe de la cible (`constitution___`) est retiré pour le LLM et remis pour l'appel : sinon Cedar et la Gateway ne reconnaissent pas l'outil.
+> 4. En local, la Gateway refuse l'administrateur (P8.3) : il faut `RAG_GATEWAY_ROLE_ARN` (le testeur), dont les identifiants expirent après une heure.
+
+> **Exercice :** pose « Que dit l'article 16 ? », puis « Que dit l'article 85 ? » (abrogé, absent de la liste Cedar). Prédis pour le second : combien d'appels à `get_article`, et la réponse finale sera-t-elle un refus, une réponse, ou un 503 ? Puis regarde `DenyDecisions` dans les métriques `AWS/Bedrock-AgentCore` : ton refus y est-il compté ?
+
+---
+
+*Suite : P8.5b — le même agent derrière le contrat HTTP du Runtime (`/ping`, `/invocations`), dans un conteneur ARM64.*

@@ -20,7 +20,7 @@ import logging
 import sys
 import time
 
-from rag_app.agent import Answer, ask, build_agent
+from rag_app.agent import Answer, ask, build_agent, local_tools
 from rag_app.config import get_settings
 from rag_app.errors import BadRequest, classify_upstream
 from rag_app.providers import build_chat_model
@@ -45,7 +45,13 @@ def get_graph():
     global _graph
     if _graph is None:
         settings = get_settings()
-        _graph = build_agent(build_chat_model(settings), build_store(settings), settings)
+        if settings.tools_source == "gateway":  # outils découverts dans la Gateway (P8.5a)
+            from rag_app.gateway import build_gateway_client, gateway_tools
+
+            tools = gateway_tools(build_gateway_client(settings))
+        else:
+            tools = local_tools(build_store(settings), settings)
+        _graph = build_agent(build_chat_model(settings), tools, settings)
     return _graph
 
 

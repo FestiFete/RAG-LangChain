@@ -23,7 +23,7 @@
       "properties": {
         "number": {
           "type": "string",
-          "description": "Numéro de l'article."
+          "description": "Numéro de l'article SEUL, tel qu'il est écrit dans la Constitution : '49', '1' pour l'article premier, '34-1'. Pour « le 49-3 » ou « 49.3 » (alinéa 3 de l'article 49), demande '49' : un numéro refusé avec un tiret se réessaie sans ce qui suit le tiret."
         }
       },
       "required": [

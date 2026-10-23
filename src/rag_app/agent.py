@@ -5,6 +5,9 @@
 
 Le premier appel d'outil est imposé par le graphe : get_article si la question cite un article,
 search_constitution sinon. Ensuite, le LLM décide librement, dans la limite de max_graph_steps.
+
+Les outils viennent d'ailleurs : de la base locale (local_tools) ou de la Gateway AgentCore par MCP
+(rag_app.gateway.gateway_tools, P8.5a). Le graphe ne dépend que de leurs noms.
 """
 
 import re
@@ -13,7 +16,7 @@ from dataclasses import dataclass, field
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
-from langchain_core.tools import tool
+from langchain_core.tools import BaseTool, tool
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
@@ -83,8 +86,8 @@ def is_refusal(answer: str) -> bool:
     return text.startswith(REFUSAL) and not CITATION.search(text[len(REFUSAL):])
 
 
-def build_agent(llm: BaseChatModel, store: ArticleStore, settings: Settings):
-    """Assemble le graphe. Les outils sont des fermetures sur `store` : aucune variable globale."""
+def local_tools(store: ArticleStore, settings: Settings) -> list[BaseTool]:
+    """Les outils sur la base locale (Lambda, poste) : des fermetures sur `store`, aucune variable globale."""
 
     # Le LLM ne voit que le nom, la docstring et les paramètres des outils : c'est son mode d'emploi.
     @tool(response_format="content_and_artifact")
@@ -103,7 +106,14 @@ def build_agent(llm: BaseChatModel, store: ArticleStore, settings: Settings):
             return f"Aucun article numéro '{number}'. Utilise search_constitution.", []
         return format_docs(docs), docs
 
-    tools = [search_constitution, get_article]
+    return [search_constitution, get_article]
+
+
+def build_agent(llm: BaseChatModel, tools: list[BaseTool], settings: Settings):
+    """Assemble le graphe autour des outils reçus ; le premier appel imposé exige get_article et search_constitution."""
+    missing = {"get_article", "search_constitution"} - {t.name for t in tools}
+    if missing:  # p. ex. la politique Cedar ne les autorise pas pour ce rôle : tools/list ne les montre pas
+        raise ValueError(f"Outils absents : {', '.join(sorted(missing))}.")
     agent_llm = llm.bind_tools(tools)
 
     def force_search(state: MessagesState) -> dict:

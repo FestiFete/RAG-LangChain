@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     s3_vector_bucket: str | None = None
     s3_vector_index: str = "constitution-articles"
 
+    # --- Outils de l'agent (P8.5a) : la base locale, ou la Gateway AgentCore par MCP ---
+    tools_source: Literal["local", "gateway"] = "local"
+    gateway_url: str | None = None  # /rag/<env>/gateway/gateway-url
+    # En local seulement : le rôle à endosser pour appeler la Gateway, qui refuse l'administrateur (ADR-0075).
+    # Sur le Runtime, l'identité est celle de son rôle (rag-<env>-runtime).
+    gateway_role_arn: str | None = None
+
     # --- Corpus ---
     pdf_path: str = "data/constitution.pdf"
 
