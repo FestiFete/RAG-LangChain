@@ -87,3 +87,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0079](0079-contrat-http-du-runtime.md) | Le contrat HTTP du Runtime : le SDK bedrock-agentcore, un cœur commun avec la Lambda | Accepté (précise ADR-0070, ADR-0064, ADR-0078) | Migration AgentCore (P8.5b) |
 | [ADR-0080](0080-l-agent-sur-agentcore-runtime.md) | L'agent sur AgentCore Runtime : dépôt, rôle, Runtime et endpoint « live » | Accepté (précise ADR-0070, ADR-0075, ADR-0076, ADR-0079) | Migration AgentCore (P8.5c) |
 | [ADR-0081](0081-enveloppe-des-reponses-du-runtime.md) | Le Runtime répond toujours 200 : le vrai code dans une enveloppe | Accepté (remplace en partie ADR-0079) | Migration AgentCore (P8.6a) |
+| [ADR-0082](0082-le-bff-devant-le-runtime.md) | Le BFF devant le Runtime : une Lambda mince, seul appelant accepté | Accepté (précise ADR-0070, ADR-0064, ADR-0081) | Migration AgentCore (P8.6b) |

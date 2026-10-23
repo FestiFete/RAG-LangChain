@@ -66,6 +66,8 @@ module "runtime" {
   bedrock_foundation_model_arns  = local.foundation_model_arns
   permissions_boundary_arn       = module.ci.values["workload-boundary-arn"]
   endpoint_version               = var.endpoint_version
+  # Entrée (P8.6b, ADR-0082) : le BFF seulement, dont le nom est réservé ici (layers/bff : « <prefix>-bff »).
+  allowed_invoker_arns = ["arn:aws:iam::${local.account_id}:role/${local.prefix}-bff"]
 
   # Configuration 12-factor du paquet (rag_app.config, préfixe RAG_). Pas de base vectorielle ni d'embedding :
   # les outils sont dans la Gateway (ADR-0078). Pas de LangFuse : hors de la prod AgentCore (ADR-0070).

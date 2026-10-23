@@ -1,6 +1,6 @@
 # L'agent sur AgentCore Runtime (P8.5c, ADR-0080) : une microVM par session, qui exécute notre image ARM64.
 #
-#   appelant (SigV4) ──► endpoint « live » ──► version N du Runtime ──► conteneur (rôle d'exécution)
+#   BFF (SigV4) ─────► endpoint « live » ──► version N du Runtime ──► conteneur (rôle d'exécution)
 #                                                                         ├─► Bedrock (profils « eu. »)
 #                                                                         └─► Gateway (InvokeGateway, SigV4)
 #
@@ -156,4 +156,32 @@ resource "aws_bedrockagentcore_agent_runtime_endpoint" "live" {
   agent_runtime_id      = aws_bedrockagentcore_agent_runtime.this.agent_runtime_id
   agent_runtime_version = coalesce(var.endpoint_version, aws_bedrockagentcore_agent_runtime.this.agent_runtime_version)
   description           = "Version servie au public (retour arrière : endpoint_version)"
+}
+
+# --- Politique de ressource : qui peut appeler (P8.6b, ADR-0082) ----------------------------------------------
+# Comme pour la Gateway (ADR-0075) : un Deny explicite pour tout aws:PrincipalArn hors de la liste, administrateur
+# compris. Une condition, et non un principal nommé : le rôle du BFF peut ne pas exister encore.
+data "aws_iam_policy_document" "resource" {
+  statement {
+    sid       = "OnlyAllowedInvokers"
+    effect    = "Deny"
+    actions   = ["bedrock-agentcore:InvokeAgentRuntime"]
+    resources = [aws_bedrockagentcore_agent_runtime.this.agent_runtime_arn]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "ArnNotEquals" # refusé si l'ARN n'est AUCUN de ceux de la liste
+      variable = "aws:PrincipalArn"
+      values   = var.allowed_invoker_arns
+    }
+  }
+}
+
+resource "aws_bedrockagentcore_resource_policy" "this" {
+  resource_arn = aws_bedrockagentcore_agent_runtime.this.agent_runtime_arn
+  policy       = data.aws_iam_policy_document.resource.json
 }

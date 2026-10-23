@@ -5135,4 +5135,54 @@ Une nouvelle image **modifie** le Runtime (même ARN) et crée la **version 2** 
 
 ---
 
-*Suite : P8.6b — le BFF : une Lambda mince qui retraduit l'enveloppe, et un Runtime qui n'accepte plus qu'elle.*
+*Suite : P8.6b, ci-dessous.*
+
+## 71. P8.6b — Le BFF : quelqu'un qui a une identité AWS, entre le navigateur et l'agent
+
+Un navigateur anonyme ne peut pas appeler le Runtime : `InvokeAgentRuntime` exige une signature **SigV4**, donc des identifiants AWS. Et CloudFront, qui signe déjà pour notre Lambda (OAC), ne sait pas signer pour AgentCore. Il faut un intermédiaire **qui a une identité** : le **BFF** (*backend for frontend*), une Lambda mince.
+
+```text
+navigateur ─► CloudFront + WAF ─OAC─► BFF (Lambda zip, rôle rag-dev-bff) ─SigV4─► Runtime ─► Gateway ─► …
+```
+
+### Ce que fait le BFF, et rien de plus
+
+| Étape | Pourquoi ici |
+|---|---|
+| refuser un corps trop gros, non JSON, une question vide | ça ne coûte rien : le Runtime (une microVM) n'est pas réveillé |
+| reprendre la session de la page (`x-session-id`) | la mémoire de conversation (P8.7) en dépendra |
+| appeler `InvokeAgentRuntime`, **sans nouvelle tentative** | une question a peut-être déjà appelé le modèle : la reposer coûte deux fois |
+| retraduire l'enveloppe (`status`, `retry_after`) en vrai code HTTP | le navigateur, lui, lit des codes HTTP (ADR-0064) |
+| plafonner la concurrence (1 en dev) | la facture du modèle reste bornée (ADR-0043) |
+
+Et le Runtime n'accepte plus **que** lui : même recette que la Gateway en P8.3, un `Deny` sur `aws:PrincipalArn`, avec un nom de rôle réservé d'avance.
+
+### Essayer
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/call_bff.py dev "Que dit l'article 89 ?"
+uv run python scripts/call_bff.py dev ""
+uv run python scripts/invoke_runtime.py dev "Que dit l'article 89 ?"
+curl -s -i -X POST "$(aws ssm get-parameter --name /rag/dev/bff/function-url --query Parameter.Value --output text)api/ask" -d '{"question":"x"}' | head -1
+```
+
+| Appel | Résultat |
+|---|---|
+| BFF, article 89 (Bedrock suspendu) | **503**, `Retry-After: 3600`, en 4,8 s |
+| BFF, question vide | **400** en 0,2 s : le Runtime dort toujours |
+| Runtime en direct, administrateur | **403** « explicit deny in a resource-based policy » |
+| BFF sans signature | **403** |
+
+Et le BFF démarre à froid en **0,3 s** : sans LangChain, une Lambda n'a presque rien à charger.
+
+> **Pièges :**
+> 1. `InvokeAgentRuntime` porte sur **deux** ressources à la fois : le Runtime et son endpoint. Le droit du BFF les nomme toutes les deux (`…/runtime-endpoint/live`).
+> 2. Une nouvelle tentative automatique (le réglage par défaut des SDK) est une mauvaise idée devant un agent : chaque essai rappelle le modèle. Le BFF la coupe (`total_max_attempts = 1`).
+> 3. Tous les refus ne se ressemblent pas : le Runtime dit « explicit deny in a resource-based policy », la Gateway un simple « Insufficient permissions ». Ne pas compter sur un message d'erreur pour savoir ce qui a refusé.
+
+> **Exercice :** pose trois questions avec la **même** session (`--session` suivi de 40 caractères, par exemple `essai-` puis `uuidgen | tr -d -`), et regarde, dans les journaux du BFF (`/aws/lambda/rag-dev-bff`), les champs `latency_ms` et `runtime_request_id`. La première est-elle plus lente ? Le BFF, lui, a-t-il redémarré à froid (`initDurationMs`) ?
+
+---
+
+*Suite : P8.6c — la bascule : CloudFront route `/api/*` vers le BFF.*
