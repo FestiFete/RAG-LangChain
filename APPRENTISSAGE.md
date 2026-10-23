@@ -5375,3 +5375,44 @@ Bedrock est suspendu : l'agent déployé ne répond pas. Mais deux faits ont ren
 ---
 
 *Suite : P8.10 — Sécurité.*
+
+## 76. P8.10 — Sécurité : prouver les garde-fous, et ne pas garder ce qu'on a promis d'oublier
+
+Deux idées dans cette brique : un garde-fou IAM se **vérifie** (le simulateur d'IAM), et une donnée promise à l'oubli ne doit pas survivre ailleurs (dans les journaux d'audit).
+
+### Le simulateur d'IAM
+
+`iam simulate-custom-policy` et `simulate-principal-policy` évaluent une demande (action, ressource, contexte) contre des politiques, **sans rien exécuter**. `scripts/simulate_iam.py` pose 28 questions, chacune avec sa réponse attendue :
+
+| Question | Avant | Après |
+|---|---|---|
+| Le BFF, avec TOUS les droits, peut-il appeler un modèle ? | oui | non (la limite exige l'un des rôles protégés) |
+| La CI peut-elle créer `rag-dev-runtime` avec la limite ? | non | oui |
+| … et sans la limite ? | non | non |
+| Une pull request peut-elle lire les traces, les journaux de l'agent, la mémoire ? | **oui** | non |
+| … décrire ces ressources (pour `terraform plan`) ? | oui | oui |
+
+La moitié du travail était dans la colonne « avant » : sans le simulateur, on n'aurait pas su qu'une pull request pouvait lire les conversations.
+
+### Ce que garde un journal d'audit
+
+Une piste CloudTrail enregistre les appels à l'agent, aux outils et à la mémoire. Premier constat : `InvokeGateway` y figure **avec son corps**, c'est-à-dire la requête (la question du visiteur, pour la recherche) et la réponse (les extraits). La page promet 7 jours au plus et un effacement immédiat (§73) ; la piste les aurait gardés 90 jours, hors de portée du bouton « Nouvelle conversation ».
+
+D'où un filtre sur l'**appelant** : le chemin normal (BFF → agent → outils et mémoire) n'est pas journalisé, puisque nos journaux le tracent déjà, sans contenu ; tout **autre** appelant l'est, accepté ou refusé.
+
+```text
+BFF → agent, agent → outils / mémoire     : nos journaux (request_id), pas la piste
+administrateur, testeur, identifiants volés : la piste (90 jours), y compris les refus
+```
+
+> **Pièges :**
+> 1. `ReadOnlyAccess` lit beaucoup plus que des « métadonnées » : journaux, événements de mémoire, traces, fichiers S3.
+> 2. Un journal d'audit est une copie de données comme une autre : il doit respecter la même promesse de conservation.
+> 3. Le simulateur ne voit pas les politiques de ressource (Runtime, Gateway) : il vérifie les politiques d'identité et la limite. Le refus de la politique de ressource se vérifie, lui, par un vrai appel (403, constaté dans la piste).
+> 4. Un motif d'ARN de groupe de journaux (`aws/spans:*`) ne couvre pas le groupe lui-même : `aws/spans*`.
+
+> **Exercice :** lance `AWS_PROFILE=rag-dev uv run python scripts/simulate_iam.py`. Ajoute un contrôle : « la CI peut-elle supprimer le bucket de la piste CloudTrail ? » (`s3:DeleteBucket` sur `arn:aws:s3:::rag-cloudtrail-…`). Quelle réponse attends-tu, sachant que la CI a `PowerUserAccess` ? Qu'en conclure pour la couche `account` ?
+
+---
+
+*Suite : ré-audit `audit-waf`, puis P8.11 — FinOps.*

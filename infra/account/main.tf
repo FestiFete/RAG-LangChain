@@ -149,6 +149,188 @@ resource "aws_xray_indexing_rule" "default" {
   depends_on = [aws_xray_trace_segment_destination.this]
 }
 
+# --- Piste CloudTrail : qui appelle l'agent, ses outils et sa mémoire (P8.10, ADR-0087) ----------------------
+# L'historique de CloudTrail (90 jours, gratuit) ne garde que les événements de GESTION. Les appels à l'agent
+# (InvokeAgentRuntime), aux outils (InvokeGateway) et à la mémoire sont des événements de DONNÉES : sans piste,
+# personne ne voit les tentatives refusées. Décision du 2026-10-23 : AgentCore seulement, 90 jours dans S3.
+# Ni Browser ni Code Interpreter : hors du chemin public (ateliers P8.13).
+locals {
+  trail_name   = "${var.project}-account"
+  trail_arn    = "arn:aws:cloudtrail:${local.region}:${local.account_id}:trail/${local.trail_name}"
+  trail_bucket = "${var.project}-cloudtrail-${local.account_id}-${local.region}"
+  # Événements de données d'AgentCore (sélecteurs avancés seulement), SAUF le chemin normal : ces événements
+  # portent les corps des requêtes et des réponses (constaté : InvokeGateway enregistre la requête JSON-RPC et le
+  # résultat de l'outil), donc la question du visiteur et les extraits. Les garder 90 jours contredirait la
+  # promesse de la page (7 jours au plus, effaçables, ADR-0084). Le chemin normal est déjà tracé, sans contenu,
+  # par nos journaux (BFF, Runtime) ; on garde TOUT autre appelant : administrateur, testeur, identifiants volés.
+  sts_role = "arn:aws:sts::${local.account_id}:assumed-role"
+  agentcore_data_events = {
+    # l'agent et son endpoint : appelés normalement par le BFF
+    "AWS::BedrockAgentCore::Runtime"         = [for env in var.environments : "${local.sts_role}/${var.project}-${env}-bff/"]
+    "AWS::BedrockAgentCore::RuntimeEndpoint" = [for env in var.environments : "${local.sts_role}/${var.project}-${env}-bff/"]
+    # les outils et la mémoire : appelés normalement par l'agent (rôle du Runtime)
+    "AWS::BedrockAgentCore::Gateway" = [for env in var.environments : "${local.sts_role}/${var.project}-${env}-runtime/"]
+    "AWS::BedrockAgentCore::Memory"  = [for env in var.environments : "${local.sts_role}/${var.project}-${env}-runtime/"]
+  }
+}
+
+resource "aws_s3_bucket" "trail" {
+  bucket        = local.trail_bucket
+  force_destroy = true # « everything.sh down » détruit la couche : les journaux partent avec elle
+
+  # checkov:skip=CKV_AWS_18:Les journaux d'accès d'un bucket de journaux d'audit écriraient dans un autre bucket, sans lecteur.
+  # checkov:skip=CKV_AWS_21:Pas de versionnage : la validation des fichiers de la piste (empreintes signées) détecte toute modification.
+  # checkov:skip=CKV_AWS_144:Pas de réplication inter-régions : démo, une seule région.
+  # checkov:skip=CKV_AWS_145:SSE-S3 plutôt que KMS : une clé dédiée coûte ~1 $/mois ; les fichiers sont signés (validation).
+  # checkov:skip=CKV2_AWS_62:Aucun traitement à déclencher au dépôt d'un fichier.
+}
+
+resource "aws_s3_bucket_public_access_block" "trail" {
+  bucket                  = aws_s3_bucket.trail.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "trail" {
+  bucket = aws_s3_bucket.trail.id
+  rule {
+    object_ownership = "BucketOwnerEnforced" # pas d'ACL : la politique du bucket décide seule
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "trail" {
+  bucket = aws_s3_bucket.trail.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "trail" {
+  bucket = aws_s3_bucket.trail.id
+
+  rule {
+    id     = "expire-after-90-days"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = var.trail_retention_days
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
+# CloudTrail, pour CETTE piste seulement (aws:SourceArn), vérifie l'ACL puis dépose ses fichiers ; jamais en HTTP.
+data "aws_iam_policy_document" "trail_bucket" {
+  statement {
+    sid       = "CloudTrailAclCheck"
+    actions   = ["s3:GetBucketAcl"]
+    resources = [aws_s3_bucket.trail.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.trail_arn]
+    }
+  }
+
+  statement {
+    sid       = "CloudTrailWrite"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.trail.arn}/AWSLogs/${local.account_id}/*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudtrail.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceArn"
+      values   = [local.trail_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "s3:x-amz-acl"
+      values   = ["bucket-owner-full-control"]
+    }
+  }
+
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.trail.arn, "${aws_s3_bucket.trail.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "trail" {
+  bucket = aws_s3_bucket.trail.id
+  policy = data.aws_iam_policy_document.trail_bucket.json
+
+  depends_on = [aws_s3_bucket_public_access_block.trail]
+}
+
+resource "aws_cloudtrail" "this" {
+  name                          = local.trail_name
+  s3_bucket_name                = aws_s3_bucket.trail.id
+  is_multi_region_trail         = true # gestion : toutes les régions (première copie gratuite)
+  include_global_service_events = true # IAM, STS, CloudFront
+  enable_log_file_validation    = true # empreintes signées : une modification des fichiers se voit
+
+  # Gestion : tout (gratuit). Données : AgentCore seulement (0,10 $ pour 100 000 événements).
+  advanced_event_selector {
+    name = "Gestion"
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Management"]
+    }
+  }
+
+  dynamic "advanced_event_selector" {
+    for_each = local.agentcore_data_events
+    content {
+      name = "Donnees ${advanced_event_selector.key}, hors chemin normal"
+      field_selector {
+        field  = "eventCategory"
+        equals = ["Data"]
+      }
+      field_selector {
+        field  = "resources.type"
+        equals = [advanced_event_selector.key]
+      }
+      field_selector {
+        field           = "userIdentity.arn"
+        not_starts_with = advanced_event_selector.value
+      }
+    }
+  }
+
+  depends_on = [aws_s3_bucket_policy.trail] # CloudTrail vérifie qu'il peut écrire
+
+  # checkov:skip=CKV_AWS_35:SSE-S3 plutôt que KMS (clé dédiée ~1 $/mois) ; fichiers signés (validation).
+  # checkov:skip=CKV_AWS_252:Pas de notification SNS à chaque fichier : personne ne la lirait.
+  # checkov:skip=CKV2_AWS_10:Pas d'envoi vers CloudWatch Logs : ingestion payante pour des événements déjà dans S3.
+}
+
 # --- Contrat publié (ADR-0027) -----------------------------------------------------------------------------
 module "contract" {
   source = "../modules/contract-publish"
@@ -160,5 +342,6 @@ module "contract" {
     "budget-name"      = module.budget_guard.budget_name
     "budget-action-id" = module.budget_guard.action_id
     "budget-topic-arn" = aws_sns_topic.budget.arn
+    "trail-bucket"     = aws_s3_bucket.trail.id
   }
 }
