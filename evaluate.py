@@ -15,6 +15,7 @@ Usage :
     AWS_PROFILE=rag-dev uv run python evaluate.py lambda   # la Lambda DÉPLOYÉE (appels signés, P3.5)
     uv run python evaluate.py lambda --gate                # garde-fou de la CI : code de sortie 1 sous les seuils (P6.3)
     uv run python evaluate.py lambda --gate --qualifier 7  # une version PRÉCISE, avant qu'elle soit servie (P7.4)
+    RAG_API_COMPONENT=bff AWS_PROFILE=rag-dev uv run python evaluate.py lambda --gate  # l'agent sur AgentCore, par le BFF (P8.9)
 """
 
 import json
@@ -100,13 +101,12 @@ PIPELINES = {
 
 def app_pipeline():
     """Paquet de production rag_app (agent à outils), configuré par les variables d'environnement RAG_*."""
-    from rag_app.agent import ask, build_agent
+    from rag_app.agent import ask
     from rag_app.config import get_settings
-    from rag_app.providers import build_chat_model
-    from rag_app.store import build_store
+    from rag_app.handler import get_graph  # outils locaux ou Gateway, selon RAG_TOOLS_SOURCE (P8.5)
 
     settings = get_settings()
-    graph = build_agent(build_chat_model(settings), build_store(settings), settings)
+    graph = get_graph()
 
     def answer(question: str, config: dict | None = None):
         result = ask(graph, question, settings, config)

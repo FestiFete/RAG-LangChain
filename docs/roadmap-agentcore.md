@@ -12,7 +12,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 | P8.1 à P8.4 Outils, Gateway, Identity, Policy | ✅ (ADR-0072, ADR-0074, ADR-0075, ADR-0076, ADR-0077) |
 | P8.5 à P8.7 Agent sur Runtime, BFF, Memory | ✅ (ADR-0078 à ADR-0084) ; retrait de l'ancienne Lambda reporté à P8.14 |
 | P8.8 Observability | ✅ (ADR-0085) ; retrait de LangFuse reporté à P8.14 |
-| P8.9 Evaluations | À faire |
+| P8.9 Evaluations | ✅ construit et vérifié sur l'agent local (ADR-0086) ; 🔒 mesure de l'agent déployé et CI (P8.14) |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
 | P8.12 à P8.13 Ateliers Harness, Browser et Code Interpreter | À faire |
 | P8.14 Prod et documentation | À faire |
@@ -88,6 +88,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - **Évaluation par lots** en CI sur les 14 questions, à côté du garde-fou déterministe ; seuils.
 - **Pas d'évaluation en ligne en prod** (contenu masqué).
 - **Coût** : environ 0,35 $ par passage (en lots), réservé aux releases.
+- **Fait** (ADR-0086) : `scripts/evaluate_agentcore.py` (local ou dev, `--gate`), `Evaluate` à la demande avec TrajectoryInOrderMatch, Correctness, Faithfulness ; refus vérifié par `is_refusal` (`Builtin.Refusal` mesure l'esquive : constaté 0 sur nos refus) ; réponses de référence dans `eval_questions.json`. Les juges fonctionnent **sans** Bedrock du compte : vérifié sur l'agent local (Ollama), 14 questions, 0,26 $. **Reste** 🔒 : mesurer l'agent déployé sur Bedrock, recalibrer les seuils, brancher la CI (P8.14).
 
 ## Sécurité et FinOps
 
