@@ -4785,9 +4785,10 @@ Les deux refus arrivent en **JSON-RPC** : c'est la Gateway qui répond, dans le 
 > 2. `ArnNotEquals` avec plusieurs valeurs veut dire « aucune de celles-ci » : c'est bien ce qu'on veut. Avec `ArnNotLike` et un joker trop large (`role/rag-*`), on laisserait entrer tous les rôles du projet.
 > 3. Le nom `rag-dev-runtime` est maintenant un **contrat** : si P8.5 nomme le rôle autrement, la Gateway le refusera, avec un 403 qui ressemble à un droit manquant.
 > 4. Un rôle testeur endossable par « le compte » sans condition l'est par **tout** rôle du compte qui a `sts:AssumeRole` : la condition sur `AWSReservedSSO_AdministratorAccess_*` le réserve à tes sessions SSO.
-> 5. zsh n'accepte pas les commentaires (`# …`) dans une commande tapée ou collée, sauf avec `setopt interactive_comments` : ils deviennent des arguments. Le script, qui en reçoit trop, affiche son aide.
+> 5. Chercher `InvokeGateway` dans l'historique des événements CloudTrail : il n'y est pas. L'historique ne garde que les **événements de gestion** (`GetGateway`, `AssumeRole`…), gratuits, 90 jours. Un appel MCP est un **événement de données** : il faut un *trail* qui les sélectionne, et le compte n'en a aucun. L'endossement du testeur, lui, y est (source `sts.amazonaws.com`).
+> 6. zsh n'accepte pas les commentaires (`# …`) dans une commande tapée ou collée, sauf avec `setopt interactive_comments` : ils deviennent des arguments. Le script, qui en reçoit trop, affiche son aide.
 
-> **Exercice :** retrouve dans CloudTrail (console, *Event history*, source `bedrock-agentcore.amazonaws.com`) ton appel refusé et celui du testeur. Puis, **sans appliquer**, retire le testeur de `allowed_invoker_arns` et lance un `plan` : quelle ressource changerait ? Si tu appliquais, quel code recevrait `--as tester`, et pourquoi pas 401 ?
+> **Exercice :** dans CloudTrail (console, *Event history*), filtre sur l'événement `AssumeRole` et retrouve ta session SSO qui endosse `rag-dev-gateway-tester`. Filtre ensuite sur la source `bedrock-agentcore.amazonaws.com` : quels événements y vois-tu, et pourquoi aucun `InvokeGateway` ? Puis, **sans appliquer**, retire le testeur de `allowed_invoker_arns` et lance un `plan` : quelle ressource changerait ? Si tu appliquais, quel code recevrait `--as tester`, et pourquoi pas 401 ?
 
 ---
 

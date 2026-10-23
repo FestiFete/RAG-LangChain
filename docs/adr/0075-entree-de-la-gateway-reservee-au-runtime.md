@@ -43,7 +43,8 @@ Le 403 ne dit **pas** quelle politique a refusé : rien n'aide un appelant à de
 ## Conséquences
 
 - + La Gateway n'a plus que deux appelants possibles en dev (le Runtime, le testeur) et un seul en prod (le Runtime).
-- + La clôture vaut aussi contre l'administrateur : une erreur de manipulation ou une session SSO détournée ne suffit pas à appeler les outils sans passer, visiblement, par `sts:AssumeRole` (journalisé dans CloudTrail).
+- + La clôture vaut aussi contre l'administrateur : une erreur de manipulation ou une session SSO détournée ne suffit pas à appeler les outils sans passer, visiblement, par `sts:AssumeRole` (événement de gestion, dans l'historique CloudTrail : constaté).
+- − Les appels eux-mêmes (`InvokeGateway`, acceptés ou refusés) sont des **événements de données** : absents de l'historique CloudTrail, ils ne seraient journalisés que par un *trail* qui les sélectionne, et le compte n'en a pas. À trancher avec l'observabilité (P8.8) et la sécurité (P8.10).
 - + Aucun coût : Identity est gratuit via la Gateway ; un rôle IAM ne coûte rien.
 - − Le nom `rag-<env>-runtime` est désormais un **contrat implicite** : si P8.5 nomme le rôle autrement, la Gateway le refusera (403). La couche du Runtime devra lire ce nom plutôt que le réécrire.
 - − Un rôle supprimé puis recréé sous le même nom est de nouveau accepté (la condition compare des chaînes, pas un identifiant unique) : acceptable, seule la couche `gateway` crée le testeur, et seul l'administrateur peut créer des rôles hors de `rag-*-api`.
