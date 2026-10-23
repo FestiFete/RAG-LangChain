@@ -29,17 +29,18 @@ def test_ping(client):
 
 def test_invocation_answers_with_sources_and_the_runtime_request_id(client):
     reply = client.post("/invocations", json={"question": "Que dit l'article 49 ?"}, headers=HEADERS)
-    assert reply.status_code == 200
+    assert reply.status_code == 200 and reply.json()["status"] == 200
     assert reply.json()["request_id"] == "req-1" and reply.json()["sources"][0]["article"] == "49"
 
 
 @pytest.mark.parametrize("payload", [{}, {"question": 3}, {"question": "  "}, ["question"]])
-def test_invalid_payloads_are_400(client, payload):
+def test_invalid_payloads_are_400_in_the_envelope(client, payload):
+    """Toujours HTTP 200 : un 4xx du conteneur deviendrait un 424 au Runtime, sans corps (ADR-0080)."""
     reply = client.post("/invocations", json=payload, headers=HEADERS)
-    assert reply.status_code == 400 and "error" in reply.json()
+    assert reply.status_code == 200 and reply.json()["status"] == 400 and "error" in reply.json()
 
 
-def test_outage_is_503_with_retry_after(client, monkeypatch):
+def test_outage_is_503_with_retry_after_in_the_envelope(client, monkeypatch):
     from rag_app.errors import ToolUnavailable
 
     def broken():
@@ -47,4 +48,5 @@ def test_outage_is_503_with_retry_after(client, monkeypatch):
 
     monkeypatch.setattr(handler, "get_graph", broken)
     reply = client.post("/invocations", json={"question": "Qui vote les lois ?"}, headers=HEADERS)
-    assert reply.status_code == 503 and reply.headers["retry-after"] == "30"
+    assert reply.status_code == 200
+    assert reply.json()["status"] == 503 and reply.json()["retry_after"] == 30 and "error" in reply.json()

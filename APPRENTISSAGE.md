@@ -5087,4 +5087,52 @@ C'est l'alias `live` de la Lambda (ADR-0065), transposé.
 
 ---
 
-*Suite : P8.6 — le BFF devant le Runtime, et la bascule de la page publique.*
+*Suite : P8.6a, ci-dessous.*
+
+## 70. P8.6a — Quand le transport mange l'erreur : une enveloppe
+
+En P8.5b, on avait soigné les codes HTTP du conteneur : 400 pour une question invalide, 503 + `Retry-After` quand Bedrock est indisponible. En P8.5c, le Runtime les a tous transformés en **424** :
+
+```text
+conteneur : 503 {"error": "Le service est en pause…"}  +  Retry-After: 3600
+     │
+Runtime   : 424 RuntimeClientError « Received error (503) from runtime »        ← corps et en-tête perdus
+```
+
+C'est un choix d'AWS : pour l'appelant, un 4xx ou 5xx **du conteneur** ne doit pas se confondre avec un 4xx ou 5xx **du service** (droits, quotas). Il l'emballe donc dans un code à lui, et ne garde que le numéro.
+
+### La parade : le code voyage dans le corps
+
+Le conteneur répond toujours **200**, et met le vrai code **dans** la réponse :
+
+```json
+{"status": 503, "error": "Le service est en pause. Réessayez plus tard.", "request_id": "…", "retry_after": 3600}
+```
+
+Le **BFF** (P8.6b) fera le chemin inverse pour le navigateur : `status` devient le code HTTP, `retry_after` l'en-tête `Retry-After`.
+
+```bash
+export AWS_PROFILE=rag-dev
+scripts/push-image.sh runtime
+terraform -chdir=infra/envs/dev/agent apply
+uv run python scripts/invoke_runtime.py dev "Que dit l'article 89 ?"
+uv run python scripts/invoke_runtime.py dev ""
+```
+
+| Question | Version 1 | Version 2 |
+|---|---|---|
+| article 89 (Bedrock suspendu) | 424 « Received error (503) » | HTTP 200, enveloppe **503**, message et `retry_after: 3600` |
+| question vide | 424 « Received error (400) » | HTTP 200, enveloppe **400** « La question est vide. » |
+
+Une nouvelle image **modifie** le Runtime (même ARN) et crée la **version 2** ; l'endpoint `live` la suit dans la même application.
+
+> **Pièges :**
+> 1. Un code HTTP ne traverse pas forcément les intermédiaires : un service qui « héberge » ton code peut le réécrire. Toujours vérifier de bout en bout, avec un vrai appel.
+> 2. Avec une enveloppe, le transport dit toujours « 200 » : les tableaux de bord du Runtime ne voient plus les erreurs. Il faut lire `status`, ou compter les erreurs ailleurs (nos journaux, le BFF).
+> 3. La CLI AWS (Python) et Terraform (Go) ne lisent pas les identifiants SSO de la même façon : la CLI peut encore marcher avec des identifiants en cache quand Terraform échoue déjà (« Session token not found or invalid »). `aws sso login` remet les deux d'accord.
+
+> **Exercice :** pose une question de 501 caractères (`python3 -c "print('a'*501)"`). Prédis l'enveloppe, puis vérifie. Ensuite, relance avec `--session` la même session deux fois : de combien la seconde est-elle plus rapide ?
+
+---
+
+*Suite : P8.6b — le BFF : une Lambda mince qui retraduit l'enveloppe, et un Runtime qui n'accepte plus qu'elle.*

@@ -10,7 +10,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
 | P8.1 à P8.4 Outils, Gateway, Identity, Policy | ✅ (ADR-0072, ADR-0074, ADR-0075, ADR-0076, ADR-0077) |
-| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | En cours : P8.5a fait (ADR-0078), P8.5b fait (ADR-0079), P8.5c fait (ADR-0080) |
+| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | En cours : P8.5a à P8.5c faits (ADR-0078 à ADR-0080), P8.6a fait (ADR-0081) |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
 | P8.12 à P8.13 Ateliers Harness, Browser et Code Interpreter | À faire |
@@ -63,6 +63,8 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - La politique de ressource du Runtime n'accepte que le rôle du BFF.
 - L'ancienne Lambda d'agent disparaît ; la page ne change pas, sauf l'identifiant de session.
 - **Contre-épreuve** : appel direct au Runtime sans signature (403), par un autre rôle (403).
+- Découpage : **P8.6a** enveloppe des réponses du Runtime ; **P8.6b** le BFF et la politique de ressource du Runtime ; **P8.6c** la bascule (CloudFront, page, retrait de l'ancienne Lambda, CI).
+- **Fait P8.6a** (ADR-0081) : le Runtime répond toujours 200, `{status, error, retry_after}` ; constaté : 503 et 400 arrivent entiers (version 2, `live` suit).
 
 ### P8.7 🔒 Memory courte
 - Mémoire de session, TTL d'environ 1 h ; identifiant de session aléatoire (`sessionStorage`) ; avertissement sur la page ; bouton « nouvelle conversation ».
