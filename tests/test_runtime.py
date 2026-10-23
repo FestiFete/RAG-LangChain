@@ -83,3 +83,12 @@ def test_memory_outage_never_prevents_the_answer(client, monkeypatch):
     monkeypatch.setattr(runtime_module, "get_memory", lambda: memory(broken))
     reply = client.post("/invocations", json={"question": "Que dit l'article 49 ?"}, headers=SESSION_HEADERS).json()
     assert reply["status"] == 200 and reply["remembered_turns"] == 0
+
+
+def test_tracing_variables_lists_names_only(monkeypatch):
+    monkeypatch.setenv("OTEL_TRACES_EXPORTER", "otlp")
+    monkeypatch.setenv("AWS_REDACT_SPAN_ATTRIBUTES", "gen_ai.input.messages")
+    monkeypatch.setenv("RAG_MEMORY_ID", "secret-ish")
+    names = runtime_module.tracing_variables()
+    assert "OTEL_TRACES_EXPORTER" in names and "AWS_REDACT_SPAN_ATTRIBUTES" in names
+    assert "RAG_MEMORY_ID" not in names and "otlp" not in names

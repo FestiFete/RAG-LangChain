@@ -60,6 +60,7 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_agent_log_group_name"></a> [agent\_log\_group\_name](#input\_agent\_log\_group\_name) | Groupe de journaux JSON de l'agent s'il est séparé de la fonction (AgentCore Runtime, P8.8) : source des refus et des tokens. null : ceux de la fonction. | `string` | `null` | no |
 | <a name="input_alert_email"></a> [alert\_email](#input\_alert\_email) | Adresse qui reçoit les alertes (l'abonnement doit être confirmé par le lien reçu). | `string` | n/a | yes |
 | <a name="input_daily_cost_threshold_usd"></a> [daily\_cost\_threshold\_usd](#input\_daily\_cost\_threshold\_usd) | Seuil de l'alarme de coût Bedrock estimé, en dollars par jour. | `number` | `1` | no |
 | <a name="input_distribution_id"></a> [distribution\_id](#input\_distribution\_id) | Distribution CloudFront (tableau de bord). | `string` | n/a | yes |

@@ -101,8 +101,10 @@ down() {
   done
   [[ -n "$saved" ]] || { echo "❌ Aucune sauvegarde des vecteurs : destruction annulée." >&2; exit 1; }
 
-  say "2. Couche account (budget, coupe-circuit), tant que les contrats des environnements existent"
+  say "2. Couche account (budget, coupe-circuit, Transaction Search), tant que les contrats des environnements existent"
   bucket_exists "$STATE_BUCKET" && tf infra/account destroy
+  # Retirer Transaction Search de Terraform ne le désactive pas (ADR-0085) : les traces retournent à X-Ray.
+  aws xray update-trace-segment-destination --region "$REGION" --destination XRay >/dev/null && echo "   Transaction Search désactivé"
 
   say "3. Environnements (prod puis dev : observability → edge → app)"
   scripts/env.sh down all --yes
@@ -200,7 +202,7 @@ up() {
   VECTORS_BACKUP="$backup" scripts/env.sh up dev --yes
   scripts/env.sh up prod --yes
 
-  say "5. Couche account (budget et coupe-circuit sur les deux Lambda)"
+  say "5. Couche account (budget, coupe-circuit des rôles qui appellent Bedrock, Transaction Search)"
   tf infra/account plan
 
   say "✅ Reconstruit. À faire :"

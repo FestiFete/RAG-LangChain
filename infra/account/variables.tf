@@ -11,7 +11,7 @@ variable "region" {
 }
 
 variable "environments" {
-  description = "Environnements dont la Lambda est protégée par le coupe-circuit (leur contrat /<projet>/<env>/api/role-name doit exister)."
+  description = "Environnements dont les rôles qui appellent Bedrock sont protégés par le coupe-circuit (contrats /<projet>/<env>/<composant>/role-name, voir bedrock_components)."
   type        = list(string)
   default     = ["dev", "prod"]
 
@@ -22,7 +22,24 @@ variable "environments" {
 }
 
 variable "monthly_budget_usd" {
-  description = "Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour la Lambda de chaque environnement (ADR-0054)."
+  description = "Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour les rôles protégés de chaque environnement (ADR-0054)."
   type        = number
   default     = 20
+}
+
+variable "bedrock_components" {
+  description = "Couches dont le rôle appelle Bedrock : api (ancienne Lambda), agent (AgentCore Runtime), tools (embeddings de la recherche)."
+  type        = list(string)
+  default     = ["api", "agent", "tools"]
+}
+
+variable "trace_indexing_percent" {
+  description = "Part des traces indexées pour la recherche (X-Ray trace summaries) ; 1 % est gratuit."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.trace_indexing_percent >= 0 && var.trace_indexing_percent <= 100
+    error_message = "Entre 0 et 100."
+  }
 }

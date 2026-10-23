@@ -20,12 +20,13 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 
 # uv.lock fixe la version EXACTE de chaque paquet : l'image contient ce qui a été testé en local.
-# --no-default-groups : ni Chroma, ni Ollama, ni le laboratoire, ni pytest.
+# --no-default-groups : ni Chroma, ni Ollama, ni le laboratoire, ni pytest ; --group langfuse : le traçage (ADR-0055),
+# hors des dépendances communes depuis P8.8 (incompatible avec ADOT, ADR-0085).
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=uv.lock,target=uv.lock \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv export --frozen --no-default-groups --no-emit-project -o /tmp/requirements.txt && \
+    uv export --frozen --no-default-groups --group langfuse --no-emit-project -o /tmp/requirements.txt && \
     uv pip install --no-cache -r /tmp/requirements.txt --target "${LAMBDA_TASK_ROOT}"
 
 # --- Étape 2 : l'image finale = base + dépendances + code, sans uv ni fichiers de construction ----

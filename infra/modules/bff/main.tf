@@ -66,6 +66,13 @@ data "aws_iam_policy_document" "permissions" {
     resources = ["${aws_cloudwatch_log_group.this.arn}:*"]
   }
 
+  # Traçage actif (P8.8, ADR-0085) : le BFF ouvre la trace, que le Runtime poursuit. Actions sans ressource.
+  statement {
+    sid       = "WriteTraces"
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    resources = ["*"]
+  }
+
   # InvokeAgentRuntime porte à la fois sur le Runtime et sur l'endpoint : les deux, et seulement « live ».
   statement {
     sid       = "InvokeAgentLive"
@@ -107,6 +114,13 @@ resource "aws_lambda_function" "this" {
     }
   }
 
+  # Traçage ACTIF (P8.8, ADR-0085), indispensable : botocore transmet au Runtime l'en-tête X-Amzn-Trace-Id de la
+  # Lambda. En mode PassThrough, il porte « Sampled=0 », et ADOT, qui suit la décision du parent, jette alors
+  # TOUTES les traces de l'agent (constaté). Actif, la Lambda échantillonne : la trace va du BFF jusqu'aux outils.
+  tracing_config {
+    mode = "Active"
+  }
+
   # Journaux JSON (ADR-0052) : les champs `extra` deviennent des clés de premier niveau dans Logs Insights.
   logging_config {
     log_format            = "JSON"
@@ -119,7 +133,6 @@ resource "aws_lambda_function" "this" {
   # checkov:skip=CKV_AWS_117:Aucune ressource privée à joindre ; un VPC imposerait NAT ou points de terminaison (coût) sans gain.
   # checkov:skip=CKV_AWS_173:Variables d'environnement sans secret (ARN du Runtime, nom d'endpoint, délai).
   # checkov:skip=CKV_AWS_272:Paquet construit par Terraform depuis le dépôt (revu en PR) ; la signature de code exigerait un profil Signer, sans gain pour un seul mainteneur.
-  # checkov:skip=CKV_AWS_50:Traces par AgentCore Observability (P8.8) ; X-Ray sur le BFF n'apporterait que la durée globale.
 
   depends_on = [aws_iam_role_policy.this] # les droits existent avant la première invocation
 }

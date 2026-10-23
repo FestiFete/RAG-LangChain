@@ -20,6 +20,7 @@ Module de couche `observability` : alarmes, notifications et tableau de bord. Ap
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_agent"></a> [agent](#module\_agent) | ../../modules/contract-read | n/a |
 | <a name="module_api"></a> [api](#module\_api) | ../../modules/contract-read | n/a |
 | <a name="module_contract"></a> [contract](#module\_contract) | ../../modules/contract-publish | n/a |
 | <a name="module_edge"></a> [edge](#module\_edge) | ../../modules/contract-read | n/a |

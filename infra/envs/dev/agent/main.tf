@@ -11,4 +11,5 @@ module "layer" {
   image_tag   = var.image_tag
 
   endpoint_version = var.endpoint_version
+  trace_content    = var.trace_content
 }

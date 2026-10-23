@@ -5278,3 +5278,55 @@ On voulait « oublier au bout d'une heure ». AgentCore Memory garde ses événe
 ---
 
 *Suite : P8.8 — AgentCore Observability : traces, et la conservation des journaux du Runtime.*
+
+## 74. P8.8 — Observer l'agent : une trace par question
+
+Les journaux disent **ce qui s'est passé** (une ligne par événement) ; les métriques, **combien** ; une **trace** dit **par où** est passée une question, et combien de temps chaque étape a pris. Une trace est un arbre de **spans** (une étape chacun), reliés par un identifiant de trace transmis d'un service à l'autre.
+
+```text
+trace a365b2 ─ rag-dev-bff (Lambda)                       2,9 s
+               └─ POST /invocations (Runtime)             1,4 s
+                  ├─ Bedrock AgentCore.ListEvents          90 ms   mémoire
+                  └─ invoke_agent LangGraph               610 ms
+                     ├─ execute_tool get_article           493 ms   → POST Gateway
+                     └─ chat eu.anthropic.claude-haiku…     104 ms   ERROR (Bedrock suspendu)
+```
+
+### Les pièces
+
+| Pièce | Rôle |
+|---|---|
+| **ADOT** (`aws-opentelemetry-distro`), lancé par `opentelemetry-instrument` | instrumente LangGraph, les outils, Bedrock et les appels AWS, **sans toucher au code** |
+| **AgentCore** | fournit au conteneur la destination des traces (variables `OTEL_*`) |
+| **Transaction Search** (compte) | X-Ray range les spans dans CloudWatch Logs (`aws/spans`, ou le flux `spans` du groupe de l'agent) et en indexe 1 % |
+| **Console CloudWatch → GenAI Observability** | lit ces spans : sessions, traces, étapes, tokens |
+
+### Ce qu'on a observé (dans l'ordre)
+
+| Essai | Résultat |
+|---|---|
+| Image en local, export vers X-Ray | traces en ~20 s |
+| Runtime déployé | **rien**, et aucune erreur |
+| CloudTrail | `logs:PutResourcePolicy` refusé au rôle du Runtime : AgentCore ne pouvait pas ouvrir le groupe de l'agent à X-Ray |
+| Droit accordé | toujours rien |
+| BFF en traçage **actif** | la trace complète, du BFF au modèle |
+
+Le second silence venait de l'**échantillonnage** : la Lambda du BFF transmet son en-tête `X-Amzn-Trace-Id` (botocore l'ajoute seul) ; sans traçage actif, il porte `Sampled=0`. ADOT obéit au parent : « non échantillonné », donc tout est jeté.
+
+### Le contenu
+
+En dev, la trace montre la question, l'argument de l'outil (`{"number":"89"}`) et l'extrait lu : c'est ce qui permet de comprendre une mauvaise réponse. En prod, `AWS_REDACT_SPAN_ATTRIBUTES` remplace ces attributs par `REDACTED` **avant** l'envoi : vérifié avec un marqueur dans la question, introuvable dans les traces.
+
+> **Pièges :**
+> 1. Un réglage de **compte** (Transaction Search) se cache derrière une fonction de **service** : on l'active une fois, pour toute la région, et un `destroy` ne le désactive pas.
+> 2. Le silence n'est pas une absence d'erreur : un refus IAM pris par le service (CloudTrail) et une décision d'échantillonnage héritée ne laissent **aucune** trace dans le conteneur.
+> 3. Le parent décide : une trace commence au premier service qui la crée. S'il dit « non échantillonné », tous les suivants se taisent.
+> 4. ADOT enregistre **toujours** le contenu des conversations ; `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` ne suffit pas. Seul `AWS_REDACT_SPAN_ATTRIBUTES` le retire dans le conteneur.
+> 5. Le préfixe `aws/` est réservé : on ne crée pas `aws/spans` soi-même (X-Ray le crée, 30 jours).
+> 6. Deux bibliothèques qui exigent deux versions d'OpenTelemetry ne cohabitent pas : ADOT 0.21 veut la 1.44.0, LangFuse la 1.45 ou plus. D'où deux groupes uv incompatibles, et une CVE acceptée en connaissance de cause.
+
+> **Exercice :** dans la console CloudWatch, ouvre **GenAI Observability → Bedrock AgentCore**, puis l'agent `rag_dev_agent`. Pose une question sur la page publique de dev. Retrouve la session, puis la trace : combien de spans ? Lequel est en erreur, et pourquoi ? Dans **Transaction Search**, cherche ensuite les spans dont `name` commence par `execute_tool` : que contient `gen_ai.tool.call.arguments` ?
+
+---
+
+*Suite : P8.9 — AgentCore Evaluations : juger les réponses, à partir des traces.*

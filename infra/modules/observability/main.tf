@@ -47,15 +47,19 @@ resource "aws_sns_topic_subscription" "email" {
 }
 
 # --- Métriques métier : chaque ligne « answered » des journaux JSON alimente des métriques -----------------
+# Deux sources depuis AgentCore (P8.8, ADR-0085) : la fonction publique compte les issues vues du visiteur (questions,
+# 500, 503) ; l'agent, lui seul, sait s'il a refusé et combien de tokens il a consommés. Sans agent séparé (ancienne
+# Lambda), tout vient du même groupe.
 locals {
+  agent_log_group_name = coalesce(var.agent_log_group_name, var.log_group_name)
   log_metrics = {
-    Questions      = { pattern = "{ $.message = \"answered\" }", value = "1" }
-    Refusals       = { pattern = "{ $.message = \"answered\" && $.refused IS TRUE }", value = "1" }
-    InternalErrors = { pattern = "{ $.message = \"internal_error\" }", value = "1" }
+    Questions      = { pattern = "{ $.message = \"answered\" }", value = "1", log_group = var.log_group_name }
+    Refusals       = { pattern = "{ $.message = \"answered\" && $.refused IS TRUE }", value = "1", log_group = local.agent_log_group_name }
+    InternalErrors = { pattern = "{ $.message = \"internal_error\" }", value = "1", log_group = var.log_group_name }
     # 503 : service amont limité, lent ou en pause (ADR-0064), distinct d'un défaut du code.
-    UpstreamUnavailable = { pattern = "{ $.message = \"upstream_unavailable\" }", value = "1" }
-    InputTokens         = { pattern = "{ $.message = \"answered\" }", value = "$.input_tokens" }
-    OutputTokens        = { pattern = "{ $.message = \"answered\" }", value = "$.output_tokens" }
+    UpstreamUnavailable = { pattern = "{ $.message = \"upstream_unavailable\" }", value = "1", log_group = var.log_group_name }
+    InputTokens         = { pattern = "{ $.message = \"answered\" }", value = "$.input_tokens", log_group = local.agent_log_group_name }
+    OutputTokens        = { pattern = "{ $.message = \"answered\" }", value = "$.output_tokens", log_group = local.agent_log_group_name }
   }
 }
 
@@ -63,7 +67,7 @@ resource "aws_cloudwatch_log_metric_filter" "this" {
   for_each = local.log_metrics
 
   name           = "${var.name}-${each.key}"
-  log_group_name = var.log_group_name
+  log_group_name = each.value.log_group
   pattern        = each.value.pattern
 
   metric_transformation {
@@ -228,6 +232,8 @@ resource "aws_cloudwatch_metric_alarm" "daily_cost" {
 # --- Tableau de bord ---------------------------------------------------------------------------------------
 locals {
   fn = var.function_name
+  # La fonction publique et, s'il est séparé, l'agent : une erreur de l'un ou de l'autre apparaît dans la même table.
+  log_sources = join(" | ", [for group in distinct([var.log_group_name, local.agent_log_group_name]) : "SOURCE '${group}'"])
 }
 
 resource "aws_cloudwatch_dashboard" "this" {
@@ -303,7 +309,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           title  = "Dernières erreurs (journaux JSON)"
           region = var.region
           view   = "table"
-          query  = "SOURCE '${var.log_group_name}' | fields @timestamp, level, message, errorType, errorMessage, request_id | filter level = 'ERROR' | sort @timestamp desc | limit 20"
+          query  = "${local.log_sources} | fields @timestamp, level, message, errorType, errorMessage, request_id | filter level = 'ERROR' | sort @timestamp desc | limit 20"
         }
       },
     ]

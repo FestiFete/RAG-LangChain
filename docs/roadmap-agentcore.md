@@ -11,7 +11,8 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 | P8.0 Cadrage | ✅ (ADR-0070) |
 | P8.1 à P8.4 Outils, Gateway, Identity, Policy | ✅ (ADR-0072, ADR-0074, ADR-0075, ADR-0076, ADR-0077) |
 | P8.5 à P8.7 Agent sur Runtime, BFF, Memory | ✅ (ADR-0078 à ADR-0084) ; retrait de l'ancienne Lambda reporté à P8.14 |
-| P8.8 à P8.9 Observability, Evaluations | À faire |
+| P8.8 Observability | ✅ (ADR-0085) ; retrait de LangFuse reporté à P8.14 |
+| P8.9 Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
 | P8.12 à P8.13 Ateliers Harness, Browser et Code Interpreter | À faire |
 | P8.14 Prod et documentation | À faire |
@@ -79,7 +80,8 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 ### P8.8 🧱🔒 AgentCore Observability
 - ADOT dans l'image, CloudWatch Transaction Search activé, tableau de bord GenAI Observability.
 - **Masquage du contenu des visiteurs en prod**, contenu visible en dev et en CI (questions de test).
-- Retrait de LangFuse de la production (dépendance, `tracing.py`, clés SSM, droit IAM) ; le laboratoire le garde.
+- Retrait de LangFuse de la production (dépendance, `tracing.py`, clés SSM, droit IAM) ; le laboratoire le garde. **Reporté à P8.14**, avec l'ancienne Lambda : LangFuse est dans un groupe uv à part, incompatible avec ADOT.
+- **Fait** (ADR-0085) : Transaction Search (couche `account`, avec le coupe-circuit qui couvre maintenant le Runtime et les outils), ADOT dans l'image, BFF en traçage actif (sans lui, `Sampled=0` : aucune trace), contenu masqué hors dev (vérifié), conservation des journaux du Runtime (14 jours), refus et tokens lus dans les journaux du Runtime. Reste : traces de la Gateway (livraison vers X-Ray) et de la Lambda d'outils ; métriques de refus et de tokens à observer quand Bedrock reviendra.
 
 ### P8.9 🔒 AgentCore Evaluations
 - Évaluateurs intégrés (`Faithfulness`, `ToolSelectionAccuracy`, `Correctness`), plus un évaluateur sur mesure : refus attendu hors sujet.
@@ -96,7 +98,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - Ré-audit `audit-waf`, en différentiel avec le 2026-10-21.
 
 ### P8.11 🧱 FinOps
-- Coupe-circuit étendu (refus de Bedrock sur les rôles du Runtime et des outils `rag-*-tools`), CI autorisée à gérer `rag-*-tools` et `rag-*-gateway`, étiquettes de répartition, détection d'anomalies de coûts (COST-F6).
+- Coupe-circuit étendu (refus de Bedrock sur les rôles du Runtime et des outils `rag-*-tools`) : **fait en P8.8** (ADR-0085, rôles lus dans les contrats existants). CI autorisée à gérer `rag-*-tools` et `rag-*-gateway`, étiquettes de répartition, détection d'anomalies de coûts (COST-F6).
 - **AWS FinOps Agent** : rapport de coûts du compte, opportunités, enquête sur une anomalie.
 - Coût par question mesuré, comparé à celui de la Lambda (ADR-0048).
 
@@ -112,5 +114,6 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 
 ## P8.14 Prod et documentation
 - Promotion en prod (`deploy-prod`, ADR-0067), runbook mis à jour, coûts constatés, limites.
+- Retrait de l'ancienne Lambda (couche `app`, module `rag-api`, CI) et de **LangFuse** (groupe uv `langfuse`, `tracing.py`, clés SSM, droit IAM ; ADR-0085), réglages de traces de prod (`trace_content = false`).
 
 **Critère de fin** : la démo publique répond par AgentCore (Runtime, Gateway, Policy, Memory courte), observée et évaluée, pour un coût mesuré, comparable à l'architecture Lambda.
