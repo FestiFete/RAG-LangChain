@@ -2,7 +2,7 @@
 
 | Statut | Date | Phase |
 |---|---|---|
-| Accepté (précise ADR-0070, ADR-0064, ADR-0078) | 2026-10-23 | Migration AgentCore (P8.5b) |
+| Accepté (précise ADR-0070, ADR-0064, ADR-0078) ; vrai code HTTP remplacé par une enveloppe : ADR-0081 | 2026-10-23 | Migration AgentCore (P8.5b) |
 
 ## Contexte
 
