@@ -33,7 +33,7 @@ Depuis P8.1 (ADR-0072), les outils vivent dans la Lambda `rag-<env>-tools`, au f
 - + Les outils sont **découvrables** (`tools/list`) et appelables par n'importe quel client MCP autorisé, pas seulement notre agent.
 - + Aucun coût au repos : 0,005 $ pour 1 000 appels (`tools/list` et `tools/call`), soit environ 0,000015 $ par question à 2 outils.
 - + `get_article` reste vérifiable **sans Bedrock**, de bout en bout : client signé → Gateway → Lambda → S3 Vectors.
-- − Tout principal du compte avec `InvokeGateway` peut appeler la Gateway, y compris l'administrateur : à restreindre au rôle du Runtime (P8.3).
+- − Tout principal du compte avec `InvokeGateway` peut appeler la Gateway, y compris l'administrateur : à restreindre au rôle du Runtime (P8.3). **Fait** : ADR-0075.
 - − IAM est à cohérence différée : créer la cible juste après le rôle échoue (constaté). Le module attend 20 s (`time_sleep`, fournisseur `hashicorp/time`) entre les deux.
 - + Une exception de la Lambda arrive à l'appelant comme « An internal error occurred » (`isError: true`) : aucun détail interne ne fuit.
 - − Un saut de plus par appel d'outil (Gateway → Lambda) : la latence sera mesurée en P8.5.

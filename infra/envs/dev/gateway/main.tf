@@ -7,4 +7,6 @@ module "layer" {
 
   project     = var.project
   environment = var.environment
+
+  tester_permission_set = var.tester_permission_set
 }

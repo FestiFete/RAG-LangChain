@@ -11,7 +11,9 @@
 
 ## Providers
 
-No providers.
+| Name | Version |
+| ---- | ------- |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
 
 ## Modules
 
@@ -24,7 +26,13 @@ No providers.
 
 ## Resources
 
-No resources.
+| Name | Type |
+| ---- | ---- |
+| [aws_iam_role.tester](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role_policy.tester](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
+| [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
+| [aws_iam_policy_document.tester](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.tester_assume](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 
 ## Inputs
 
@@ -32,6 +40,7 @@ No resources.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | n/a | yes |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
+| <a name="input_tester_permission_set"></a> [tester\_permission\_set](#input\_tester\_permission\_set) | Jeu de permissions IAM Identity Center dont les sessions peuvent endosser le rôle testeur (ex. AdministratorAccess). null : pas de rôle testeur (prod). | `string` | `null` | no |
 
 ## Outputs
 

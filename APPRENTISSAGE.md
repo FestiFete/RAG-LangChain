@@ -4738,4 +4738,57 @@ uv run python scripts/call_gateway.py dev get_article '{"number": "49"}'
 
 ---
 
-*Prochaine étape : P8.3 — Identity : n'accepter que le rôle du futur Runtime à l'entrée de la Gateway.*
+*Suite : P8.3, ci-dessous.*
+
+## 64. P8.3 — Identity : une clôture devant la Gateway
+
+En P8.2, tes appels à la Gateway passaient alors que tu n'avais rien demandé. Pourquoi ? Dans **un même compte**, IAM accepte une requête si **une seule** des deux politiques l'autorise : celle de l'appelant (*identité*) **ou** celle de la ressource. Ton jeu de permissions `AdministratorAccess` contient `*:*` : il ouvrait la porte de la Gateway, comme celle de tout le reste.
+
+### Les trois couches d'authentification
+
+```text
+          (1) entrante                     (2) sortante                       (3) vers l'amont
+appelant ──SigV4──► Gateway ──rôle rag-dev-gateway──► Lambda rag-dev-tools ──rôle rag-dev-tools──► S3 Vectors
+   « qui peut me parler ? »   « avec quelle identité j'agis ? »   « que peut lire l'outil ? »
+```
+
+(2) et (3) étaient faites (P8.2, P8.1). P8.3 ferme (1).
+
+### Ouvrir la porte, poser la clôture
+
+| Politique | Attachée à | Rôle | Chez nous |
+|---|---|---|---|
+| **d'identité** | l'appelant (rôle) | ouvre : `Allow InvokeGateway` | le testeur, demain le Runtime |
+| **de ressource** | la Gateway | clôture : `Deny` à tous **sauf**… | `aws:PrincipalArn` ∉ {`rag-dev-runtime`, `rag-dev-gateway-tester`} |
+
+Un `Deny` explicite **gagne toujours**, même contre `AdministratorAccess`. Et pourquoi une condition sur `aws:PrincipalArn` plutôt que `"Principal": {"AWS": "…rag-dev-runtime"}` ? Parce que le rôle du Runtime **n'existe pas encore** : IAM refuse un principal inconnu, mais une condition n'est qu'une chaîne comparée.
+
+### 401 ou 403 : « qui es-tu ? » ou « non »
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/call_gateway.py dev tools/list
+uv run python scripts/call_gateway.py dev tools/list --as anonymous
+uv run python scripts/call_gateway.py dev get_article '{"number": "49"}' --as tester
+```
+
+| Appelant | Réponse | Lecture |
+|---|---|---|
+| toi (admin SSO), en direct | **403** · `-32002` « Authorization error - Insufficient permissions » | **authentifié** (la signature est valide) mais **pas autorisé** : le `Deny` |
+| sans signature | **401** · `-32001` « Authentication error - Invalid credentials » | **pas authentifié** : la question des droits ne se pose même pas |
+| `--as tester` | ✅ l'article 49 | le testeur endosse son rôle (🎭), qui a l'`Allow` et n'est pas exclu |
+
+Les deux refus arrivent en **JSON-RPC** : c'est la Gateway qui répond, dans le protocole MCP. Et le 403 ne dit **pas** quelle politique a refusé : un attaquant n'apprend rien sur la liste des rôles autorisés.
+
+> **Pièges :**
+> 1. Un `Allow` dans la politique de ressource ne **retire** rien à personne : dans le même compte, l'`Allow` de l'administrateur suffisait déjà. Pour exclure, il faut un `Deny`.
+> 2. `ArnNotEquals` avec plusieurs valeurs veut dire « aucune de celles-ci » : c'est bien ce qu'on veut. Avec `ArnNotLike` et un joker trop large (`role/rag-*`), on laisserait entrer tous les rôles du projet.
+> 3. Le nom `rag-dev-runtime` est maintenant un **contrat** : si P8.5 nomme le rôle autrement, la Gateway le refusera, avec un 403 qui ressemble à un droit manquant.
+> 4. Un rôle testeur endossable par « le compte » sans condition l'est par **tout** rôle du compte qui a `sts:AssumeRole` : la condition sur `AWSReservedSSO_AdministratorAccess_*` le réserve à tes sessions SSO.
+> 5. zsh n'accepte pas les commentaires (`# …`) dans une commande tapée ou collée, sauf avec `setopt interactive_comments` : ils deviennent des arguments. Le script, qui en reçoit trop, affiche son aide.
+
+> **Exercice :** retrouve dans CloudTrail (console, *Event history*, source `bedrock-agentcore.amazonaws.com`) ton appel refusé et celui du testeur. Puis, **sans appliquer**, retire le testeur de `allowed_invoker_arns` et lance un `plan` : quelle ressource changerait ? Si tu appliquais, quel code recevrait `--as tester`, et pourquoi pas 401 ?
+
+---
+
+*Prochaine étape : P8.4 — Policy (Cedar) : n'autoriser que nos deux outils, et `get_article` avec un numéro valide.*

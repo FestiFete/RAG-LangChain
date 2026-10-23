@@ -9,7 +9,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 | Phase | Statut |
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
-| P8.1 à P8.4 Outils, Gateway, Identity, Policy | En cours : P8.1 fait (ADR-0072), P8.2 construit (ADR-0074) |
+| P8.1 à P8.4 Outils, Gateway, Identity, Policy | En cours : P8.1 fait (ADR-0072), P8.2 fait (ADR-0074), P8.3 fait (ADR-0075) |
 | P8.5 à P8.7 Agent sur Runtime, BFF, Memory | À faire |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
@@ -35,6 +35,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 ### P8.3 🧱 AgentCore Identity
 - Entrée de la Gateway : **SigV4**, avec seulement le rôle du futur Runtime ; sortie vers la Lambda : rôle de service, avec protection contre le *confused deputy*.
 - **Concept** : les trois couches d'authentification (entrante, sortante, vers l'amont) et leurs erreurs 401 et 403 qui se ressemblent.
+- **Fait** (ADR-0075) : politique de ressource sur la Gateway (`Deny` hors de `aws:PrincipalArn` = `rag-<env>-runtime`, nom réservé pour P8.5), rôle `rag-dev-gateway-tester` (dev seulement), `call_gateway.py --as tester|anonymous`. Constaté : admin 403, sans signature 401, testeur ✅.
 
 ### P8.4 🧱 Policy (Cedar)
 - Moteur de politiques attaché à la Gateway : `permit` pour nos 2 outils, `get_article` avec un numéro valide (`89`, `49-3`…), et refus par défaut.

@@ -17,8 +17,8 @@ module "registry" {
 }
 
 # --- CI/CD : GitHub Actions par OIDC, sans clé stockée (ADR-0029, ADR-0056) ----------------------------------
-# Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins des Lambda (agent, outils) et de la
-# Gateway, rien d'autre.
+# Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins des Lambda (agent, outils), de la
+# Gateway et de ses appelants, rien d'autre.
 # Les politiques de chaque rôle restreignent ensuite aux ressources précises (journal, index, profils…).
 data "aws_iam_policy_document" "workload_boundary" {
   statement {
@@ -49,6 +49,14 @@ data "aws_iam_policy_document" "workload_boundary" {
     sid       = "InvokeProjectTools"
     actions   = ["lambda:InvokeFunction"]
     resources = ["arn:aws:lambda:*:${local.account_id}:function:${var.project}-*-tools"]
+  }
+
+  # Le Runtime (P8.5) et, en dev, le rôle testeur appellent la Gateway (P8.3, ADR-0075). Lister et appeler les
+  # outils : rien de plus ; la politique de ressource de chaque Gateway dit ensuite QUI, précisément.
+  statement {
+    sid       = "InvokeProjectGateways"
+    actions   = ["bedrock-agentcore:InvokeGateway"]
+    resources = ["arn:aws:bedrock-agentcore:*:${local.account_id}:gateway/${var.project}-*"]
   }
 
   statement {
