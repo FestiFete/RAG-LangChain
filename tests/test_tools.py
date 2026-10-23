@@ -2,12 +2,13 @@
 
 import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from rag_tools import handler as tools_handler
-from rag_tools.tools import (InvalidArguments, KEYS_TTL_S, TOOL_SCHEMAS, Tools, VectorIndex, article_keys,
+from rag_tools.tools import (InvalidArguments, KEYS_TTL_S, Tools, VectorIndex, article_keys,
                              normalize, validate_number)
 
 KEYS = [
@@ -180,6 +181,19 @@ def test_handler_lets_upstream_errors_raise(handler, tools, monkeypatch):
         handler({"query": "qui vote les lois"}, context("t___search_constitution"))
 
 
+# La description des outils vit dans un JSON que Terraform lit pour la Gateway (P8.2) : une seule source.
+TOOL_SCHEMAS = json.loads((Path(__file__).parents[1] / "src" / "rag_tools" / "tool_schemas.json").read_text())
+
+
 def test_schemas_match_handler_arguments():
     assert {s["name"]: s["inputSchema"]["required"] for s in TOOL_SCHEMAS} == {
         "search_constitution": ["query"], "get_article": ["number"]}
+
+
+def test_schemas_fit_the_gateway_inline_format():
+    """Terraform traduit chaque propriété en bloc « property » : seulement name, type, description, required."""
+    for schema in TOOL_SCHEMAS:
+        assert set(schema) == {"name", "description", "inputSchema"}
+        assert schema["inputSchema"]["type"] == "object"
+        for prop in schema["inputSchema"]["properties"].values():
+            assert set(prop) <= {"type", "description"} and prop["type"] == "string"

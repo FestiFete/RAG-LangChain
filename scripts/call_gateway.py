@@ -1,0 +1,94 @@
+"""Parler MCP à la Gateway AgentCore, signé SigV4, comme le fera l'agent (P8.2, ADR-0074).
+
+MCP est du JSON-RPC 2.0 sur HTTP : « initialize » (présentations), puis « tools/list » (quels outils ?) et
+« tools/call » (appelle-en un). La Gateway est en AWS_IAM : chaque requête est signée avec l'identité courante
+(service « bedrock-agentcore »), qui doit avoir le droit bedrock-agentcore:InvokeGateway sur cette Gateway.
+
+    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev tools/list
+    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev get_article '{"number": "49"}'
+"""
+
+import json
+import os
+import sys
+from itertools import count
+
+import urllib.request
+
+import boto3
+from botocore.auth import SigV4Auth
+from botocore.awsrequest import AWSRequest
+
+REGION = os.environ.get("AWS_REGION", "eu-west-3")
+PROTOCOL_VERSION = "2025-06-18"
+TOOL_NAME_DELIMITER = "___"  # la Gateway nomme les outils « <cible>___<outil> »
+
+
+class Gateway:
+    def __init__(self, session: boto3.Session, url: str):
+        self._credentials = session.get_credentials()
+        self._url, self._ids, self._session_id = url, count(1), None
+
+    def rpc(self, method: str, params: dict | None = None) -> dict:
+        message = {"jsonrpc": "2.0", "id": next(self._ids), "method": method, "params": params or {}}
+        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        if self._session_id:
+            headers["Mcp-Session-Id"] = self._session_id
+        request = AWSRequest(method="POST", url=self._url, data=json.dumps(message), headers=headers)
+        SigV4Auth(self._credentials, "bedrock-agentcore", REGION).add_auth(request)  # signe corps et en-têtes
+        http = urllib.request.Request(self._url, data=request.body, headers=dict(request.headers), method="POST")
+        with urllib.request.urlopen(http, timeout=30) as response:  # une erreur HTTP lève HTTPError (403 : IAM)
+            self._session_id = response.headers.get("Mcp-Session-Id", self._session_id)
+            reply = parse(response.headers.get("Content-Type", ""), response.read().decode())
+        if "error" in reply:
+            raise RuntimeError(f"{method} : {reply['error']}")
+        return reply["result"]
+
+
+def parse(content_type: str, body: str) -> dict:
+    """Réponse JSON, ou flux SSE (« data: {...} ») : MCP autorise les deux."""
+    if content_type.startswith("text/event-stream"):
+        return json.loads([line[5:].strip() for line in body.splitlines() if line.startswith("data:")][-1])
+    return json.loads(body)
+
+
+def main(env: str, what: str, arguments: str = "{}") -> int:
+    session = boto3.Session(region_name=REGION)
+    url = session.client("ssm").get_parameter(Name=f"/rag/{env}/gateway/gateway-url")["Parameter"]["Value"]
+    gateway = Gateway(session, url)
+    server = gateway.rpc("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+                                        "clientInfo": {"name": "call_gateway", "version": "1"}})
+    print(f"🔌 {server.get('serverInfo', {}).get('name', '?')} (MCP {server.get('protocolVersion')})")
+    tools = gateway.rpc("tools/list")["tools"]
+    if what == "tools/list":
+        for tool in tools:
+            print(f"- {tool['name']}({', '.join(tool['inputSchema'].get('properties', {}))}) : {tool['description'][:90]}…")
+        return 0
+    # « get_article » → « constitution___get_article » : le nom complet, tel que la Gateway l'expose.
+    names = [t["name"] for t in tools if t["name"] == what or t["name"].endswith(TOOL_NAME_DELIMITER + what)]
+    if not names:
+        print(f"❌ Outil inconnu de la Gateway : {what}")
+        return 1
+    result = gateway.rpc("tools/call", {"name": names[0], "arguments": json.loads(arguments)})
+    refused = False
+    for block in result.get("content", []):
+        text = block.get("text", "")
+        try:  # la Lambda renvoie du JSON : on l'affiche lisiblement, textes tronqués
+            payload = json.loads(text)
+            for passage in payload.get("passages", []):
+                passage["text"] = passage["text"][:120] + ("…" if len(passage["text"]) > 120 else "")
+            text = json.dumps(payload, ensure_ascii=False, indent=2)
+        except (json.JSONDecodeError, AttributeError):
+            pass
+        # isError : l'outil a échoué (la Gateway masque le détail). {"error": …} : l'outil a refusé les arguments,
+        # une réponse normale pour MCP, que l'agent lit pour corriger son appel.
+        refused = refused or '"error"' in text
+        print(f"{'❌' if result.get('isError') else '⚠️ ' if refused else '✅'} {names[0]}\n{text}")
+    return 1 if result.get("isError") or refused else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (3, 4):
+        print(__doc__)
+        sys.exit(2)
+    sys.exit(main(*sys.argv[1:]))
