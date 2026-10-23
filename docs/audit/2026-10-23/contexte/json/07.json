@@ -1,0 +1,633 @@
+{
+  "pillar": "architecture",
+  "title": "Architecture",
+  "applicable": true,
+  "status": "ok",
+  "score": 78,
+  "maturity": 4,
+  "coverage": 0.9,
+  "confidence": "medium",
+  "previous_score": 81,
+  "criteria": [
+    {
+      "id": "ARC-01",
+      "statement": "Style architectural adapté au problème et justifié",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:26-52",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:16",
+        "docs/architecture/09-agentcore-cible.md:39-41"
+      ],
+      "notes": "Décomposition AgentCore chiffrée, options écartées motivées, ateliers hors chemin public ; BFF justifié par l'impossibilité pour CloudFront de signer vers AgentCore."
+    },
+    {
+      "id": "ARC-02",
+      "statement": "Frontières de composants nettes, responsabilités uniques",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_bff/handler.py:1-15",
+        "src/rag_app/runtime.py:1-23",
+        "src/rag_tools/handler.py:1-11",
+        "src/rag_app/runtime.py:31",
+        "evaluate.py:26"
+      ],
+      "notes": "BFF / Runtime / Gateway / outils / Memory nets ; cœur partagé logé dans le point d'entrée Lambda (ARC-F9) ; garde-fou déterministe dans le laboratoire (ARC-F4)."
+    },
+    {
+      "id": "ARC-03",
+      "statement": "Flux et propriété des données explicites, sans état partagé ambigu",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_app/memory.py:1-11",
+        "src/rag_app/store.py:79-82",
+        "src/rag_tools/tools.py:16-19",
+        "src/rag_app/ingest.py:44-48"
+      ],
+      "notes": "Contrats SSM et mémoire par session explicites ; format de l'index implicite entre rag_app et rag_tools (ARC-F10) ; ingestion hors contrat (ARC-F3)."
+    },
+    {
+      "id": "ARC-04",
+      "statement": "Modes d'intégration appropriés",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/gateway.py:1-9",
+        "src/rag_app/runtime.py:12-14",
+        "src/rag_bff/handler.py:97-103"
+      ],
+      "notes": "Synchrone justifié, MCP via Gateway, enveloppe ADR-0081, contrats SSM."
+    },
+    {
+      "id": "ARC-05",
+      "statement": "Cohérence et idempotence entre frontières",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/ingest.py:38-61",
+        "src/rag_bff/handler.py:45-53",
+        "src/rag_bff/handler.py:155-173"
+      ],
+      "notes": "Ingestion idempotente, BFF sans nouvelle tentative, codes conservés de bout en bout ; remarque ARC-F11 (échéance non propagée, mémoire écrite après abandon)."
+    },
+    {
+      "id": "ARC-06",
+      "statement": "Absence d'état / placement de l'état délibéré",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/layers/agent/main.tf:75-83",
+        "src/rag_app/memory.py:25-30",
+        "src/rag_app/runtime.py:68-80",
+        "src/rag_app/handler.py:38-55"
+      ],
+      "notes": "Mémoire courte délibérée (7 j, 1 h relue, effaçable), dégradable ; cache de graphe par processus."
+    },
+    {
+      "id": "ARC-07",
+      "statement": "Préoccupations transverses homogènes",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/layers/agent/main.tf:102-103",
+        "infra/layers/gateway/main.tf:48-49",
+        "src/rag_bff/handler.py:159-171",
+        "infra/layers/agent/main.tf:57-73",
+        "infra/layers/agent/main.tf:108-119"
+      ],
+      "notes": "SigV4 à chaque saut, mêmes événements de journal, configuration RAG_*, masquage hors dev ; traces Gateway/outils encore absentes (renvoi pilier 01)."
+    },
+    {
+      "id": "ARC-08",
+      "statement": "Conception documentée (schémas, ADR) et conforme au code",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/README.md:78-95",
+        "docs/architecture/07-production-aws.md:3",
+        "docs/architecture/09-agentcore-cible.md:3",
+        "docs/architecture/08-application-rag-app.md:7-20",
+        "README.md:14"
+      ],
+      "notes": "ADR fidèles au code ; vues de synthèse périmées ou inexactes (ARC-F1)."
+    },
+    {
+      "id": "ARC-09",
+      "statement": "Pas de sur-ingénierie ni de complexité accidentelle",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:38",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:42-52",
+        ".github/workflows/deploy-dev.yml:102-133",
+        "scripts/env.sh:153",
+        "pyproject.toml:46-49"
+      ],
+      "notes": "AgentCore limité à ce qui sert ; deux architectures entretenues en parallèle, l'une servie, l'autre seule automatisée (ARC-F8). Était Met au 2026-10-21."
+    },
+    {
+      "id": "ARC-10",
+      "statement": "Domaines de défaillance intentionnels (rayon d'impact)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_tools/tools.py:106-131",
+        "src/rag_app/runtime.py:68-80",
+        "src/rag_bff/handler.py:73-88",
+        "infra/account/main.tf:1-36",
+        "docs/adr/0028-environnements-dev-et-prod-dans-un-compte-compte-parametre.md:25",
+        "docs/roadmap-production.md:9"
+      ],
+      "notes": "Pannes mieux isolées et garde-fous de compte sortis des environnements ; compte unique (ARC-F2)."
+    },
+    {
+      "id": "ARC-11",
+      "statement": "Choix technologiques cohérents et justifiés",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "pyproject.toml:5",
+        "Dockerfile.runtime:11-14",
+        "docs/adr/0072-lambda-d-outils-hors-de-l-agent.md",
+        "docs/adr/0078-outils-de-l-agent-decouverts-dans-la-gateway.md"
+      ],
+      "notes": "Python 3.13/uv, Terraform seul, zips stdlib+boto3 justifiés, client MCP maison justifié."
+    },
+    {
+      "id": "ARC-12",
+      "statement": "Extensibilité sans refonte",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/layers/gateway/main.tf:33-50",
+        "infra/layers/gateway/main.tf:116-133",
+        "src/rag_app/gateway.py:152-154",
+        "infra/layers/edge/main.tf:11-19"
+      ],
+      "notes": "Nouvel outil = cible + schéma + politique Cedar ; outils découverts ; contrat de même forme api/bff ; modules de couche."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Style AgentCore justifié, chiffré, limité à ce qui sert l'application ; ateliers hors chemin public",
+      "evidence": [
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:26-52",
+        "docs/architecture/09-agentcore-cible.md:39-41"
+      ]
+    },
+    {
+      "text": "Chaîne d'identités fermée à chaque saut (Runtime ← BFF seul, Gateway ← Runtime seul, Cedar par outil)",
+      "evidence": [
+        "infra/layers/agent/main.tf:102-103",
+        "infra/modules/agent-runtime/main.tf:214-217",
+        "infra/layers/gateway/main.tf:48-49",
+        "infra/layers/gateway/main.tf:116-133"
+      ]
+    },
+    {
+      "text": "Un seul cœur métier (validation, classement 400/503/500, journal) pour la Lambda et le Runtime ; enveloppe retraduite par le BFF",
+      "evidence": [
+        "src/rag_app/handler.py:153-189",
+        "src/rag_app/runtime.py:75-84",
+        "src/rag_app/errors.py:55-72",
+        "src/rag_bff/handler.py:155-173"
+      ]
+    },
+    {
+      "text": "BFF mince : contrôles gratuits avant le Runtime, aucune nouvelle tentative, mêmes événements de journal que l'ancienne Lambda",
+      "evidence": [
+        "src/rag_bff/handler.py:45-53",
+        "src/rag_bff/handler.py:73-88",
+        "src/rag_bff/handler.py:159-171"
+      ]
+    },
+    {
+      "text": "Bascule réversible par contrat de même forme (api/bff) choisi par une variable validée",
+      "evidence": [
+        "infra/layers/bff/main.tf:37-51",
+        "infra/layers/edge/main.tf:11-19",
+        "infra/layers/edge/variables.tf:41-49"
+      ]
+    },
+    {
+      "text": "Outils hors de l'agent, découverts par MCP, schéma à source unique ; get_article sans Bedrock",
+      "evidence": [
+        "src/rag_app/gateway.py:152-154",
+        "src/rag_app/agent.py:112-116",
+        "infra/layers/gateway/main.tf:43-44",
+        "src/rag_tools/tools.py:106-131"
+      ]
+    },
+    {
+      "text": "État de conversation placé délibérément (7 j, 1 h relue, effaçable) et panne de mémoire non bloquante",
+      "evidence": [
+        "src/rag_app/memory.py:1-11",
+        "src/rag_app/memory.py:63-69",
+        "infra/layers/agent/main.tf:75-83",
+        "src/rag_app/runtime.py:68-80"
+      ]
+    },
+    {
+      "text": "Garde-fous de compte (budget, coupe-circuit, Transaction Search, piste) dans une couche account qui protège tous les environnements",
+      "evidence": [
+        "infra/account/main.tf:1-36",
+        "infra/account/main.tf:78-86"
+      ]
+    },
+    {
+      "text": "Racines d'environnement réduites à l'identité, logique dans infra/layers (ADR-0063)",
+      "evidence": [
+        "infra/envs/dev/agent/main.tf:5-15",
+        "infra/envs/dev/tools/main.tf:5-12"
+      ]
+    },
+    {
+      "text": "Index protégé et modèle d'embedding lu dans le contrat par les outils",
+      "evidence": [
+        "infra/layers/tools/main.tf:31-34",
+        "infra/modules/vector-store/main.tf:27-32"
+      ]
+    },
+    {
+      "text": "87 ADR tenus à jour, 18 pour la migration, avec sections « Constaté » ; feuille de route à jour",
+      "evidence": [
+        "docs/adr/README.md:78-95",
+        "docs/roadmap-agentcore.md:9-19"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "ARC-F8",
+      "title": "Période de transition : l'architecture servie n'a aucune chaîne de livraison codifiée, et P8.14 regroupe quatre changements structurants",
+      "severity": "Medium",
+      "evidence": [
+        ".github/workflows/deploy-dev.yml:1-6",
+        ".github/workflows/deploy-dev.yml:72",
+        ".github/workflows/deploy-dev.yml:99",
+        ".github/workflows/deploy-dev.yml:102-133",
+        ".github/workflows/deploy-dev.yml:152-167",
+        ".github/workflows/deploy-dev.yml:15",
+        ".github/workflows/deploy-dev.yml:51",
+        ".github/workflows/deploy-prod.yml:55-84",
+        "scripts/env.sh:153",
+        "infra/account/main.tf:11-13",
+        "infra/modules/agent-runtime/main.tf:183-187",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:18",
+        "docs/roadmap-agentcore.md:71",
+        "docs/roadmap-agentcore.md:118-122"
+      ],
+      "impact": "Deux architectures coexistent pour une durée inconnue (retour de Bedrock) ; la seule automatisation vise l'ancienne, un lancement manuel recrée et juge un système non servi ; tout changement des couches tools/gateway/agent/bff passe en service sans porte ni étape candidate ; fin de migration en big bang.",
+      "recommendation": "Sortir de P8.14 ce qui ne demande pas de modèle : CI de la chaîne servie avec fumée acceptant le 503 « en pause », étape candidate du Runtime (endpoint DEFAULT puis endpoint_version), retrait de app de env.sh up dev, P8.14 réduite à la prod et aux retraits en PR distinctes.",
+      "alternative": {
+        "summary": "Figer l'ancienne chaîne (désactiver workflow_dispatch de deploy-dev/deploy-prod jusqu'à P8.14) et documenter une procédure manuelle de livraison AgentCore.",
+        "pros": [
+          "Effort minime",
+          "Supprime le risque de juger le mauvais système"
+        ],
+        "cons": [
+          "Nouvelle architecture toujours sans porte automatisée",
+          "Big bang de P8.14 maintenu"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "operational-excellence +",
+          "reliability +",
+          "maintainability +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "operational-excellence",
+        "reliability"
+      ]
+    },
+    {
+      "id": "ARC-F1",
+      "title": "La documentation d'architecture ne décrit plus le système livré",
+      "severity": "Medium",
+      "evidence": [
+        "docs/architecture/07-production-aws.md:3",
+        "docs/architecture/07-production-aws.md:70-71",
+        "docs/architecture/07-production-aws.md:129-137",
+        "docs/architecture/07-production-aws.md:165-172",
+        "docs/architecture/README.md:13-15",
+        "docs/architecture/09-agentcore-cible.md:3",
+        "docs/architecture/09-agentcore-cible.md:14",
+        "docs/architecture/09-agentcore-cible.md:21",
+        "docs/architecture/08-application-rag-app.md:7-20",
+        "src/rag_app/__init__.py:6-11",
+        "src/rag_app/config.py:7-8",
+        "README.md:14",
+        "docs/adr/README.md:32",
+        "docs/adr/README.md:63",
+        "docs/roadmap-agentcore.md:56"
+      ],
+      "impact": "Aucune vue de synthèse ne montre le système servi ; 07 est périmé, 09 inexact (mémoire, évaluation en CI, statut), 08 ignore runtime/gateway/memory/rag_bff/rag_tools : base fragile pour P8.14.",
+      "recommendation": "07 « historique », 09 « réalisé (dev) » corrigé, 08 réécrit autour du cœur et des deux adaptateurs, README et statuts ADR-0024/0039/0055 mis à jour ; case « vue d'architecture » dans le modèle de PR.",
+      "alternative": {
+        "summary": "Générer la vue couches/contrats depuis infra/layers par un script en pre-commit.",
+        "pros": [
+          "Aucune dérive de topologie"
+        ],
+        "cons": [
+          "Outillage à maintenir",
+          "Vues dynamiques toujours manuelles"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "maintainability +",
+          "operational-excellence +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "maintainability"
+      ]
+    },
+    {
+      "id": "ARC-F2",
+      "title": "Un seul compte forme un domaine de défaillance commun à dev et prod (partiellement corrigé : budget et coupe-circuit dans la couche de compte)",
+      "severity": "Medium",
+      "evidence": [
+        "infra/account/main.tf:1-36",
+        "infra/account/variables.tf:13-34",
+        "docs/adr/0028-environnements-dev-et-prod-dans-un-compte-compte-parametre.md:13",
+        "docs/adr/0028-environnements-dev-et-prod-dans-un-compte-compte-parametre.md:25",
+        "docs/roadmap-production.md:9",
+        "infra/account/main.tf:14-24",
+        "infra/account/main.tf:28-36"
+      ],
+      "impact": "Quotas, suspension Bedrock (en cours), piste et coupe-circuit communs ; la protection budgétaire d'un nouvel environnement dépend d'une réapplication manuelle de la couche account, signalée par un simple avertissement.",
+      "recommendation": "Décider à P8.14 d'un compte prod distinct ; à défaut, precondition bloquante et réapplication de account dans env.sh up.",
+      "alternative": {
+        "summary": "Compte prod séparé dans l'organisation existante, avec SCP (régions UE, Budgets non désactivables).",
+        "pros": [
+          "Vraie frontière de défaillance",
+          "Quotas et suspension isolés",
+          "Coûts attribuables"
+        ],
+        "cons": [
+          "Second backend d'état",
+          "Rôles OIDC par compte",
+          "Transaction Search et piste par compte"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "reliability +",
+          "security +",
+          "cost-optimization neutre",
+          "operational-excellence -"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability",
+        "security"
+      ]
+    },
+    {
+      "id": "ARC-F3",
+      "title": "Le contenu de l'index reste géré hors pipeline, sans version (partiellement corrigé)",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/vector-store/main.tf:27-32",
+        "infra/layers/tools/main.tf:31-34",
+        "scripts/env.sh:140-150",
+        "infra/layers/data/main.tf:12",
+        "src/rag_app/ingest.py:5-6",
+        "src/rag_app/ingest.py:44-48"
+      ],
+      "impact": "Perte d'index par Terraform désormais impossible ; reste une ingestion silencieusement fausse avec un modèle de même dimension, et aucun chemin bleu/vert pour changer de modèle.",
+      "recommendation": "rag_app.ingest lit le modèle dans le contrat et refuse un autre modèle ; index_name variable (constitution-articles-v<n>).",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "reliability"
+      ]
+    },
+    {
+      "id": "ARC-F4",
+      "title": "Le garde-fou déterministe reste dans le laboratoire (partiellement corrigé : le juge AgentCore en est sorti)",
+      "severity": "Low",
+      "evidence": [
+        "scripts/evaluate_agentcore.py:47",
+        "evaluate.py:18",
+        "evaluate.py:26",
+        ".github/workflows/deploy-dev.yml:150",
+        "pyproject.toml:47"
+      ],
+      "impact": "Non exécuté aujourd'hui (CI suspendue) ; la CI réécrite à P8.14 héritera de la dépendance au laboratoire si elle reprend evaluate.py.",
+      "recommendation": "Porter les contrôles à mots-clés et de pages dans scripts/evaluate_agentcore.py (ou rag_app.evaluation) ; exécuter sans les groupes par défaut.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "maintainability",
+        "modularity"
+      ]
+    },
+    {
+      "id": "ARC-F5",
+      "title": "La porte de qualité valide l'origine (Function URL) et non le chemin public CloudFront",
+      "severity": "Low",
+      "evidence": [
+        "call_api.py:31-34",
+        "call_api.py:41",
+        "scripts/evaluate_agentcore.py:239",
+        "scripts/env.sh:161-168",
+        "src/rag_bff/handler.py:91-94"
+      ],
+      "impact": "Une régression de la façade (origine, WAF, OAC, transmission de x-session-id, CSP) passerait les portes ; la perte de l'en-tête de session dégraderait la mémoire en silence.",
+      "recommendation": "Test de fumée par le domaine CloudFront (health 200, ask 200|503, deux questions de même session, Function URL non signée 403) dans la CI réécrite et env.sh up.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "ARC-F9",
+      "title": "Le cœur partagé answer vit dans le module du point d'entrée Lambda, promis au retrait",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/runtime.py:31",
+        "src/rag_app/handler.py:1-15",
+        "src/rag_app/handler.py:28",
+        "src/rag_app/handler.py:58-63",
+        "src/rag_app/handler.py:153-189",
+        "docs/adr/0079-contrat-http-du-runtime.md"
+      ],
+      "impact": "Le retrait de la Lambda et de LangFuse (P8.14) touche le module dont dépend le Runtime ; nom trompeur sur ce qui est partagé.",
+      "recommendation": "Extraire answer, format_sources et log dans rag_app/service.py ; handler et runtime deviennent des adaptateurs ; traçage injecté.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "modularity"
+      ]
+    },
+    {
+      "id": "ARC-F10",
+      "title": "Le format de l'index est un contrat implicite entre l'indexeur (rag_app) et la Lambda d'outils (rag_tools)",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/store.py:79-82",
+        "src/rag_tools/tools.py:16-19",
+        "src/rag_tools/tools.py:23-24",
+        "src/rag_tools/tools.py:31-34",
+        "src/rag_tools/tools.py:134-141",
+        "src/rag_app/ingest.py:15",
+        "tests/test_tools.py:15-19"
+      ],
+      "impact": "Un changement du format de clé, de la normalisation ou de la requête d'embedding dégraderait get_article ou la recherche en silence, sans échec de test.",
+      "recommendation": "Module de contrat d'index partagé, ou test de contrat vector_id ↔ article_keys et embedding de requête rag_tools ↔ BedrockEmbeddings.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "modularity",
+        "decoupling"
+      ]
+    },
+    {
+      "id": "ARC-F11",
+      "title": "Pas de délai de bout en bout : le Runtime continue et mémorise après l'abandon du BFF",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_bff/handler.py:46-51",
+        "infra/modules/bff/main.tf:113",
+        "src/rag_app/config.py:38-40",
+        "src/rag_app/config.py:67",
+        "src/rag_app/gateway.py:148-149",
+        "src/rag_app/runtime.py:75-80"
+      ],
+      "impact": "Le visiteur reçoit un 503 pendant que l'agent consomme ; la mémoire contient une réponse jamais montrée ; un nouvel essai double la dépense.",
+      "recommendation": "Échéance (deadline_ms) posée par le BFF, vérifiée entre les étapes du graphe et avant remember ; à défaut, borne globale du Runtime sous le délai du BFF.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "reliability",
+        "performance-efficiency"
+      ]
+    },
+    {
+      "id": "ARC-F7",
+      "title": "Les autorisations d'invocation de la fonction exposée (ancienne Lambda ou BFF) sont gérées par la couche edge",
+      "severity": "Info",
+      "evidence": [
+        "infra/modules/frontend/main.tf:219-236",
+        "infra/layers/edge/main.tf:11-19",
+        "infra/layers/edge/main.tf:39-41"
+      ],
+      "impact": "Recréer la fonction du BFF supprime ses autorisations jusqu'à la réapplication d'edge ; dépendance non documentée dans les README de couche.",
+      "recommendation": "Une ligne dans les README des couches bff et edge.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "terraform",
+        "decoupling"
+      ]
+    },
+    {
+      "id": "ARC-F12",
+      "title": "La chaîne d'identités repose sur des noms de rôles réservés, recopiés dans quatre couches",
+      "severity": "Info",
+      "evidence": [
+        "infra/layers/gateway/main.tf:9-12",
+        "infra/layers/agent/main.tf:102-103",
+        "infra/layers/bff/main.tf:27-28",
+        "infra/account/main.tf:17-24"
+      ],
+      "impact": "Choix voulu pour casser les dépendances circulaires (ADR-0075, ADR-0082) ; un renommage échoue de façon sûre mais doit être fait à quatre endroits.",
+      "recommendation": "Centraliser la convention de nommage (module ou locals partagés par les modules de couche).",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "decoupling"
+      ]
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "Sortir de P8.14 ce qui se fait sans modèle : CI de la chaîne servie, étape candidate du Runtime, app retiré de env.sh up dev, ancienne chaîne figée (ARC-F8)",
+      "effort": "M"
+    },
+    {
+      "priority": "P1",
+      "text": "Mettre à jour les vues 07/08/09, README et statuts des ADR-0024/0039/0055 (ARC-F1)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Extraire le cœur dans rag_app/service.py avec traçage injecté, avant le retrait de la Lambda (ARC-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Contrat d'index partagé ou test de contrat ; ingestion qui lit le modèle dans le contrat ; index_name variable (ARC-F10, ARC-F3)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Compte prod distinct à P8.14, sinon precondition bloquante et réapplication de account dans env.sh up (ARC-F2)",
+      "effort": "M"
+    },
+    {
+      "priority": "P3",
+      "text": "Échéance de bout en bout propagée du BFF au Runtime (ARC-F11)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Fumée par CloudFront avec contrôle de session ; garde-fou déterministe hors du laboratoire (ARC-F5, ARC-F4)",
+      "effort": "S"
+    },
+    {
+      "priority": "P4",
+      "text": "Documenter la dépendance edge → fonction exposée ; centraliser les noms réservés (ARC-F7, ARC-F12)",
+      "effort": "S"
+    }
+  ],
+  "differential": [
+    {
+      "id": "ARC-F1",
+      "severity": "Medium",
+      "title": "La documentation d'architecture ne décrit plus le système livré",
+      "status": "Toujours ouvert",
+      "evidence": "docs/architecture/07-production-aws.md:3 inchangé ; docs/architecture/README.md:13-15 ; docs/architecture/09-agentcore-cible.md:3, :14, :21 ; docs/architecture/08-application-rag-app.md:7-20 ; README.md:14 (aggravé)"
+    },
+    {
+      "id": "ARC-F2",
+      "severity": "Medium",
+      "title": "Un seul compte, domaine de défaillance commun ; budget dans la couche dev",
+      "status": "Partiellement corrigé",
+      "evidence": "infra/account/main.tf:1-36 et infra/account/variables.tf:13-34 (couche de compte, ADR-0061) ; compte unique : docs/adr/0028-…md:25, docs/roadmap-production.md:9"
+    },
+    {
+      "id": "ARC-F3",
+      "severity": "Low",
+      "title": "Contenu de l'index géré à la main, index non versionné",
+      "status": "Partiellement corrigé",
+      "evidence": "infra/modules/vector-store/main.tf:27-32 (prevent_destroy), infra/layers/tools/main.tf:31-34, scripts/env.sh:140-150 ; reste infra/layers/data/main.tf:12, src/rag_app/ingest.py:44-48 (sévérité Medium → Low)"
+    },
+    {
+      "id": "ARC-F4",
+      "severity": "Low",
+      "title": "La porte de qualité de production dépend du laboratoire",
+      "status": "Partiellement corrigé",
+      "evidence": "scripts/evaluate_agentcore.py:47 (sans laboratoire) ; evaluate.py:18, :26 ; .github/workflows/deploy-dev.yml:150 ; pyproject.toml:47 (sévérité Medium → Low)"
+    },
+    {
+      "id": "ARC-F5",
+      "severity": "Low",
+      "title": "La porte valide l'origine et non le chemin public CloudFront",
+      "status": "Toujours ouvert",
+      "evidence": "call_api.py:31-34, :41 ; scripts/evaluate_agentcore.py:239 ; scripts/env.sh:161-168"
+    },
+    {
+      "id": "ARC-F6",
+      "severity": "Low",
+      "title": "LangFuse sur le chemin critique de chaque réponse",
+      "status": "Corrigé",
+      "evidence": "infra/layers/agent/main.tf:117 (LangFuse désactivé sur le Runtime) ; ancienne Lambda : src/rag_app/config.py:73, src/rag_app/tracing.py:51-57 (envoi borné à 2 s, protégé)"
+    },
+    {
+      "id": "ARC-F7",
+      "severity": "Info",
+      "title": "Autorisations d'invocation de la fonction gérées par la couche edge",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/frontend/main.tf:219-236 ; infra/layers/edge/main.tf:11-19, :39-41 (étendu au BFF)"
+    }
+  ],
+  "notes": "Mode statique, live_aws OFF. Ré-audit différentiel au commit 3bddbf1d603f. Bilan différentiel : 1 corrigé (F6), 3 partiels (F2, F3, F4), 3 ouverts (F1, F5, F7), 0 sans objet ; nouveaux : F8 (Medium), F9, F10, F11 (Low), F12 (Info). ARC-09 passe de Met à Partial (période à deux architectures). Lu intégralement : src/rag_app (handler, runtime, memory, gateway, agent, errors, config, tracing, ingest), rag_bff, rag_tools, infra/layers/{data,tools,gateway,agent,bff,edge}, racines envs, infra/account (parties utiles), workflows deploy-dev et pull-request, Dockerfile.runtime, pyproject, docs/architecture, roadmap-agentcore, ADR-0070 ; ciblé : ADR-0028/0061/0079/0080/0082/0083, modules agent-runtime/bff/frontend/vector-store, scripts env.sh/evaluate_agentcore.py. Non relus en détail : modules agentcore-gateway, rag-tools, observability, github-oidc ; ADR-0071-0078 et 0084-0087 hors décisions citées ; web/. Doublons : étape candidate et retour arrière du Runtime (01/03), échéance (03/04), contrat d'index (MOD-F4), noms réservés (10), session client (02). Contexte respecté : transition, retrait à P8.14 et couches manuelles ne sont pas comptés comme oublis ; ARC-F8 signale le risque concret qu'ils créent."
+}

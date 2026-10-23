@@ -1,0 +1,461 @@
+{
+  "pillar": "sustainability",
+  "title": "Durabilité (Sustainability)",
+  "applicable": true,
+  "status": "ok",
+  "score": 81,
+  "previous_score": 86,
+  "maturity": 4,
+  "coverage": 0.9,
+  "confidence": "medium",
+  "criteria": [
+    {
+      "id": "SUS-01",
+      "statement": "Utilisation élevée ; retour à zéro, capacité alignée sur la demande",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:162-175",
+        "infra/modules/bff/main.tf:107",
+        "infra/modules/bff/variables.tf:28-32",
+        "infra/modules/rag-tools/variables.tf:28-32",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:43,50",
+        "https://docs.aws.amazon.com/wellarchitected/latest/framework/sus_sus_user_a2.html"
+      ],
+      "notes": "Aucune capacité provisionnée, délai d'inactivité abaissé à 300 s ; mais microVM gardée 300 s après chaque question et sessions abandonnées non arrêtées (SUS-F7)."
+    },
+    {
+      "id": "SUS-02",
+      "statement": "Calcul sobre en énergie (ARM/Graviton, serverless)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "Dockerfile.runtime:2-3",
+        "scripts/push-image.sh:34",
+        "infra/modules/bff/main.tf:102",
+        "infra/modules/rag-tools/main.tf:110",
+        "infra/layers/agent/variables.tf:32-35",
+        "docs/adr/0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md:16-17,32"
+      ],
+      "notes": "Runtime, BFF et outils en ARM64 ; Haiku 4.5 conservé (GENSUS03)."
+    },
+    {
+      "id": "SUS-03",
+      "statement": "Services managés plutôt qu'une infrastructure autogérée toujours allumée",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:151-180",
+        "infra/layers/agent/main.tf:79-83",
+        "infra/modules/rag-tools/main.tf:102",
+        "infra/modules/bff/main.tf:91",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:49"
+      ],
+      "notes": "AgentCore Runtime/Gateway/Memory, Lambda, S3 Vectors ; mode PUBLIC sans NAT."
+    },
+    {
+      "id": "SUS-04",
+      "statement": "Minimisation des données : conservation et cycle de vie limités, pas de duplication inutile",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:219-241",
+        "infra/modules/bff/main.tf:28-34",
+        "infra/modules/rag-tools/main.tf:25-31",
+        "infra/layers/agent/main.tf:79-83",
+        "src/rag_app/memory.py:63-69",
+        "infra/account/main.tf:212-225",
+        "infra/modules/container-registry/main.tf:29-54",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:36"
+      ],
+      "notes": "Journaux 14 j, mémoire 7 j (minimum) effaçable, CloudTrail 90 j, ECR plafonné, une seule chaîne de traces. Réserve : aws/spans hors du code (SUS-F10)."
+    },
+    {
+      "id": "SUS-05",
+      "statement": "Algorithmes efficaces et traitements bornés",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_bff/handler.py:29,79",
+        "src/rag_app/config.py:31,58-59,66-67",
+        "src/rag_app/agent.py:144",
+        "src/rag_tools/handler.py:36",
+        "src/rag_tools/tools.py:22,106-131",
+        "https://docs.aws.amazon.com/wellarchitected/latest/agentic-ai-lens/agentcost02.html"
+      ],
+      "notes": "Bornes partout, SUS-F5 corrigé ; pas de cache (SUS-F1), CI recalculée (SUS-F4), chaîne réveillée pendant la pause (SUS-F9)."
+    },
+    {
+      "id": "SUS-06",
+      "statement": "Lots ou asynchrone plutôt que scrutation constante",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "web/app.js:100-110",
+        "docs/adr/0084-memoire-courte-de-la-conversation.md:35",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:23,37",
+        ".github/workflows/pull-request.yml:10-12"
+      ],
+      "notes": "Aucune scrutation ; purge planifiée écartée ; évaluations par lots."
+    },
+    {
+      "id": "SUS-07",
+      "statement": "Choix de région tenant compte de la durabilité",
+      "verdict": "Partial",
+      "weight": 0.5,
+      "evidence": [
+        "docs/adr/0030-region-aws-paris-eu-west-3.md:9,13,15-20",
+        "https://docs.aws.amazon.com/wellarchitected/latest/sustainability-pillar/sus_sus_region_a2.html"
+      ],
+      "notes": "Région paramétrable, résidence UE justifiée, pas de critère carbone (SUS-F3)."
+    },
+    {
+      "id": "SUS-08",
+      "statement": "Niveaux de stockage bien dimensionnés ; données froides sur niveaux sobres",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0023-amazon-s3-vectors-comme-base-vectorielle.md:20-21,26",
+        "infra/layers/agent/main.tf:75-83",
+        "infra/account/main.tf:212-225"
+      ],
+      "notes": "S3 Vectors, mémoire courte seulement, volumes minimes."
+    },
+    {
+      "id": "SUS-09",
+      "statement": "Environnements de test et de dev non laissés allumés à vide",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0083-la-facade-publique-sur-agentcore.md:9",
+        ".github/workflows/deploy-dev.yml:7,34",
+        ".github/workflows/pull-request.yml:28,66",
+        "scripts/everything.sh:125-132",
+        "scripts/env.sh:127-130,153"
+      ],
+      "notes": "Dev serverless, prod sans couche ; mais démontage intégral incomplet (registre rag-agent) et reconstruction de l'ancienne Lambda (SUS-F8)."
+    },
+    {
+      "id": "SUS-10",
+      "statement": "Volume et conservation de l'observabilité proportionnés",
+      "verdict": "Met",
+      "weight": 0.5,
+      "evidence": [
+        "infra/layers/agent/main.tf:57-73",
+        "infra/account/variables.tf:36-45",
+        "infra/modules/agent-runtime/variables.tf:103-107",
+        "infra/account/main.tf:299-325",
+        "docs/audit/2026-10-23/contexte/checkov-summary.txt:5,35"
+      ],
+      "notes": "EMF d'ADOT coupé, pas de copie OTLP des journaux, 1 % indexé, événements de données ciblés."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "ARM64 de bout en bout sur la chaîne AgentCore (Runtime, BFF, outils), image construite nativement",
+      "evidence": [
+        "Dockerfile.runtime:2-3",
+        "scripts/push-image.sh:34",
+        "infra/modules/bff/main.tf:102",
+        "infra/modules/rag-tools/main.tf:110"
+      ]
+    },
+    {
+      "text": "Rien d'allumé au repos : sessions du Runtime arrêtées après 300 s (au lieu de 900), pas de NAT, prod sans couche",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:162-175",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:43,50",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:49"
+      ]
+    },
+    {
+      "text": "Fonctions réseau à 256 Mo ; requête invalide refusée par le BFF sans réveiller de microVM",
+      "evidence": [
+        "infra/modules/bff/variables.tf:28-32",
+        "infra/modules/rag-tools/variables.tf:28-32",
+        "docs/adr/0082-le-bff-devant-le-runtime.md:53"
+      ]
+    },
+    {
+      "text": "Traitements bornés (4096 octets, 500 caractères, 800 tokens, 10 étapes, 1 h et 5 échanges de mémoire) ; get_article sans embedding",
+      "evidence": [
+        "src/rag_bff/handler.py:29,79",
+        "src/rag_app/config.py:31,58-59,66-67",
+        "src/rag_tools/tools.py:22,106-131"
+      ]
+    },
+    {
+      "text": "Observabilité proportionnée : EMF coupé, pas de doublon OTLP, 1 % indexé, LangFuse retiré de la production",
+      "evidence": [
+        "infra/layers/agent/main.tf:57-73",
+        "infra/account/variables.tf:36-45",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:36"
+      ]
+    },
+    {
+      "text": "Cycle de vie des données : journaux 14 j, mémoire au minimum de 7 j et effaçable, CloudTrail 90 j, registres ECR plafonnés",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:219-241",
+        "infra/layers/agent/main.tf:79-83",
+        "infra/account/main.tf:212-225",
+        "infra/modules/container-registry/main.tf:29-54"
+      ]
+    },
+    {
+      "text": "Pas de scrutation : purge planifiée de la mémoire écartée, évaluations par lots",
+      "evidence": [
+        "docs/adr/0084-memoire-courte-de-la-conversation.md:35",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:23,37"
+      ]
+    },
+    {
+      "text": "Image du Runtime minimale (groupes de production et runtime seulement, liste d'autorisation, bytecode précompilé)",
+      "evidence": [
+        "Dockerfile.runtime:11-35",
+        ".dockerignore:1-7"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "SUS-F1",
+      "title": "Aucun cache des réponses, même pour les 3 questions d'exemple proposées par la page",
+      "severity": "Medium",
+      "evidence": [
+        "web/index.html:31-34",
+        "web/app.js:167-173",
+        "src/rag_bff/handler.py:130-133",
+        "src/rag_app/runtime.py:60-75",
+        "docs/adr/0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md:16"
+      ],
+      "impact": "Chaque question d'exemple répétée réveille une microVM (gardée 300 s), la Gateway, l'outil et au moins deux appels au LLM pour une réponse identique au premier tour (AGENTCOST02, SUS 3). Faible au volume d'une démo.",
+      "recommendation": "Servir les questions d'exemple, au premier tour d'une session, à partir de réponses pré-calculées servies par CloudFront ; mesurer ensuite le taux de répétition.",
+      "alternative": {
+        "summary": "Cache dans le BFF (DynamoDB à la demande, TTL 24 h), clé normalisée et versionnée, limité aux questions sans historique.",
+        "pros": [
+          "Couvre les questions libres répétées",
+          "Évite microVM, Gateway et modèle",
+          "Latence réduite"
+        ],
+        "cons": [
+          "Composant et droit IAM de plus",
+          "Versionnement de la clé à tenir",
+          "Échange absent de la mémoire sans écriture supplémentaire"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "cost-optimization +",
+          "performance-efficiency +",
+          "reliability +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "performance-efficiency",
+        "cost-optimization"
+      ]
+    },
+    {
+      "id": "SUS-F3",
+      "title": "Région choisie sans critère de durabilité",
+      "severity": "Low",
+      "evidence": [
+        "docs/adr/0030-region-aws-paris-eu-west-3.md:9,13,15-20,24"
+      ],
+      "impact": "Anti-schéma SUS01-BP01 ; écart réel limité par la résidence UE et les profils eu.",
+      "recommendation": "Ajouter un critère de durabilité à ADR-0030 pour les régions UE offrant AgentCore, Bedrock et S3 Vectors.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SUS-F4",
+      "title": "Travail de CI recalculé ou installé sans nécessité (14 plans par PR, dont 5 couches absentes)",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/pull-request.yml:6-8,46-47,74,91-103",
+        ".github/workflows/deploy-dev.yml:150",
+        "pyproject.toml:47"
+      ],
+      "impact": "Plusieurs Go de fournisseur Terraform et 14 exécuteurs par commit de PR, dont un tiers pour un résultat connu d'avance.",
+      "recommendation": "Filtres de chemins par couche, retrait temporaire des couches absentes ; à P8.14, évaluation conditionnée aux changements et installation minimale.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "cost-optimization"
+      ]
+    },
+    {
+      "id": "SUS-F7",
+      "title": "Sessions du Runtime gardées 300 s en mémoire après chaque question, nouvelles sessions créées sans arrêter les précédentes",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:171-175",
+        "infra/modules/agent-runtime/variables.tf:58-62",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:18",
+        "docs/adr/0083-la-facade-publique-sur-agentcore.md:28",
+        "web/app.js:85-97,124-142",
+        "src/rag_bff/handler.py:91-94,129-130",
+        "infra/modules/bff/main.tf:76-81"
+      ],
+      "impact": "L'essentiel de la vie d'une microVM est de l'attente ; « Nouvelle conversation » laisse deux microVM en vie (SUS05-BP01, SUS02-BP01). Faible au volume actuel.",
+      "recommendation": "Mesurer l'écart entre questions d'une session, abaisser idle_session_timeout_s si possible, arrêter la session abandonnée après forget (StopRuntimeSession, à vérifier).",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "cost-optimization",
+        "performance-efficiency"
+      ]
+    },
+    {
+      "id": "SUS-F8",
+      "title": "Scripts de cycle de vie non adaptés à la transition : ils reconstruisent l'ancienne Lambda et ne démontent pas le registre de l'agent",
+      "severity": "Low",
+      "evidence": [
+        "scripts/env.sh:127-130,153",
+        "scripts/everything.sh:125-132,188-197",
+        "scripts/everything.sh:54",
+        "infra/shared/main.tf:28-33",
+        "infra/modules/container-registry/main.tf:24-26",
+        "infra/layers/agent/main.tf:42-45"
+      ],
+      "impact": "Après down, images de l'agent, rôles OIDC et bucket d'état restent ; après up, image et Lambda obsolètes construites et déployées. Volumes faibles, opérations rares.",
+      "recommendation": "Retirer app des boucles de env.sh, reconstruire l'image de l'agent dans everything.sh up, traiter rag-agent comme rag-api dans everything.sh down.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence",
+        "reliability",
+        "cost-optimization"
+      ]
+    },
+    {
+      "id": "SUS-F6",
+      "title": "Dimension d'embedding maximale (1536) retenue sans comparer les dimensions réduites",
+      "severity": "Info",
+      "evidence": [
+        "infra/layers/data/variables.tf:24-28",
+        "docs/adr/0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md:22,37",
+        "https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-embed-v4.html"
+      ],
+      "impact": "Marginal avec 146 chunks.",
+      "recommendation": "Mesurer Hit@4 et MRR en 512 et 1024 dimensions à la prochaine ré-indexation.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SUS-F9",
+      "title": "Pendant la suspension de Bedrock, chaque question réveille toute la chaîne pour une réponse 503 connue d'avance",
+      "severity": "Info",
+      "evidence": [
+        "src/rag_app/errors.py:43,65-66",
+        "src/rag_app/agent.py:61-62,120",
+        "docs/adr/0085-agentcore-observability.md:49"
+      ],
+      "impact": "MicroVM, Gateway et Lambda d'outils consommées pour un résultat certain ; négligeable au volume actuel.",
+      "recommendation": "Interrupteur « pause » dans le BFF qui répond 503 sans appeler le Runtime ; respect de Retry-After par la page.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "cost-optimization"
+      ]
+    },
+    {
+      "id": "SUS-F10",
+      "title": "Conservation de aws/spans (30 jours) fixée par X-Ray, hors du code, plus longue que celle des journaux de l'agent",
+      "severity": "Info",
+      "evidence": [
+        "infra/account/main.tf:89-93",
+        "docs/adr/0085-agentcore-observability.md:34",
+        "infra/modules/agent-runtime/main.tf:219-241"
+      ],
+      "impact": "Spans des Lambda et de la Gateway gardés 30 jours sans garantie de code ; volume très faible.",
+      "recommendation": "Poser la conservation de aws/spans par un terraform_data idempotent dans la couche account, alignée sur 14 jours.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "security"
+      ]
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "Réponses pré-calculées pour les 3 questions d'exemple, servies par CloudFront (SUS-F1)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Adapter env.sh et everything.sh à la transition (sans couche app, image et registre de l'agent) (SUS-F8)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Mesurer et abaisser le délai d'inactivité du Runtime ; arrêter la session après forget (SUS-F7)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Filtres de chemins et retrait des couches absentes dans la matrice des plans de PR (SUS-F4)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Court-circuit « pause » dans le BFF et respect de Retry-After par la page (SUS-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Conservation de aws/spans posée par le code (SUS-F10)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Critère de durabilité dans ADR-0030 (SUS-F3)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Mesurer la recherche en 512 et 1024 dimensions (SUS-F6)",
+      "effort": "M"
+    }
+  ],
+  "differential": [
+    {
+      "id": "SUS-F1",
+      "severity": "Medium",
+      "title": "Aucun cache des réponses, même pour les 3 questions d'exemple",
+      "status": "Toujours ouvert",
+      "evidence": "web/index.html:31-34 ; web/app.js:167-173 ; src/rag_bff/handler.py:130-133 ; src/rag_app/runtime.py:60-75"
+    },
+    {
+      "id": "SUS-F2",
+      "severity": "Low",
+      "title": "Mémoire Lambda surdimensionnée (1024 Mo alloués, 209 Mo utilisés)",
+      "status": "Sans objet",
+      "evidence": "infra/envs/dev/edge/terraform.tfvars:5 (api_component = bff) ; docs/adr/0083-la-facade-publique-sur-agentcore.md:9 ; nouvelles fonctions à 256 Mo : infra/modules/bff/variables.tf:28-32, infra/modules/rag-tools/variables.tf:28-32 ; rag-api retiré à P8.14"
+    },
+    {
+      "id": "SUS-F3",
+      "severity": "Low",
+      "title": "Région choisie sans critère de durabilité",
+      "status": "Toujours ouvert",
+      "evidence": "docs/adr/0030-region-aws-paris-eu-west-3.md:9,15-20,24"
+    },
+    {
+      "id": "SUS-F4",
+      "severity": "Low",
+      "title": "Travail de CI recalculé ou installé sans nécessité",
+      "status": "Toujours ouvert",
+      "evidence": ".github/workflows/pull-request.yml:6-8,46-47,74 (14 plans sans filtre, 5 couches absentes) ; .github/workflows/deploy-dev.yml:7,34,150 (inchangé, inactif)"
+    },
+    {
+      "id": "SUS-F5",
+      "severity": "Info",
+      "title": "La recherche exacte d'article calcule un embedding à chaque appel",
+      "status": "Corrigé",
+      "evidence": "src/rag_tools/tools.py:22,106-131 ; docs/adr/0072-lambda-d-outils-hors-de-l-agent.md:18"
+    },
+    {
+      "id": "SUS-F6",
+      "severity": "Info",
+      "title": "Dimension d'embedding maximale (1536) retenue sans comparer les dimensions réduites",
+      "status": "Toujours ouvert",
+      "evidence": "infra/layers/data/variables.tf:24-28"
+    }
+  ],
+  "notes": "Mode statique (live_aws OFF). Serveur MCP de documentation AWS indisponible : URL reprises de l'audit du 2026-10-21 ; faits AgentCore (facturation, bornes du délai d'inactivité, minimum de 7 jours) tirés des ADR et des variables du dépôt. StopRuntimeSession cité de mémoire, à vérifier. SUS-09 passe de Met à Partial (SUS-F8) : 86 -> 81. Recoupements : SUS-F1/PERF-F4, SUS-F7/coûts, SUS-F8/OPS-REL. L'ancienne Lambda et LangFuse (retrait P8.14) ne sont pas comptés comme oublis."
+}
