@@ -9,7 +9,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 | Phase | Statut |
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
-| P8.1 à P8.4 Outils, Gateway, Identity, Policy | En cours : P8.1 fait (ADR-0072), P8.2 fait (ADR-0074), P8.3 fait (ADR-0075) |
+| P8.1 à P8.4 Outils, Gateway, Identity, Policy | En cours : P8.1 fait (ADR-0072), P8.2 fait (ADR-0074), P8.3 fait (ADR-0075), P8.4 Cedar fait (ADR-0076) |
 | P8.5 à P8.7 Agent sur Runtime, BFF, Memory | À faire |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
@@ -42,6 +42,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - Rédaction en langage naturel, traduite en Cedar et vérifiée par analyse automatique, puis comparée à une politique écrite à la main.
 - **Contre-épreuve** : un appel hors politique est refusé, et le refus est journalisé.
 - **Coût** : 0,000025 $ par autorisation ; la rédaction en langage naturel est facturée 0,13 $ pour 1 000 tokens, une seule fois.
+- **Fait** (ADR-0076) : moteur `rag_<env>_gateway` en `ENFORCE`, une politique par outil (`infra/layers/gateway/policies/`), `get_article` limité aux 108 articles de l'index (`scripts/list_articles.py` : Cedar n'a pas d'expressions régulières). Constaté : `LOG_ONLY` mesure sans bloquer ; refus Cedar = HTTP 200 + JSON-RPC `-32002`. **Reste** : la rédaction en langage naturel et la comparaison.
 
 ## L'agent et son accès public
 

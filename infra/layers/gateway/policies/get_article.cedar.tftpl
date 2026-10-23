@@ -1,0 +1,12 @@
+// get_article (P8.4, ADR-0076) : les seuls appelants prévus, et seulement un article qui existe.
+// Cedar n'a pas d'expressions régulières : la liste vient de l'index (scripts/list_articles.py → articles.json).
+// « 49-3 », « 1er » ou « 49.3 », que la Lambda saurait lire, sont donc refusés : l'agent réessaie avec « 49 » ou « 1 ».
+permit (
+  principal is AgentCore::IamEntity,
+  action == AgentCore::Action::"${target}___get_article",
+  resource == AgentCore::Gateway::"${gateway_arn}"
+)
+when {
+  ${jsonencode(callers)}.contains(principal.id) &&
+  ${jsonencode(articles)}.contains(context.input.number)
+};

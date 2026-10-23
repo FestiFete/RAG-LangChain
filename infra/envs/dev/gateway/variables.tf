@@ -25,3 +25,9 @@ variable "tester_permission_set" {
   type        = string
   default     = null
 }
+
+variable "policy_engine_mode" {
+  description = "Mode du moteur de politiques Cedar : ENFORCE, ou LOG_ONLY le temps d'un essai (-var policy_engine_mode=LOG_ONLY)."
+  type        = string
+  default     = "ENFORCE"
+}

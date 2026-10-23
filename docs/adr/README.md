@@ -81,3 +81,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0073](0073-interrupteur-du-deploiement-en-dev.md) | Un interrupteur pour le déploiement en dev (`DEV_DEPLOY_ENABLED`) | Accepté (précise ADR-0058, ADR-0068) | Migration AgentCore (P8.1) |
 | [ADR-0074](0074-gateway-agentcore-mcp-devant-les-outils.md) | Une Gateway AgentCore (MCP, SigV4) devant la Lambda d'outils | Accepté (précise ADR-0070, ADR-0072) | Migration AgentCore (P8.2) |
 | [ADR-0075](0075-entree-de-la-gateway-reservee-au-runtime.md) | L'entrée de la Gateway réservée au Runtime (politique de ressource) | Accepté (précise ADR-0070, ADR-0074) | Migration AgentCore (P8.3) |
+| [ADR-0076](0076-politiques-cedar-des-appels-d-outils.md) | Des politiques Cedar pour chaque appel d'outil (AgentCore Policy) | Accepté (précise ADR-0070, ADR-0074, ADR-0075) | Migration AgentCore (P8.4) |

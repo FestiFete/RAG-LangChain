@@ -1,0 +1,10 @@
+// search_constitution (P8.4, ADR-0076) : les seuls appelants prévus. La question est libre (texte du visiteur) :
+// sa longueur et son contenu sont vérifiés par la Lambda, Cedar n'a ni longueur de chaîne ni expression régulière.
+permit (
+  principal is AgentCore::IamEntity,
+  action == AgentCore::Action::"${target}___search_constitution",
+  resource == AgentCore::Gateway::"${gateway_arn}"
+)
+when {
+  ${jsonencode(callers)}.contains(principal.id)
+};

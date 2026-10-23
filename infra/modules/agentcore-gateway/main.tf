@@ -4,7 +4,8 @@
 #
 # Entrée : AWS_IAM (SigV4). Aucun jeton, aucun fournisseur d'identité : seuls les rôles de allowed_invoker_arns
 # peuvent lister ou appeler les outils (politique de ressource, P8.3). Sortie : le rôle de la Gateway
-# (GATEWAY_IAM_ROLE), qui ne peut invoquer QUE la Lambda d'outils.
+# (GATEWAY_IAM_ROLE), qui ne peut invoquer QUE la Lambda d'outils. Entre les deux, un moteur de politiques Cedar
+# (P8.4) décide de chaque appel d'outil ; les politiques elles-mêmes sont écrites par l'appelant du module.
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -52,6 +53,23 @@ data "aws_iam_policy_document" "permissions" {
     actions   = ["lambda:InvokeFunction"]
     resources = [var.tools_function_arn]
   }
+
+  # La Gateway consulte SON moteur avant chaque appel d'outil (P8.4). Sans ces droits, tout appel est refusé
+  # (« Policy evaluation failed ») ; la Gateway est désignée par motif, son identifiant n'existant pas encore.
+  statement {
+    sid       = "ReadPolicyEngine"
+    actions   = ["bedrock-agentcore:GetPolicyEngine"]
+    resources = [aws_bedrockagentcore_policy_engine.this.policy_engine_arn]
+  }
+
+  statement {
+    sid     = "AuthorizeToolCalls"
+    actions = ["bedrock-agentcore:AuthorizeAction", "bedrock-agentcore:PartiallyAuthorizeActions"]
+    resources = [
+      aws_bedrockagentcore_policy_engine.this.policy_engine_arn,
+      "arn:aws:bedrock-agentcore:${local.region}:${local.account_id}:gateway/${var.name}-*",
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "this" {
@@ -60,8 +78,10 @@ resource "aws_iam_role_policy" "this" {
   policy = data.aws_iam_policy_document.permissions.json
 }
 
-# Un rôle tout neuf met quelques secondes à être endossable : AgentCore le vérifie en créant la cible, et refuse
-# trop tôt (« Gateway service is not authorized to perform AssumeRole on Gateway role »). Constaté au premier apply.
+# IAM est à cohérence différée : un rôle neuf, ou un droit neuf, met quelques secondes à s'appliquer. AgentCore les
+# vérifie aussitôt et refuse trop tôt. Constaté deux fois : à la création de la cible (« not authorized to perform
+# AssumeRole on Gateway role », P8.2), puis au rattachement du moteur (« Access denied while calling
+# GetPolicyEngine », P8.4). La Gateway ET la cible attendent donc, après chaque changement du rôle.
 resource "time_sleep" "role_propagation" {
   create_duration = "20s"
 
@@ -69,6 +89,14 @@ resource "time_sleep" "role_propagation" {
     role_arn = aws_iam_role.this.arn
     policy   = aws_iam_role_policy.this.policy
   }
+}
+
+# --- Moteur de politiques (P8.4, ADR-0076) ------------------------------------------------------------------
+# Refus par défaut : un appel d'outil qu'aucune politique « permit » n'autorise est refusé, et un « forbid »
+# l'emporte toujours. tools/list est filtré de même : un outil jamais autorisé n'apparaît pas.
+resource "aws_bedrockagentcore_policy_engine" "this" {
+  name        = replace(var.name, "-", "_") # lettres, chiffres et « _ » seulement
+  description = "Politiques Cedar des appels d'outils de la Gateway ${var.name}"
 }
 
 # --- Gateway (entrée) ---------------------------------------------------------------------------------------
@@ -87,10 +115,17 @@ resource "aws_bedrockagentcore_gateway" "this" {
     }
   }
 
+  # ENFORCE : les décisions s'appliquent. LOG_ONLY : tout passe, les décisions sont seulement mesurées
+  # (métriques AWS/Bedrock-AgentCore), pour essayer une politique avant de l'imposer.
+  policy_engine_configuration {
+    arn  = aws_bedrockagentcore_policy_engine.this.policy_engine_arn
+    mode = var.policy_engine_mode
+  }
+
   # Ni exception_level = "DEBUG" (les erreurs détaillées partiraient vers l'appelant), ni clé KMS propre
   # (chiffrement par une clé AWS : la Gateway ne stocke que sa configuration, aucune donnée de visiteur).
 
-  depends_on = [aws_iam_role_policy.this] # le rôle doit pouvoir invoquer la Lambda avant la première cible
+  depends_on = [time_sleep.role_propagation] # le rôle doit pouvoir invoquer la Lambda et consulter le moteur
 }
 
 # --- Politique de ressource : qui peut appeler (P8.3, ADR-0075) --------------------------------------------

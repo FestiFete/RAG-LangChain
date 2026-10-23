@@ -4792,4 +4792,82 @@ Les deux refus arrivent en **JSON-RPC** : c'est la Gateway qui répond, dans le 
 
 ---
 
-*Prochaine étape : P8.4 — Policy (Cedar) : n'autoriser que nos deux outils, et `get_article` avec un numéro valide.*
+*Suite : P8.4, ci-dessous.*
+
+## 65. P8.4 — Policy : décider de chaque appel d'outil, en Cedar
+
+En P8.3, on a fermé la porte : **qui** peut parler à la Gateway. Mais une fois entré, le testeur pouvait appeler n'importe quel outil avec n'importe quoi ; seule la Lambda triait, **après** coup. AgentCore **Policy** ajoute un contrôle **entre** la Gateway et la Lambda : chaque `tools/call` est soumis à un moteur de politiques écrites en **Cedar**.
+
+```text
+appelant ─SigV4─► [politique de ressource : qui ?] ─► [Cedar : quel outil, quels arguments ?] ─► Lambda
+                      P8.3 (IAM)                          P8.4 (moteur de politiques)
+```
+
+### Cedar en une politique
+
+```cedar
+permit (
+  principal is AgentCore::IamEntity,                                   // qui : un rôle IAM (SigV4)
+  action == AgentCore::Action::"constitution___get_article",           // quoi : « <cible>___<outil> »
+  resource == AgentCore::Gateway::"arn:aws:bedrock-agentcore:…:gateway/rag-dev-gateway-…"
+)
+when {
+  ["arn:aws:sts::…:assumed-role/rag-dev-runtime", "arn:aws:sts::…:assumed-role/rag-dev-gateway-tester"]
+    .contains(principal.id) &&                                         // l'id : l'ARN STS, sans nom de session
+  ["1", "2", …, "88-7", "89"].contains(context.input.number)           // les arguments de l'outil
+};
+```
+
+Trois règles à retenir :
+
+1. **Refus par défaut** : ce qu'aucun `permit` n'autorise est refusé (« No policy applies to the request (denied by default) »).
+2. **`forbid` gagne toujours** sur `permit`, comme un `Deny` IAM.
+3. **`tools/list` est filtré** : un outil qu'un appelant ne pourrait **jamais** appeler n'apparaît pas dans sa liste.
+
+Et une limite : **pas d'expressions régulières**. La règle de la Lambda (`^\d{1,3}(?:[.\-]\d{1,2})?$`) ne se traduit pas. D'où une **liste** des 108 articles, tirée de l'index :
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/list_articles.py dev
+```
+
+### LOG_ONLY, puis ENFORCE
+
+On ne branche pas une politique en production d'un coup : on la fait tourner en **`LOG_ONLY`** (tout passe, les décisions sont seulement **mesurées**), on lit les refus qu'elle **aurait** prononcés, puis on passe en **`ENFORCE`**.
+
+```bash
+terraform -chdir=infra/envs/dev/gateway apply -var policy_engine_mode=LOG_ONLY
+uv run python scripts/call_gateway.py dev get_article '{"number": "1er"}' --as tester
+terraform -chdir=infra/envs/dev/gateway apply
+uv run python scripts/call_gateway.py dev get_article '{"number": "1er"}' --as tester
+```
+
+| Mode | `get_article "1er"` | Métrique (`AWS/Bedrock-AgentCore`) |
+|---|---|---|
+| `LOG_ONLY` | ✅ l'article 1 | `DenyDecisions` (Mode=LOG_ONLY) = 1 : refus **mesuré**, pas appliqué |
+| `ENFORCE` | 🛡️ refusé, la Lambda n'est pas appelée | `DenyDecisions` (Mode=ENFORCE) |
+
+### Trois refus, trois couches
+
+| Appel | HTTP | JSON-RPC | Qui refuse |
+|---|---|---|---|
+| sans signature | **401** | `-32001` « Authentication error » | personne n'est identifié |
+| admin en direct | **403** | `-32002` « Authorization error » | IAM : la politique de ressource (P8.3) |
+| testeur, `get_article "1er"` | **200** | `-32002` « Tool Execution Denied … policy enforcement » | Cedar (P8.4) |
+| testeur, `get_article "abc"` sans Cedar | 200 | aucun : un résultat `{"error": …}` | la Lambda (P8.1) |
+
+Le même code `-32002` pour IAM et Cedar : c'est le **code HTTP** qui dit à quelle couche on a été arrêté. Un refus Cedar laisse la session MCP ouverte : seul **cet** appel est refusé.
+
+> **Pièges :**
+> 1. Croire la documentation sur la forme du refus : elle annonce un résultat `isError: true` avec `AuthorizeActionException` ; on a reçu une **erreur JSON-RPC** dans une réponse 200. Le script attendait la forme documentée et a planté. Toujours observer.
+> 2. La cohérence différée d'IAM, encore : le droit `GetPolicyEngine`, ajouté au rôle une seconde plus tôt, n'était pas encore visible quand AgentCore a vérifié le rattachement (« Access denied while calling GetPolicyEngine »). Le module attendait 20 s avant la **cible**, pas avant la **Gateway** : les deux attendent maintenant.
+> 3. Une politique sans `resource ==` précis est refusée (« a wildcard resource was detected ») : une politique d'outil vise **une** Gateway, qui doit donc exister avant elle.
+> 4. Une liste blanche dérive : si on ré-indexe la Constitution avec de nouveaux articles, Cedar les refusera tant que `list_articles.py` n'a pas été relancé.
+> 5. Cedar et la Lambda ne disent plus la même chose : la Lambda lit `1er` ou `49-3`, Cedar les refuse. Il faudra le dire au LLM dans la description de l'outil (P8.5).
+> 6. `set -- $variable` découpe une chaîne en mots en bash, pas en zsh : une boucle écrite pour bash échoue en silence ou avec des arguments vides.
+
+> **Exercice :** ajoute à `policies/` un fichier `forbid_article_16.cedar.tftpl` qui interdit `get_article` pour l'article `16` (pouvoirs exceptionnels), et branche-le dans `for_each`. Avant d'appliquer, prédis : `tools/list` montrera-t-il encore `get_article` ? Et `get_article "16"` : quel symbole, quel code HTTP, quel message ? (Indice : relis la règle n° 2, puis la règle n° 3.)
+
+---
+
+*Suite : P8.4, seconde brique — rédiger la même politique en langage naturel et comparer le Cedar généré.*

@@ -197,3 +197,18 @@ def test_schemas_fit_the_gateway_inline_format():
         assert schema["inputSchema"]["type"] == "object"
         for prop in schema["inputSchema"]["properties"].values():
             assert set(prop) <= {"type", "description"} and prop["type"] == "string"
+
+
+# La politique Cedar de get_article (P8.4) autorise une LISTE d'articles, tirée de l'index par scripts/list_articles.py.
+ARTICLES = json.loads((Path(__file__).parents[1] / "infra" / "layers" / "gateway" / "policies" / "articles.json").read_text())
+
+
+def test_policy_articles_are_numbers_the_lambda_accepts():
+    """Un numéro autorisé par Cedar mais refusé par la Lambda serait une incohérence ; l'inverse est voulu (« 1er »)."""
+    assert ARTICLES and all(validate_number(n) == n for n in ARTICLES)
+
+
+def test_policy_articles_are_unique_and_include_the_usual_ones():
+    assert len(ARTICLES) == len(set(ARTICLES))
+    assert {"1", "16", "34-1", "49", "88-7", "89"} <= set(ARTICLES)
+    assert not {"78", "86", "49-3"} & set(ARTICLES)  # abrogés, ou un alinéa et non un article
