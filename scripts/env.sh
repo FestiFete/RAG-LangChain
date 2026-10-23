@@ -2,9 +2,9 @@
 # Déployer, détruire ou vérifier un environnement complet (dev, prod), couche par couche (ADR-0068).
 #
 #   scripts/env.sh status dev|prod|all            # chaque couche : à jour, écart, ou absente
-#   scripts/env.sh up     dev|prod|all [--yes]    # data → app → tools → gateway → agent → edge → observability
+#   scripts/env.sh up     dev|prod|all [--yes]    # data → app → tools → gateway → agent → bff → edge → observability
 #                                                   (index vide : VECTORS_BACKUP=<fichier> pour restaurer)
-#   scripts/env.sh down   dev|prod|all [--yes]    # observability → edge → agent → gateway → tools → app
+#   scripts/env.sh down   dev|prod|all [--yes]    # observability → edge → bff → agent → gateway → tools → app
 #
 # À lancer avec une identité administrateur (AWS_PROFILE=rag-dev, session SSO active).
 #
@@ -119,7 +119,7 @@ for env in "${ENVS[@]}"; do
   case "$ACTION" in
     status)
       say "État de $env"
-      for layer in data app tools gateway agent edge observability; do layer_status "$env" "$layer"; done
+      for layer in data app tools gateway agent bff edge observability; do layer_status "$env" "$layer"; done
       ;;
 
     up)
@@ -154,6 +154,7 @@ for env in "${ENVS[@]}"; do
       run_layer "$env" tools plan || exit 1
       run_layer "$env" gateway plan || exit 1
       run_layer "$env" agent plan || exit 1  # image : scripts/push-image.sh runtime, puis image_tag (ADR-0080)
+      run_layer "$env" bff plan || exit 1
       run_layer "$env" edge plan || exit 1
       run_layer "$env" observability plan || exit 1
 
@@ -168,9 +169,9 @@ for env in "${ENVS[@]}"; do
       ;;
 
     down)
-      say "Destruction de $env (observability → edge → agent → gateway → tools → app ; data, images, état et budget conservés)"
+      say "Destruction de $env (observability → edge → bff → agent → gateway → tools → app ; data, images, état et budget conservés)"
       confirm "⚠️  La démo $env sera retirée d'Internet." "$env" || { echo "Abandon."; exit 1; }
-      for layer in observability edge agent gateway tools app; do
+      for layer in observability edge bff agent gateway tools app; do
         run_layer "$env" "$layer" destroy || exit 1
       done
       say "✅ $env détruit (couche data conservée). Pour le recréer : scripts/env.sh up $env"

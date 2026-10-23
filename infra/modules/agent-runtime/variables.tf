@@ -83,3 +83,13 @@ variable "permissions_boundary_arn" {
   description = "Limite de permissions du rôle (ADR-0060)."
   type        = string
 }
+
+variable "allowed_invoker_arns" {
+  description = "ARN des SEULS rôles autorisés à appeler le Runtime (aws:PrincipalArn) ; ils peuvent ne pas exister encore. Tous les autres sont refusés, administrateur compris."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.allowed_invoker_arns) > 0 && alltrue([for a in var.allowed_invoker_arns : can(regex("^arn:aws:iam::[0-9]{12}:role/", a))])
+    error_message = "Au moins un ARN de rôle IAM (arn:aws:iam::<compte>:role/…) : sans liste, personne ne pourrait appeler."
+  }
+}

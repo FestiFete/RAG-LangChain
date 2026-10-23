@@ -91,6 +91,13 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["arn:aws:bedrock-agentcore:*:${local.account_id}:gateway/${var.project}-*"]
   }
 
+  # Le BFF appelle l'agent sur AgentCore Runtime (P8.6b, ADR-0082) : les Runtimes du projet (« rag_ ») et leurs endpoints.
+  statement {
+    sid       = "InvokeProjectRuntimes"
+    actions   = ["bedrock-agentcore:InvokeAgentRuntime"]
+    resources = ["arn:aws:bedrock-agentcore:*:${local.account_id}:runtime/${var.project}_*"]
+  }
+
   # La Gateway consulte son moteur de politiques Cedar avant chaque appel d'outil (P8.4, ADR-0076). Les moteurs
   # s'écrivent avec « _ » (rag_dev_gateway-<suffixe>) : la Gateway, avec « - ».
   statement {
