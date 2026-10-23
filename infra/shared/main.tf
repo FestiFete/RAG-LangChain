@@ -98,6 +98,13 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["arn:aws:bedrock-agentcore:*:${local.account_id}:runtime/${var.project}_*"]
   }
 
+  # Le Runtime garde la conversation dans AgentCore Memory (P8.7, ADR-0084) : écrire, relire, effacer des événements.
+  statement {
+    sid       = "UseProjectMemories"
+    actions   = ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents", "bedrock-agentcore:DeleteEvent"]
+    resources = ["arn:aws:bedrock-agentcore:*:${local.account_id}:memory/${var.project}_*"]
+  }
+
   # La Gateway consulte son moteur de politiques Cedar avant chaque appel d'outil (P8.4, ADR-0076). Les moteurs
   # s'écrivent avec « _ » (rag_dev_gateway-<suffixe>) : la Gateway, avec « - ».
   statement {

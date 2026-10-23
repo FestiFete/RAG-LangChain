@@ -122,3 +122,6 @@ footer summary { cursor: pointer; }
   .form-row { flex-direction: row; }
   h1 { font-size: 1.5rem; }
 }
+
+/* Mémoire de la conversation (P8.7) : l'avertissement et le bouton qui l'efface */
+.conversation { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.8rem; color: var(--muted); font-size: 0.9rem; }

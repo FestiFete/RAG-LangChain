@@ -93,3 +93,9 @@ variable "allowed_invoker_arns" {
     error_message = "Au moins un ARN de rôle IAM (arn:aws:iam::<compte>:role/…) : sans liste, personne ne pourrait appeler."
   }
 }
+
+variable "memory_arn" {
+  description = "ARN de la mémoire de la conversation (AgentCore Memory) ; null : pas de mémoire."
+  type        = string
+  default     = null
+}

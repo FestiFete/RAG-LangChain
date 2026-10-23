@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -134,11 +134,13 @@ def build_agent(llm: BaseChatModel, tools: list[BaseTool], settings: Settings):
     return builder.compile()
 
 
-def ask(graph, question: str, settings: Settings, config: dict | None = None) -> Answer:
+def ask(graph, question: str, settings: Settings, config: dict | None = None,
+        history: list[BaseMessage] | None = None) -> Answer:
     """Valide la question, exécute l'agent et extrait la réponse, les sources et les outils appelés."""
     question = validate_question(question, settings)
     result = graph.invoke(
-        {"messages": [("human", question)]},
+        # Les échanges précédents de la session (P8.7), puis la question : le premier outil reste imposé par elle.
+        {"messages": [*(history or []), ("human", question)]},
         {**(config or {}), "recursion_limit": settings.max_graph_steps},
     )
     documents, tool_calls, input_tokens, output_tokens = [], [], 0, 0

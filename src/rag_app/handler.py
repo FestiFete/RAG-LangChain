@@ -150,7 +150,7 @@ def handler(event: dict, context) -> dict:
     return response(status, body, headers)
 
 
-def answer(question, request_id: str) -> tuple[int, dict, dict]:
+def answer(question, request_id: str, history: list | None = None) -> tuple[int, dict, dict]:
     """Le cœur commun à la Lambda et au Runtime (P8.5b) : (code HTTP, corps JSON, en-têtes).
 
     `question` est le champ reçu, pas encore validé. 400 requête invalide, 503 + Retry-After service amont
@@ -162,7 +162,8 @@ def answer(question, request_id: str) -> tuple[int, dict, dict]:
         if not isinstance(question, str):
             raise BadRequest("Le champ « question » (texte) est obligatoire.")
         config = tracer.config() if tracer else None
-        result = ask(get_graph(), question, get_settings(), config)  # ask() valide aussi la longueur (couche 4)
+        # ask() valide aussi la longueur (couche 4) ; history : les échanges précédents de la session (Runtime, P8.7)
+        result = ask(get_graph(), question, get_settings(), config, history)
     except BadRequest as exc:  # erreur du visiteur : message explicite
         log("bad_request", request_id=request_id, reason=str(exc))
         return 400, {"error": str(exc), "request_id": request_id}, {}

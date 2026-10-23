@@ -99,6 +99,17 @@ data "aws_iam_policy_document" "permissions" {
     actions   = ["bedrock-agentcore:InvokeGateway"]
     resources = [var.gateway_arn]
   }
+
+  # La mémoire de la conversation (P8.7, ADR-0084) : écrire un échange, relire une session, l'effacer. Rien d'autre
+  # (ni mémoire longue, ni lecture d'autres mémoires).
+  dynamic "statement" {
+    for_each = var.memory_arn == null ? [] : [var.memory_arn]
+    content {
+      sid       = "UseConversationMemory"
+      actions   = ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents", "bedrock-agentcore:DeleteEvent"]
+      resources = [statement.value]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "this" {

@@ -4,6 +4,7 @@ Le navigateur ne peut pas signer en SigV4, et CloudFront ne sait pas signer pour
 identité AWS (son rôle), le seul que le Runtime accepte. Il garde le contrat public de l'ancienne Lambda :
 
     POST /api/ask      {"question": "..."}  →  200 {"answer", "sources", "request_id"}
+    POST /api/forget   (x-session-id)       →  200 {"forgotten": <n>, "request_id"}   « Nouvelle conversation » (P8.7)
     GET  /api/health                        →  200 {"status": "ok"}
     erreurs : 400, 503 + Retry-After, 500 {"error", "request_id"} (ADR-0064)
 
@@ -93,13 +94,21 @@ def session_id(event: dict) -> str:
     return sent if SESSION_ID.fullmatch(sent) else f"bff-{uuid.uuid4().hex}"
 
 
-def ask_runtime(question: str, session: str) -> dict:
+def call_runtime(payload: dict, session: str) -> dict:
     """InvokeAgentRuntime sur l'endpoint « live » ; renvoie l'enveloppe {"status", …} du Runtime (ADR-0081)."""
     reply = get_client().invoke_agent_runtime(
         agentRuntimeArn=os.environ["RAG_RUNTIME_ARN"], qualifier=os.environ.get("RAG_RUNTIME_QUALIFIER", "live"),
         runtimeSessionId=session, contentType="application/json", accept="application/json",
-        payload=json.dumps({"question": question}).encode())
+        payload=json.dumps(payload).encode())
     return json.loads(reply["response"].read())
+
+
+def page_session(event: dict) -> str:
+    """Pour effacer, il faut LA session de la page : sans elle, il n'y a rien à effacer."""
+    sent = (event.get("headers") or {}).get(SESSION_HEADER, "")
+    if not SESSION_ID.fullmatch(sent):
+        raise BadRequest("L'identifiant de session (x-session-id) est absent ou invalide.")
+    return sent
 
 
 def handler(event: dict, context) -> dict:
@@ -109,15 +118,19 @@ def handler(event: dict, context) -> dict:
 
     if path == "/api/health":
         return response(200, {"status": "ok"}) if method == "GET" else error(405, "Méthode non autorisée.", request_id)
-    if path != "/api/ask":
+    if path not in ("/api/ask", "/api/forget"):
         return error(404, "Ressource introuvable.", request_id)
     if method != "POST":
         return error(405, "Méthode non autorisée.", request_id)
 
     start = time.time()
+    question = ""
     try:
-        question = parse_question(event)
-        envelope = ask_runtime(question, session_id(event))
+        if path == "/api/forget":
+            envelope = call_runtime({"action": "forget"}, page_session(event))
+        else:
+            question = parse_question(event)
+            envelope = call_runtime({"question": question}, session_id(event))
     except BadRequest as exc:
         logger.info("bad_request", extra={"request_id": request_id, "reason": str(exc)})
         return error(400, str(exc), request_id)
@@ -146,7 +159,9 @@ def handler(event: dict, context) -> dict:
     # Un événement par issue, nommé comme ceux de l'ancienne Lambda : « answered » ne compte que les réponses.
     fields = {"request_id": request_id, "runtime_request_id": runtime_request_id, "status": status,
               "latency_ms": round((time.time() - start) * 1000), "question_chars": len(question)}  # jamais le contenu
-    if status == 200:
+    if status == 200 and path == "/api/forget":
+        logger.info("forgotten", extra={**fields, "events": envelope.get("forgotten")})
+    elif status == 200:
         logger.info("answered", extra=fields)
     elif status == 400:
         logger.info("bad_request", extra={**fields, "reason": envelope.get("error")})

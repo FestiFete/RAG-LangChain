@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     # Sur le Runtime, l'identité est celle de son rôle (rag-<env>-runtime).
     gateway_role_arn: str | None = None
 
+    # --- Mémoire courte de la conversation (P8.7, ADR-0084) : AgentCore Memory, Runtime seulement ---
+    memory_id: str | None = None  # /rag/<env>/agent/memory-id ; absent : pas de mémoire (Lambda, tests)
+    memory_window_s: int = 3600  # l'agent ne relit que la dernière heure de la session
+    memory_max_turns: int = 5  # au plus 5 échanges relus
+
     # --- Corpus ---
     pdf_path: str = "data/constitution.pdf"
 

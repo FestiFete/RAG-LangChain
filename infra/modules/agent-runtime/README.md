@@ -55,6 +55,7 @@ No modules.
 | <a name="input_idle_session_timeout_s"></a> [idle\_session\_timeout\_s](#input\_idle\_session\_timeout\_s) | Arrêt d'une session inactive, en secondes (60 à 28 800 ; 900 par défaut chez AWS). | `number` | `300` | no |
 | <a name="input_image_uri"></a> [image\_uri](#input\_image\_uri) | Image du conteneur, par empreinte (<dépôt>@sha256:…), ARM64. | `string` | n/a | yes |
 | <a name="input_max_lifetime_s"></a> [max\_lifetime\_s](#input\_max\_lifetime\_s) | Durée de vie maximale d'une session, en secondes (60 à 28 800 ; au moins le délai d'inactivité). | `number` | `3600` | no |
+| <a name="input_memory_arn"></a> [memory\_arn](#input\_memory\_arn) | ARN de la mémoire de la conversation (AgentCore Memory) ; null : pas de mémoire. | `string` | `null` | no |
 | <a name="input_name"></a> [name](#input\_name) | Nom du Runtime (lettres, chiffres et « \_ », 48 au plus). Préfixe de son identifiant et de ses journaux. | `string` | n/a | yes |
 | <a name="input_permissions_boundary_arn"></a> [permissions\_boundary\_arn](#input\_permissions\_boundary\_arn) | Limite de permissions du rôle (ADR-0060). | `string` | n/a | yes |
 | <a name="input_repository_arn"></a> [repository\_arn](#input\_repository\_arn) | ARN du dépôt ECR : le seul que le rôle peut lire. | `string` | n/a | yes |
