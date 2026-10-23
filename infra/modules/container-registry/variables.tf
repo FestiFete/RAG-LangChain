@@ -26,12 +26,13 @@ variable "untagged_expiry_days" {
 }
 
 variable "lambda_source_arn_patterns" {
-  description = "Motifs d'ARN des fonctions Lambda autorisées à télécharger les images (ex. arn:aws:lambda:eu-west-3:123456789012:function:rag-*)."
+  description = "Motifs d'ARN des fonctions Lambda autorisées à télécharger les images (ex. arn:aws:lambda:eu-west-3:123456789012:function:rag-*). Vide : pas de politique de dépôt (un Runtime AgentCore tire l'image avec son propre rôle, ADR-0080)."
   type        = list(string)
+  default     = []
 
   validation {
-    condition     = length(var.lambda_source_arn_patterns) > 0 && alltrue([for p in var.lambda_source_arn_patterns : startswith(p, "arn:aws:lambda:")])
-    error_message = "Au moins un motif, chacun commençant par « arn:aws:lambda: »."
+    condition     = alltrue([for p in var.lambda_source_arn_patterns : startswith(p, "arn:aws:lambda:")])
+    error_message = "Chaque motif commence par « arn:aws:lambda: »."
   }
 }
 

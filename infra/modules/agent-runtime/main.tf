@@ -1,0 +1,159 @@
+# L'agent sur AgentCore Runtime (P8.5c, ADR-0080) : une microVM par session, qui exécute notre image ARM64.
+#
+#   appelant (SigV4) ──► endpoint « live » ──► version N du Runtime ──► conteneur (rôle d'exécution)
+#                                                                         ├─► Bedrock (profils « eu. »)
+#                                                                         └─► Gateway (InvokeGateway, SigV4)
+#
+# Chaque modification du Runtime crée une VERSION immuable. L'endpoint DEFAULT (créé par AgentCore) suit toujours
+# la dernière ; l'endpoint « live » désigne une version précise : on revient en arrière en le repointant, comme
+# l'alias « live » de la Lambda (ADR-0065).
+
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+locals {
+  account_id = data.aws_caller_identity.current.account_id
+  region     = data.aws_region.current.region
+  # Le Runtime nomme ses groupes de journaux « <identifiant>-<endpoint> », l'identifiant étant « <nom>-<suffixe> ».
+  log_groups = "arn:aws:logs:${local.region}:${local.account_id}:log-group:/aws/bedrock-agentcore/runtimes/${var.name}-*"
+}
+
+# --- Rôle d'exécution ------------------------------------------------------------------------------------------
+data "aws_iam_policy_document" "assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["bedrock-agentcore.amazonaws.com"]
+    }
+
+    # Confused deputy : seul un Runtime de CE compte, et de CE nom, peut endosser le rôle.
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:bedrock-agentcore:${local.region}:${local.account_id}:runtime/${var.name}-*"]
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name                 = var.role_name
+  description          = "Rôle d'exécution du Runtime ${var.name} : son image, ses journaux, Bedrock (profils eu.) et la Gateway"
+  assume_role_policy   = data.aws_iam_policy_document.assume.json
+  permissions_boundary = var.permissions_boundary_arn # même plafond que les autres rôles du projet (ADR-0060)
+}
+
+data "aws_iam_policy_document" "permissions" {
+  # L'image : seulement CE dépôt. Le jeton ECR n'a pas de ressource (« * » imposé par AWS).
+  statement {
+    sid       = "PullOwnImage"
+    actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    resources = [var.repository_arn]
+  }
+  statement {
+    sid       = "GetRegistryToken"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  # Les journaux (sortie standard du conteneur) : le Runtime crée lui-même ses groupes, puis y écrit.
+  statement {
+    sid       = "CreateOwnLogGroups"
+    actions   = ["logs:CreateLogGroup", "logs:DescribeLogStreams"]
+    resources = [local.log_groups]
+  }
+  statement {
+    sid       = "WriteOwnLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${local.log_groups}:log-stream:*"]
+  }
+
+  # Converse passe par un profil d'inférence (eu.…), qui route vers le modèle dans une région d'Europe :
+  # le droit sur le modèle n'existe QUE par l'un de nos profils (même règle que la Lambda, ADR-0030).
+  statement {
+    sid       = "InvokeViaInferenceProfiles"
+    actions   = ["bedrock:InvokeModel"]
+    resources = var.bedrock_inference_profile_arns
+  }
+  statement {
+    sid       = "InvokeFoundationModelsOnlyThroughProfiles"
+    actions   = ["bedrock:InvokeModel"]
+    resources = var.bedrock_foundation_model_arns
+
+    condition {
+      test     = "StringLike"
+      variable = "bedrock:InferenceProfileArn"
+      values   = var.bedrock_inference_profile_arns
+    }
+  }
+
+  # Les outils : CETTE Gateway, qui accepte d'avance le rôle (politique de ressource, ADR-0075 ; Cedar, ADR-0076).
+  statement {
+    sid       = "InvokeToolsGateway"
+    actions   = ["bedrock-agentcore:InvokeGateway"]
+    resources = [var.gateway_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "this" {
+  name   = "runtime"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.permissions.json
+}
+
+# IAM est à cohérence différée (constaté deux fois, ADR-0074 et ADR-0076) : AgentCore vérifie le rôle à la création.
+resource "time_sleep" "role_propagation" {
+  create_duration = "20s"
+
+  triggers = {
+    role_arn = aws_iam_role.this.arn
+    policy   = aws_iam_role_policy.this.policy
+  }
+}
+
+# --- Runtime ---------------------------------------------------------------------------------------------------
+resource "aws_bedrockagentcore_agent_runtime" "this" {
+  agent_runtime_name = var.name
+  description        = var.description
+  role_arn           = aws_iam_role.this.arn
+
+  agent_runtime_artifact {
+    container_configuration {
+      container_uri = var.image_uri # par EMPREINTE : la version du Runtime désigne des octets précis
+    }
+  }
+
+  # PUBLIC : le conteneur sort sur Internet (Bedrock, Gateway) sans VPC ni NAT (~32 $/mois écartés, ADR-0070).
+  network_configuration {
+    network_mode = "PUBLIC"
+  }
+
+  protocol_configuration {
+    server_protocol = "HTTP" # /ping et /invocations (ADR-0079)
+  }
+
+  # Une session inactive est arrêtée vite : la microVM est facturée tant qu'elle vit, et démarre en ~1 s.
+  lifecycle_configuration {
+    idle_runtime_session_timeout = var.idle_session_timeout_s
+    max_lifetime                 = var.max_lifetime_s
+  }
+
+  environment_variables = var.environment_variables
+
+  depends_on = [time_sleep.role_propagation]
+}
+
+# --- Endpoint « live » -----------------------------------------------------------------------------------------
+# Par défaut, la dernière version ; endpoint_version fixe une version précise (retour arrière).
+resource "aws_bedrockagentcore_agent_runtime_endpoint" "live" {
+  name                  = var.endpoint_name
+  agent_runtime_id      = aws_bedrockagentcore_agent_runtime.this.agent_runtime_id
+  agent_runtime_version = coalesce(var.endpoint_version, aws_bedrockagentcore_agent_runtime.this.agent_runtime_version)
+  description           = "Version servie au public (retour arrière : endpoint_version)"
+}

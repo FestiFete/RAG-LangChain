@@ -85,3 +85,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0077](0077-redaction-des-politiques-en-langage-naturel.md) | La rédaction des politiques en langage naturel : un brouillon, pas une source | Accepté (précise ADR-0076) | Migration AgentCore (P8.4) |
 | [ADR-0078](0078-outils-de-l-agent-decouverts-dans-la-gateway.md) | Les outils de l'agent, découverts dans la Gateway (client MCP maison) | Accepté (précise ADR-0070, ADR-0064, ADR-0076) | Migration AgentCore (P8.5a) |
 | [ADR-0079](0079-contrat-http-du-runtime.md) | Le contrat HTTP du Runtime : le SDK bedrock-agentcore, un cœur commun avec la Lambda | Accepté (précise ADR-0070, ADR-0064, ADR-0078) | Migration AgentCore (P8.5b) |
+| [ADR-0080](0080-l-agent-sur-agentcore-runtime.md) | L'agent sur AgentCore Runtime : dépôt, rôle, Runtime et endpoint « live » | Accepté (précise ADR-0070, ADR-0075, ADR-0076, ADR-0079) | Migration AgentCore (P8.5c) |

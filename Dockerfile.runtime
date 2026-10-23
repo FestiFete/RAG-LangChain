@@ -39,6 +39,7 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     DOCKER_CONTAINER=1
 
-USER agent
+# Utilisateur NUMÉRIQUE : un nom peut faire échouer le montage de l'image par le Runtime (« Failed to mount overlay »).
+USER 10001
 EXPOSE 8080
 CMD ["python", "-m", "rag_app.runtime"]

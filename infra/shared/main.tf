@@ -16,15 +16,47 @@ module "registry" {
   lambda_source_arn_patterns = ["arn:aws:lambda:${var.region}:${local.account_id}:function:${var.project}-*"]
 }
 
+# Les images de l'agent sur AgentCore Runtime (P8.5c, ADR-0080) : un dépôt à part, mêmes règles (étiquettes
+# immuables, analyse à l'envoi, chiffrement KMS). Pas de politique de dépôt : chaque Runtime tire l'image avec
+# son propre rôle, qui n'a le droit de lire QUE ce dépôt.
+module "agent_registry" {
+  source = "../modules/container-registry"
+
+  repository_name = "${var.project}-agent"
+  max_image_count = var.max_image_count
+}
+
 # --- CI/CD : GitHub Actions par OIDC, sans clé stockée (ADR-0029, ADR-0056) ----------------------------------
 # Plafond des rôles du projet créés par la CI (ADR-0060) : exactement les besoins des Lambda (agent, outils), de la
-# Gateway et de ses appelants, rien d'autre.
+# Gateway et de ses appelants, et du Runtime de l'agent, rien d'autre.
 # Les politiques de chaque rôle restreignent ensuite aux ressources précises (journal, index, profils…).
 data "aws_iam_policy_document" "workload_boundary" {
   statement {
     sid       = "WriteOwnLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["arn:aws:logs:*:${local.account_id}:log-group:/aws/lambda/${var.project}-*"]
+  }
+
+  # Un Runtime AgentCore crée lui-même ses groupes de journaux, puis y écrit (P8.5c, ADR-0080). Les Runtimes
+  # s'écrivent avec « _ » (rag_dev_agent-<suffixe>).
+  statement {
+    sid = "RuntimeOwnLogs"
+    actions = [
+      "logs:CreateLogGroup", "logs:DescribeLogStreams", "logs:CreateLogStream", "logs:PutLogEvents",
+    ]
+    resources = ["arn:aws:logs:*:${local.account_id}:log-group:/aws/bedrock-agentcore/runtimes/${var.project}_*"]
+  }
+
+  # Le Runtime tire son image avec son propre rôle : les dépôts du projet seulement (le jeton n'a pas de ressource).
+  statement {
+    sid       = "PullProjectImages"
+    actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    resources = ["arn:aws:ecr:*:${local.account_id}:repository/${var.project}-*"]
+  }
+  statement {
+    sid       = "GetRegistryToken"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
   }
 
   statement {
@@ -113,6 +145,20 @@ module "ci_contract" {
   component   = "ci"
   description = "Contrat de la couche shared"
   values      = local.ci_contract
+}
+
+module "agent_registry_contract" {
+  source = "../modules/contract-publish"
+
+  project     = var.project
+  scope       = "shared"
+  component   = "agent-registry"
+  description = "Contrat de la couche shared"
+  values = {
+    "repository-name" = module.agent_registry.repository_name
+    "repository-url"  = module.agent_registry.repository_url
+    "repository-arn"  = module.agent_registry.repository_arn
+  }
 }
 
 module "registry_contract" {
