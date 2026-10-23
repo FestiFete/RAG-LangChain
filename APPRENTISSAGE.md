@@ -5032,4 +5032,59 @@ docker stop rag-agent
 
 ---
 
-*Suite : P8.5c — dépôt d'images, rôle `rag-dev-runtime`, et le Runtime lui-même, en Terraform.*
+*Suite : P8.5c, ci-dessous.*
+
+## 69. P8.5c — L'agent sur AgentCore Runtime : la chaîne d'identité, pour de vrai
+
+Depuis P8.3, la Gateway attendait un rôle qui n'existait pas : `rag-dev-runtime`. Il existe maintenant, et c'est le rôle d'**exécution** d'un Runtime AgentCore : une microVM par session, qui exécute notre image ARM64.
+
+```text
+invoke_runtime.py ─SigV4─► endpoint « live » ─► Runtime rag_dev_agent (version 1, image @sha256)
+                                                   │ rôle rag-dev-runtime
+                                                   ├─► Bedrock (profil eu.)      🔒 suspendu
+                                                   └─► Gateway ─► IAM ✓ ─► Cedar ✓ ─► Lambda ─► S3 Vectors
+```
+
+### Déployer
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/shared apply
+scripts/push-image.sh runtime
+terraform -chdir=infra/envs/dev/agent apply
+uv run python scripts/invoke_runtime.py dev "Que dit l'article 89 ?"
+```
+
+L'image est désignée par le SHA du commit dans `infra/envs/dev/agent/terraform.tfvars`, résolue en **empreinte** : chaque version du Runtime désigne des octets précis.
+
+### Versions et endpoints
+
+Chaque modification du Runtime crée une **version** immuable (`1`, `2`…). Un **endpoint** désigne une version :
+
+| Endpoint | Créé par | Pointe vers |
+|---|---|---|
+| `DEFAULT` | AgentCore | toujours la dernière version |
+| `live` | nous (Terraform) | la dernière, ou une version choisie : `-var endpoint_version=1` pour revenir en arrière |
+
+C'est l'alias `live` de la Lambda (ADR-0065), transposé.
+
+### Ce qu'on a observé
+
+| Question | Réponse |
+|---|---|
+| Le rôle du Runtime passe-t-il la Gateway, sans rien retoucher ? | **Oui** : Cedar compte une `AllowDecisions`. La politique de ressource (`aws:PrincipalArn`) et Cedar (`IamEntity` = ARN STS du rôle) avaient été écrites pour un rôle qui n'existait pas encore |
+| MMDSv2, exigé par AWS mais inconnu de Terraform ? | activé d'office (`requireMMDSV2: true`) |
+| Que devient notre 503 + Retry-After ? | **424 `RuntimeClientError`** « Received error (503) from runtime » : le code survit dans le message, le corps et `Retry-After` sont perdus |
+| Combien de temps ? | 7,7 s vu de l'appelant, 2,2 s dans le conteneur : ~5 s de démarrage à froid |
+
+> **Pièges :**
+> 1. Le Runtime **enveloppe** les erreurs du conteneur : tout code 4xx ou 5xx devient un 424. Un code HTTP soigneusement choisi dans le conteneur ne traverse pas ; seul un 200 transporte un corps jusqu'à l'appelant.
+> 2. Le Runtime crée lui-même ses groupes de journaux (`…/runtimes/<id>-DEFAULT`, `…-live`), **sans durée de conservation** : ils grossissent indéfiniment si personne ne la règle.
+> 3. Le nom d'un Runtime n'accepte que lettres, chiffres et `_` (`rag_dev_agent`), alors qu'un rôle IAM accepte `-` (`rag-dev-runtime`) : deux conventions dans les mêmes motifs d'ARN.
+> 4. L'identifiant de session : 33 caractères au moins. Un `uuid4()` seul (32 caractères hexadécimaux) ne suffit pas.
+
+> **Exercice :** relance `invoke_runtime.py` deux fois avec la **même** session (`--session essai-…`, recopiée de la première sortie), puis une fois sans. Compare les durées : laquelle paie le démarrage à froid ? Puis retrouve tes trois `request_id` dans le groupe de journaux `…-live` : combien de flux `[runtime-logs]` différents ont servi ?
+
+---
+
+*Suite : P8.6 — le BFF devant le Runtime, et la bascule de la page publique.*
