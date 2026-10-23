@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Image de l'agent sur AgentCore Runtime (P8.5b, ADR-0079) : un serveur HTTP sur le port 8080 (/ping, /invocations),
-# ARM64 comme l'exige le Runtime. Même code et mêmes dépendances que la Lambda, plus le groupe « runtime » (SDK).
+# ARM64 comme l'exige le Runtime. Même code et mêmes dépendances que la Lambda, plus le groupe « runtime » (SDK, ADOT).
 #
 #   docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.runtime -t rag-agent:local .
 #
@@ -42,4 +42,6 @@ ENV PATH="/opt/venv/bin:${PATH}" \
 # Utilisateur NUMÉRIQUE : un nom peut faire échouer le montage de l'image par le Runtime (« Failed to mount overlay »).
 USER 10001
 EXPOSE 8080
-CMD ["python", "-m", "rag_app.runtime"]
+# opentelemetry-instrument (ADOT, P8.8, ADR-0085) : instrumente LangGraph, Bedrock et les appels AWS avant de lancer
+# le serveur ; AgentCore fournit la destination des traces par des variables d'environnement.
+CMD ["opentelemetry-instrument", "python", "-m", "rag_app.runtime"]

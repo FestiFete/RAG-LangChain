@@ -74,6 +74,16 @@ data "aws_iam_policy_document" "permissions" {
     resources = ["${local.log_groups}:log-stream:*"]
   }
 
+  # Les traces de l'agent (P8.8, ADR-0085) : ADOT les envoie à X-Ray (OTLP), qui les range dans aws/spans
+  # (Transaction Search). Ces actions n'ont pas de ressource (« * » imposé par AWS).
+  statement {
+    sid = "WriteTraces"
+    actions = [
+      "xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules", "xray:GetSamplingTargets",
+    ]
+    resources = ["*"]
+  }
+
   # Converse passe par un profil d'inférence (eu.…), qui route vers le modèle dans une région d'Europe :
   # le droit sur le modèle n'existe QUE par l'un de nos profils (même règle que la Lambda, ADR-0030).
   statement {
@@ -195,4 +205,28 @@ data "aws_iam_policy_document" "resource" {
 resource "aws_bedrockagentcore_resource_policy" "this" {
   resource_arn = aws_bedrockagentcore_agent_runtime.this.agent_runtime_arn
   policy       = data.aws_iam_policy_document.resource.json
+}
+
+# --- Conservation des journaux (P8.8, ADR-0085) ------------------------------------------------------------------
+# AgentCore crée lui-même un groupe par endpoint (« <identifiant>-DEFAULT », « <identifiant>-live »), une seconde
+# après le Runtime et l'endpoint (constaté) : Terraform ne peut ni le créer avant (l'identifiant n'est connu
+# qu'après), ni l'adopter. Sans rien faire, AWS garde tout indéfiniment. On fixe donc la conservation juste après,
+# par l'API, en réessayant le temps que le groupe apparaisse. Commande idempotente : la rejouer ne change rien.
+resource "terraform_data" "log_retention" {
+  for_each = toset(["DEFAULT", var.endpoint_name])
+
+  triggers_replace = [aws_bedrockagentcore_agent_runtime.this.agent_runtime_id, var.log_retention_days]
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      for attempt in 1 2 3 4 5 6; do
+        aws logs put-retention-policy --region ${local.region} --retention-in-days ${var.log_retention_days} \
+          --log-group-name "/aws/bedrock-agentcore/runtimes/${aws_bedrockagentcore_agent_runtime.this.agent_runtime_id}-${each.key}" && exit 0
+        sleep 10
+      done
+      exit 1
+    EOT
+  }
+
+  depends_on = [aws_bedrockagentcore_agent_runtime_endpoint.live]
 }

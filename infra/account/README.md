@@ -25,22 +25,29 @@
 
 | Name | Type |
 | ---- | ---- |
+| [aws_cloudwatch_log_resource_policy.xray_spans](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_resource_policy) | resource |
 | [aws_sns_topic.budget](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic) | resource |
 | [aws_sns_topic_policy.budget](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic_policy) | resource |
 | [aws_sns_topic_subscription.email](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic_subscription) | resource |
+| [aws_xray_indexing_rule.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/xray_indexing_rule) | resource |
+| [aws_xray_trace_segment_destination.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/xray_trace_segment_destination) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.budget_topic](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.xray_spans](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
 | [aws_ssm_parameter.alert_email](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter) | data source |
-| [aws_ssm_parameter.api_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter) | data source |
+| [aws_ssm_parameters_by_path.contracts](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameters_by_path) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_environments"></a> [environments](#input\_environments) | Environnements dont la Lambda est protégée par le coupe-circuit (leur contrat /<projet>/<env>/api/role-name doit exister). | `list(string)` | <pre>[<br/>  "dev",<br/>  "prod"<br/>]</pre> | no |
-| <a name="input_monthly_budget_usd"></a> [monthly\_budget\_usd](#input\_monthly\_budget\_usd) | Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour la Lambda de chaque environnement (ADR-0054). | `number` | `20` | no |
+| <a name="input_bedrock_components"></a> [bedrock\_components](#input\_bedrock\_components) | Couches dont le rôle appelle Bedrock : api (ancienne Lambda), agent (AgentCore Runtime), tools (embeddings de la recherche). | `list(string)` | <pre>[<br/>  "api",<br/>  "agent",<br/>  "tools"<br/>]</pre> | no |
+| <a name="input_environments"></a> [environments](#input\_environments) | Environnements dont les rôles qui appellent Bedrock sont protégés par le coupe-circuit (contrats /<projet>/<env>/<composant>/role-name, voir bedrock\_components). | `list(string)` | <pre>[<br/>  "dev",<br/>  "prod"<br/>]</pre> | no |
+| <a name="input_monthly_budget_usd"></a> [monthly\_budget\_usd](#input\_monthly\_budget\_usd) | Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour les rôles protégés de chaque environnement (ADR-0054). | `number` | `20` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom du projet, préfixe des ressources. | `string` | `"rag"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région AWS principale. | `string` | `"eu-west-3"` | no |
+| <a name="input_trace_indexing_percent"></a> [trace\_indexing\_percent](#input\_trace\_indexing\_percent) | Part des traces indexées pour la recherche (X-Ray trace summaries) ; 1 % est gratuit. | `number` | `1` | no |
 
 ## Outputs
 

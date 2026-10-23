@@ -50,6 +50,28 @@ locals {
   foundation_model_arns = ["arn:aws:bedrock:eu-*::foundation-model/${trimprefix(var.llm_model, "eu.")}"]
 }
 
+# --- Traces de l'agent : ADOT dans l'image (opentelemetry-instrument), réglé ici (P8.8, ADR-0085) -------------
+# ADOT décrit chaque étape (graphe, modèle, outil) ; AgentCore fournit le reste de la configuration (destination,
+# groupe de journaux). Le CONTENU des conversations (question, extraits, réponse, arguments des outils) y figure
+# toujours : en prod, il est remplacé par « REDACTED » DANS le conteneur, avant tout envoi.
+locals {
+  tracing = merge(
+    {
+      OTEL_METRICS_EXPORTER = "none" # métriques EMF d'ADOT : 0,30 $ chacune par mois ; celles d'AgentCore sont gratuites
+      # Nos journaux JSON sortent déjà sur la sortie standard : une copie OTLP doublerait les métriques des filtres.
+      OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED = "false"
+    },
+    var.trace_content ? {} : {
+      AWS_REDACT_SPAN_ATTRIBUTES = join(",", [
+        "gen_ai.input.messages", "gen_ai.output.messages", "gen_ai.system_instructions",
+        "gen_ai.tool.call.arguments", "gen_ai.tool.call.result", "gen_ai.tool.description",
+      ])
+      OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT = "false" # appels Bedrock vus par botocore
+      AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT               = "true"  # rien ne quitte les traces vers les journaux
+    },
+  )
+}
+
 # --- Mémoire courte de la conversation (P8.7, ADR-0084) ------------------------------------------------------
 # Des ÉVÉNEMENTS (question, réponse) par session, sans stratégie d'extraction : pas de mémoire longue. AWS les garde
 # 7 jours au moins (minimum du service) ; l'agent ne relit que la dernière heure ; « Nouvelle conversation » les
@@ -82,7 +104,8 @@ module "runtime" {
 
   # Configuration 12-factor du paquet (rag_app.config, préfixe RAG_). Pas de base vectorielle ni d'embedding :
   # les outils sont dans la Gateway (ADR-0078). Pas de LangFuse : hors de la prod AgentCore (ADR-0070).
-  environment_variables = {
+  # Plus les réglages des traces (ADOT, P8.8, ADR-0085).
+  environment_variables = merge(local.tracing, {
     RAG_MODEL_PROVIDER     = "bedrock"
     RAG_LLM_MODEL          = var.llm_model
     RAG_AWS_REGION         = var.region
@@ -93,7 +116,7 @@ module "runtime" {
     RAG_MAX_GRAPH_STEPS    = "10"
     RAG_LANGFUSE_ENABLED   = "false"
     RAG_MEMORY_ID          = aws_bedrockagentcore_memory.conversation.id
-  }
+  })
 }
 
 # --- Contrat publié pour le BFF (P8.6) et les scripts ----------------------------------------------
@@ -110,6 +133,7 @@ module "contract" {
     "endpoint-name" = module.runtime.endpoint_name
     "endpoint-arn"  = module.runtime.endpoint_arn
     "role-name"     = module.runtime.role_name
+    "log-group"     = module.runtime.log_group_name
     "memory-id"     = aws_bedrockagentcore_memory.conversation.id
   }
 }

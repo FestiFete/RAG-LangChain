@@ -99,3 +99,9 @@ variable "memory_arn" {
   type        = string
   default     = null
 }
+
+variable "log_retention_days" {
+  description = "Conservation des journaux du Runtime (sortie du conteneur, journaux OTLP), en jours."
+  type        = number
+  default     = 14
+}

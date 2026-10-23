@@ -55,6 +55,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }} # téléchargement des greffons tflint sans limite de débit
         run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
+      # Le traçage LangFuse de l'ancienne Lambda : son groupe est incompatible avec « runtime », installé par défaut,
+      # donc ses tests sont ignorés ci-dessus et rejoués ici, dans l'environnement de la Lambda (ADR-0085).
+      - name: Tests du traçage LangFuse (environnement de la Lambda)
+        run: uv run --frozen --no-default-groups --group dev --group langfuse pytest -q tests/test_tracing.py
 
   plan:
     name: Plan ${{ matrix.layer }}

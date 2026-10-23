@@ -23,6 +23,7 @@ Local, sans conteneur :
 """
 
 import logging
+import os
 
 from bedrock_agentcore.runtime import BedrockAgentCoreApp, BedrockAgentCoreContext
 
@@ -31,6 +32,7 @@ from rag_app.handler import answer, configure_local_logging
 from rag_app.memory import build_memory
 
 app = BedrockAgentCoreApp()
+TRACING_PREFIXES = ("OTEL_", "AGENT_OBSERVABILITY", "AWS_REDACT", "AWS_GENAI", "UNIFIED_TRACES")
 logger = logging.getLogger("rag_app")
 _memory = False  # False = pas encore construite ; None = pas de mémoire (RAG_MEMORY_ID absent)
 
@@ -82,8 +84,15 @@ def invoke(payload) -> dict:
     return envelope  # le SDK le sérialise en JSON, HTTP 200
 
 
+def tracing_variables() -> list[str]:
+    """Les NOMS (jamais les valeurs) des variables qui règlent les traces, vues du processus : celles d'AgentCore, les
+    nôtres (couche agent) et les valeurs par défaut d'ADOT, posées avant le démarrage (P8.8)."""
+    return sorted(name for name in os.environ if name.startswith(TRACING_PREFIXES))
+
+
 if __name__ == "__main__":
     configure_local_logging()  # journaux JSON sur la sortie d'erreur : le Runtime les envoie à CloudWatch
     # Le SDK a son propre gestionnaire (JSON, avec requestId) : sans cela, chaque ligne sortirait deux fois.
     logging.getLogger("bedrock_agentcore").propagate = False
+    logger.info("tracing_configured", extra={"variables": tracing_variables()})
     app.run(port=8080)

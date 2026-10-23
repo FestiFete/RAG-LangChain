@@ -8,7 +8,6 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "langchain-aws>=1.9.0",
     "langchain-core>=1.6.10",
-    "langfuse>=5.0.1",  # traçage sans contenu (ADR-0055) : entré en production avec le code qui l'importe
     "langgraph>=1.2.15",
     "pydantic-settings>=2.16.0",
 ]
@@ -30,13 +29,24 @@ lab = [
 dev = [
     "pytest>=9.1.1",
 ]
+# Traçage LangFuse sans contenu (ADR-0055) : l'image de l'ancienne Lambda et les scripts du laboratoire
+# (observability.py, experiment.py, upload_dataset.py). Incompatible avec le groupe « runtime » (OpenTelemetry
+# 1.45+ contre 1.44 exactement pour ADOT, ADR-0085) : jusqu'à P8.14, on le choisit explicitement, par exemple
+#   uv run --no-group runtime --group langfuse python experiment.py
+langfuse = [
+    "langfuse>=5.0.1",
+]
 # Serveur AgentCore Runtime (/ping, /invocations) : dans l'image du Runtime seulement (Dockerfile.runtime, ADR-0079)
 runtime = [
+    # Traces OpenTelemetry vers AgentCore Observability (P8.8, ADR-0085) : LangGraph, Bedrock, outils
+    "aws-opentelemetry-distro>=0.21.0,<1",
     "bedrock-agentcore>=1.24.2",
 ]
 
 [tool.uv]
 default-groups = ["dev", "local", "lab", "runtime"]  # `uv sync` / `uv run` en local et en CI : tout ; les images : rien de tout ça
+# Deux environnements possibles : l'agent sur AgentCore (ADOT) OU l'ancienne Lambda (LangFuse), jamais les deux.
+conflicts = [[{ group = "runtime" }, { group = "langfuse" }]]
 
 # Le code de production est un paquet installable : src/rag_app/ (les scripts à la racine restent le laboratoire)
 [build-system]

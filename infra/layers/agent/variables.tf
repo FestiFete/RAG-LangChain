@@ -40,3 +40,9 @@ variable "endpoint_version" {
   type        = string
   default     = null
 }
+
+variable "trace_content" {
+  description = "Garder le contenu des conversations dans les traces (dev : comprendre, évaluer) ; false : masqué avant l'envoi (prod, ADR-0085)."
+  type        = bool
+  default     = false
+}

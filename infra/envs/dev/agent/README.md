@@ -44,6 +44,7 @@ No resources.
 | <a name="input_image_tag"></a> [image\_tag](#input\_image\_tag) | Étiquette de l'image du Runtime (SHA du commit, scripts/push-image.sh runtime). Résolue en empreinte. | `string` | n/a | yes |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région AWS (ADR-0030). | `string` | `"eu-west-3"` | no |
+| <a name="input_trace_content"></a> [trace\_content](#input\_trace\_content) | Garder le contenu des conversations dans les traces ; false : masqué avant l'envoi (ADR-0085). | `bool` | `false` | no |
 
 ## Outputs
 

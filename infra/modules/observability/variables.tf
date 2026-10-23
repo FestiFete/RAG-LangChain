@@ -19,6 +19,12 @@ variable "log_group_name" {
   type        = string
 }
 
+variable "agent_log_group_name" {
+  description = "Groupe de journaux JSON de l'agent s'il est séparé de la fonction (AgentCore Runtime, P8.8) : source des refus et des tokens. null : ceux de la fonction."
+  type        = string
+  default     = null
+}
+
 variable "function_timeout_seconds" {
   description = "Timeout de la fonction : l'alarme de latence se déclenche avant de l'atteindre."
   type        = number

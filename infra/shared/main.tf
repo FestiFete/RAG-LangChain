@@ -47,6 +47,15 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["arn:aws:logs:*:${local.account_id}:log-group:/aws/bedrock-agentcore/runtimes/${var.project}_*"]
   }
 
+  # Le Runtime envoie ses traces à X-Ray (P8.8, ADR-0085) ; ces actions n'ont pas de ressource.
+  statement {
+    sid = "WriteTraces"
+    actions = [
+      "xray:PutTraceSegments", "xray:PutTelemetryRecords", "xray:GetSamplingRules", "xray:GetSamplingTargets",
+    ]
+    resources = ["*"]
+  }
+
   # Le Runtime tire son image avec son propre rôle : les dépôts du projet seulement (le jeton n'a pas de ressource).
   statement {
     sid       = "PullProjectImages"

@@ -18,6 +18,7 @@ profils `eu.`, la Gateway), le Runtime (image par empreinte, réseau public, ses
 | Name | Version |
 | ---- | ------- |
 | <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
+| <a name="provider_terraform"></a> [terraform](#provider\_terraform) | n/a |
 | <a name="provider_time"></a> [time](#provider\_time) | 0.14.2 |
 
 ## Modules
@@ -33,6 +34,7 @@ No modules.
 | [aws_bedrockagentcore_resource_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrockagentcore_resource_policy) | resource |
 | [aws_iam_role.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
+| [terraform_data.log_retention](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 | [time_sleep.role_propagation](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/sleep) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.assume](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
@@ -54,6 +56,7 @@ No modules.
 | <a name="input_gateway_arn"></a> [gateway\_arn](#input\_gateway\_arn) | ARN de la Gateway d'outils : la seule que le rôle peut appeler. | `string` | n/a | yes |
 | <a name="input_idle_session_timeout_s"></a> [idle\_session\_timeout\_s](#input\_idle\_session\_timeout\_s) | Arrêt d'une session inactive, en secondes (60 à 28 800 ; 900 par défaut chez AWS). | `number` | `300` | no |
 | <a name="input_image_uri"></a> [image\_uri](#input\_image\_uri) | Image du conteneur, par empreinte (<dépôt>@sha256:…), ARM64. | `string` | n/a | yes |
+| <a name="input_log_retention_days"></a> [log\_retention\_days](#input\_log\_retention\_days) | Conservation des journaux du Runtime (sortie du conteneur, journaux OTLP), en jours. | `number` | `14` | no |
 | <a name="input_max_lifetime_s"></a> [max\_lifetime\_s](#input\_max\_lifetime\_s) | Durée de vie maximale d'une session, en secondes (60 à 28 800 ; au moins le délai d'inactivité). | `number` | `3600` | no |
 | <a name="input_memory_arn"></a> [memory\_arn](#input\_memory\_arn) | ARN de la mémoire de la conversation (AgentCore Memory) ; null : pas de mémoire. | `string` | `null` | no |
 | <a name="input_name"></a> [name](#input\_name) | Nom du Runtime (lettres, chiffres et « \_ », 48 au plus). Préfixe de son identifiant et de ses journaux. | `string` | n/a | yes |
@@ -67,6 +70,7 @@ No modules.
 | ---- | ----------- |
 | <a name="output_endpoint_arn"></a> [endpoint\_arn](#output\_endpoint\_arn) | ARN de l'endpoint servi au public. |
 | <a name="output_endpoint_name"></a> [endpoint\_name](#output\_endpoint\_name) | Nom de l'endpoint servi au public (qualificatif d'InvokeAgentRuntime). |
+| <a name="output_log_group_name"></a> [log\_group\_name](#output\_log\_group\_name) | Groupe de journaux de l'endpoint servi au public (créé par AgentCore : « <identifiant>-<endpoint> »). |
 | <a name="output_role_name"></a> [role\_name](#output\_role\_name) | Nom du rôle d'exécution. |
 | <a name="output_runtime_arn"></a> [runtime\_arn](#output\_runtime\_arn) | ARN du Runtime (InvokeAgentRuntime). |
 | <a name="output_runtime_id"></a> [runtime\_id](#output\_runtime\_id) | Identifiant du Runtime (« <nom>-<suffixe> »). |

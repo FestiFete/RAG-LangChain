@@ -3,13 +3,18 @@
 import json
 
 import pytest
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from rag_app import tracing
-from rag_app.agent import ask, build_agent, local_tools
-from rag_app.config import Settings
+# Groupe « langfuse » : incompatible avec « runtime », installé par défaut (ADR-0085). La CI les rejoue à part :
+#   uv run --no-default-groups --group dev --group langfuse pytest tests/test_tracing.py
+pytest.importorskip("langfuse")
 
-from conftest import FakeChatModel, FakeStore, make_doc
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter  # noqa: E402
+
+from rag_app import tracing  # noqa: E402
+from rag_app.agent import ask, build_agent, local_tools  # noqa: E402
+from rag_app.config import Settings  # noqa: E402
+
+from conftest import FakeChatModel, FakeStore, make_doc  # noqa: E402
 
 MARKER = "texte-confidentiel-du-visiteur"
 

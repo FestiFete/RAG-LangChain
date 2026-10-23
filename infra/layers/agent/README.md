@@ -43,6 +43,7 @@
 | <a name="input_llm_model"></a> [llm\_model](#input\_llm\_model) | Profil d'inférence du modèle de génération (ADR-0038), le même que la Lambda. | `string` | `"eu.anthropic.claude-haiku-4-5-20251001-v1:0"` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région AWS (ADR-0030). | `string` | n/a | yes |
+| <a name="input_trace_content"></a> [trace\_content](#input\_trace\_content) | Garder le contenu des conversations dans les traces (dev : comprendre, évaluer) ; false : masqué avant l'envoi (prod, ADR-0085). | `bool` | `false` | no |
 
 ## Outputs
 
