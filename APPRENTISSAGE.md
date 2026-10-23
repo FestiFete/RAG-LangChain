@@ -5025,9 +5025,10 @@ docker stop rag-agent
 > 1. Interroger un conteneur juste après `docker run` : il n'écoute pas encore, et `curl -s` se tait. Attendre `/ping` (`until curl -sf …/ping`).
 > 2. Les journaux en double : le SDK a son propre gestionnaire, et ses messages remontent aussi au nôtre. `propagate = False` sur le journal `bedrock_agentcore`.
 > 3. `--platform linux/arm64` : sur un Mac Apple Silicon, l'image est ARM64 par défaut ; sur un PC ou un runner x86, il faut l'émulation, ou un runner ARM.
-> 4. Passer des identifiants à un conteneur : `--env-file <(aws configure export-credentials …)` les donne sans les écrire sur le disque ; jamais `-e AWS_SECRET_ACCESS_KEY=…`, qui reste dans l'historique du terminal.
+> 4. Croire que `HealthyBusy` signifie « je traite une requête » : constaté, `/ping` reste `Healthy` pendant une invocation. Le Runtime voit déjà les requêtes en cours ; `HealthyBusy` signale le travail qui **continue après la réponse** (tâches déclarées par `add_async_task`), pour que la session ne soit pas arrêtée comme inactive.
+> 5. Passer des identifiants à un conteneur : `--env-file <(aws configure export-credentials …)` les donne sans les écrire sur le disque ; jamais `-e AWS_SECRET_ACCESS_KEY=…`, qui reste dans l'historique du terminal.
 
-> **Exercice :** lance le conteneur, puis, **pendant** qu'une question se calcule (avec Ollama, en local : relance le serveur sans conteneur), interroge `/ping` depuis un autre terminal. Quel état lis-tu : `Healthy` ou `HealthyBusy` ? À quoi le Runtime peut-il s'en servir ?
+> **Exercice :** dans `rag_app/runtime.py`, entoure (le temps de l'essai, sans commiter) l'appel à `answer` de `task_id = app.add_async_task("agent")` et `app.complete_async_task(task_id)`, puis relance l'interrogation de `/ping` pendant un calcul. Que lis-tu maintenant, et `time_of_last_update` change-t-il ? Pourquoi ne garde-t-on pas cette modification ?
 
 ---
 

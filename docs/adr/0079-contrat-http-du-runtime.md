@@ -24,6 +24,7 @@ AgentCore Runtime exécute un conteneur **ARM64** qui sert, sur le port **8080**
 | Image : `docker buildx build --platform linux/arm64` | 23 s, 475 Mo, `arm64` ; `/ping` → `Healthy` ; processus en uid 10001 |
 | Conteneur, modèle Bedrock (suspendu), Gateway par le rôle testeur | prêt en **1 s** ; **503**, `Retry-After: 3600`, `reason: "paused"`, `errorCode: ValidationException` |
 | Sans en-tête `Request-Id` | le SDK génère un UUID |
+| `/ping` interrogé toutes les 0,5 s **pendant** une invocation (Ollama, ~10 s) | toujours `Healthy` : le SDK ne passe en `HealthyBusy` que pour les tâches de fond déclarées (`add_async_task`, `@app.async_task`) |
 
 ## Options écartées
 
@@ -40,4 +41,5 @@ AgentCore Runtime exécute un conteneur **ARM64** qui sert, sur le port **8080**
 - + Démarrage en 1 s : le démarrage à froid du Runtime sera dominé par le tirage de l'image, pas par Python.
 - + Testable sans AWS (`TestClient` de Starlette, agent factice) et en local avec Ollama.
 - − Une seconde image à construire et à suivre (empreintes, Dependabot), à pousser dans un dépôt ECR (P8.5c).
+- + `HealthyBusy` sert au travail qui **survit** à la réponse (le Runtime ne voit que les requêtes en cours) : il empêche l'arrêt de la session pour inactivité. L'agent répond d'un bloc, sans tâche de fond : rien à déclarer (à revoir si la mémoire, P8.7, écrit en arrière-plan).
 - − Le SDK utilise `datetime.utcnow()`, obsolète en Python 3.13 (avertissement dans les tests, sans effet).
