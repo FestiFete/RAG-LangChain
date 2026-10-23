@@ -50,3 +50,36 @@ def test_outage_is_503_with_retry_after_in_the_envelope(client, monkeypatch):
     reply = client.post("/invocations", json={"question": "Qui vote les lois ?"}, headers=HEADERS)
     assert reply.status_code == 200
     assert reply.json()["status"] == 503 and reply.json()["retry_after"] == 30 and "error" in reply.json()
+
+
+# --- Mémoire de la conversation (P8.7) -------------------------------------------------------------------------
+from rag_app import runtime as runtime_module  # noqa: E402
+
+from test_memory import FakeMemoryClient, memory  # noqa: E402
+
+SESSION_HEADERS = {**HEADERS, "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": "s" * 40}
+
+
+def test_answer_is_remembered_then_replayed_in_the_same_session(client, monkeypatch):
+    m = memory()
+    monkeypatch.setattr(runtime_module, "get_memory", lambda: m)
+    first = client.post("/invocations", json={"question": "Que dit l'article 49 ?"}, headers=SESSION_HEADERS).json()
+    second = client.post("/invocations", json={"question": "Et ensuite ?"}, headers=SESSION_HEADERS).json()
+    assert first["status"] == second["status"] == 200
+    assert first["remembered_turns"] == 0 and second["remembered_turns"] == 1
+
+
+def test_forget_action_erases_the_session(client, monkeypatch):
+    m = memory()
+    monkeypatch.setattr(runtime_module, "get_memory", lambda: m)
+    client.post("/invocations", json={"question": "Que dit l'article 49 ?"}, headers=SESSION_HEADERS)
+    reply = client.post("/invocations", json={"action": "forget"}, headers=SESSION_HEADERS).json()
+    assert reply == {"status": 200, "forgotten": 1, "request_id": "req-1"}
+
+
+def test_memory_outage_never_prevents_the_answer(client, monkeypatch):
+    broken = FakeMemoryClient()
+    broken.fail = True
+    monkeypatch.setattr(runtime_module, "get_memory", lambda: memory(broken))
+    reply = client.post("/invocations", json={"question": "Que dit l'article 49 ?"}, headers=SESSION_HEADERS).json()
+    assert reply["status"] == 200 and reply["remembered_turns"] == 0

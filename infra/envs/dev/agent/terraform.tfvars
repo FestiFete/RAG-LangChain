@@ -2,4 +2,4 @@
 environment = "dev"
 
 # Version déployée : changer cette ligne dans un commit = déployer une autre image (scripts/push-image.sh runtime).
-image_tag = "dbdfab429097"
+image_tag = "485d2850662c"

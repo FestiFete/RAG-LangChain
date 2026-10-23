@@ -4,6 +4,7 @@
 
 const MAX_CHARS = 500;
 const API_PATH = "/api/ask"; // même origine : CloudFront route /api/* vers le BFF, puis l'agent (P8.6c)
+const FORGET_PATH = "/api/forget"; // efface la conversation de la session (P8.7)
 const SESSION_KEY = "rag-session-id";
 
 const form = document.getElementById("ask-form");
@@ -15,6 +16,7 @@ const answerBox = document.getElementById("answer");
 const sourcesBlock = document.getElementById("sources-block");
 const sourcesList = document.getElementById("sources");
 const errorBox = document.getElementById("error");
+const newConversation = document.getElementById("new-conversation");
 
 // CloudFront signe la requête vers la Function URL (OAC) ; pour un POST, il exige l'empreinte SHA-256
 // du corps dans l'en-tête x-amz-content-sha256 : c'est le navigateur qui la calcule.
@@ -118,6 +120,44 @@ async function ask(question) {
   }
   return payload;
 }
+
+// « Nouvelle conversation » : l'agent efface les échanges de la session, puis la page en commence une autre.
+async function forgetConversation() {
+  const body = "{}";
+  const response = await fetch(FORGET_PATH, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-amz-content-sha256": await sha256Hex(body),
+      "x-session-id": sessionId(),
+    },
+    body,
+  });
+  if (!response.ok) {
+    throw new Error(ERRORS[response.status] || ERRORS[500]);
+  }
+  try {
+    sessionStorage.removeItem(SESSION_KEY); // la prochaine question ouvre une nouvelle session
+  } catch {
+    // stockage indisponible : chaque question a déjà sa propre session
+  }
+}
+
+newConversation.addEventListener("click", async () => {
+  errorBox.hidden = true;
+  newConversation.disabled = true;
+  try {
+    await forgetConversation();
+    result.hidden = true;
+    textarea.value = "";
+    updateCounter();
+    textarea.focus();
+  } catch (error) {
+    showError(error instanceof TypeError ? "Connexion impossible. Vérifiez votre réseau." : error.message);
+  } finally {
+    newConversation.disabled = false;
+  }
+});
 
 function updateCounter() {
   counter.textContent = `${textarea.value.length} / ${MAX_CHARS}`;

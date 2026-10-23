@@ -33,6 +33,10 @@
         <button type="button" class="example">Quelle est la durée du mandat présidentiel ?</button>
         <button type="button" class="example">Qui vote la loi ?</button>
       </div>
+      <div class="conversation">
+        <span>L'assistant se souvient de cette conversation (une heure). Elle est conservée 7 jours au plus.</span>
+        <button type="button" id="new-conversation" class="example">Nouvelle conversation</button>
+      </div>
     </form>
 
     <section id="result" aria-live="polite" hidden>
@@ -51,7 +55,8 @@
         <summary>Confidentialité et limites</summary>
         <ul>
           <li>Votre question est traitée par un modèle d'IA (Amazon Bedrock) dans des centres de données situés dans l'Union européenne.</li>
-          <li>Le contenu de votre question et de la réponse n'est pas conservé : nos journaux (30 jours) et notre outil de suivi technique (LangFuse, hébergé dans l'Union européenne) ne reçoivent que des mesures (longueur de la question, durées, outils utilisés, nombre de mots traités).</li>
+          <li>Pour suivre la conversation, vos questions et les réponses sont conservées dans la mémoire de l'assistant (Amazon Bedrock AgentCore, à Paris). L'assistant ne relit que la dernière heure ; AWS efface tout au bout de 7 jours. « Nouvelle conversation » les efface immédiatement, et fermer l'onglet en commence une autre.</li>
+          <li>Nos journaux techniques ne contiennent que des mesures (longueur de la question, durées, outils utilisés), jamais le contenu.</li>
           <li>Les réponses sont générées automatiquement à partir du texte de la Constitution et peuvent comporter des erreurs : vérifiez les articles cités.</li>
           <li>Projet pédagogique : pas un avis juridique.</li>
         </ul>

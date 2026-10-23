@@ -105,3 +105,13 @@ def test_log_events_match_the_observability_filters(runtime, caplog, envelope_st
     with caplog.at_level("INFO", logger="rag_bff"):
         bff.handler(event({"question": "q"}), CONTEXT)
     assert [r.getMessage() for r in caplog.records] == [logged]
+
+
+def test_forget_needs_the_page_session_and_asks_the_runtime_to_forget(runtime):
+    runtime.envelope = {"status": 200, "forgotten": 3, "request_id": "rt"}
+    missing = bff.handler(event({}, path="/api/forget"), CONTEXT)
+    assert missing["statusCode"] == 400 and runtime.calls == []
+    reply = bff.handler(event({}, path="/api/forget", headers={"x-session-id": SESSION}), CONTEXT)
+    assert reply["statusCode"] == 200 and json.loads(reply["body"])["forgotten"] == 3
+    assert json.loads(runtime.calls[0]["payload"]) == {"action": "forget"}
+    assert runtime.calls[0]["runtimeSessionId"] == SESSION

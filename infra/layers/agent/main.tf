@@ -50,6 +50,16 @@ locals {
   foundation_model_arns = ["arn:aws:bedrock:eu-*::foundation-model/${trimprefix(var.llm_model, "eu.")}"]
 }
 
+# --- Mémoire courte de la conversation (P8.7, ADR-0084) ------------------------------------------------------
+# Des ÉVÉNEMENTS (question, réponse) par session, sans stratégie d'extraction : pas de mémoire longue. AWS les garde
+# 7 jours au moins (minimum du service) ; l'agent ne relit que la dernière heure ; « Nouvelle conversation » les
+# efface tout de suite. Chiffrement par une clé AWS.
+resource "aws_bedrockagentcore_memory" "conversation" {
+  name                  = "${var.project}_${var.environment}_memory"
+  description           = "Conversations de la page publique (${var.environment}) : 7 jours au plus, effaçables"
+  event_expiry_duration = 7
+}
+
 module "runtime" {
   source = "../../modules/agent-runtime"
 
@@ -66,6 +76,7 @@ module "runtime" {
   bedrock_foundation_model_arns  = local.foundation_model_arns
   permissions_boundary_arn       = module.ci.values["workload-boundary-arn"]
   endpoint_version               = var.endpoint_version
+  memory_arn                     = aws_bedrockagentcore_memory.conversation.arn
   # Entrée (P8.6b, ADR-0082) : le BFF seulement, dont le nom est réservé ici (layers/bff : « <prefix>-bff »).
   allowed_invoker_arns = ["arn:aws:iam::${local.account_id}:role/${local.prefix}-bff"]
 
@@ -81,6 +92,7 @@ module "runtime" {
     RAG_MAX_QUESTION_CHARS = "500"
     RAG_MAX_GRAPH_STEPS    = "10"
     RAG_LANGFUSE_ENABLED   = "false"
+    RAG_MEMORY_ID          = aws_bedrockagentcore_memory.conversation.id
   }
 }
 
@@ -98,5 +110,6 @@ module "contract" {
     "endpoint-name" = module.runtime.endpoint_name
     "endpoint-arn"  = module.runtime.endpoint_arn
     "role-name"     = module.runtime.role_name
+    "memory-id"     = aws_bedrockagentcore_memory.conversation.id
   }
 }

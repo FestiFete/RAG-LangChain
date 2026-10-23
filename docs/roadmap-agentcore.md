@@ -10,7 +10,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
 | P8.1 à P8.4 Outils, Gateway, Identity, Policy | ✅ (ADR-0072, ADR-0074, ADR-0075, ADR-0076, ADR-0077) |
-| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | En cours : P8.5a à P8.5c faits (ADR-0078 à ADR-0080), P8.6a à P8.6c faits (ADR-0081 à ADR-0083) ; reste : retrait de l'ancienne Lambda |
+| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | ✅ (ADR-0078 à ADR-0084) ; retrait de l'ancienne Lambda reporté à P8.14 |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
 | P8.12 à P8.13 Ateliers Harness, Browser et Code Interpreter | À faire |
@@ -66,12 +66,13 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - Découpage : **P8.6a** enveloppe des réponses du Runtime ; **P8.6b** le BFF et la politique de ressource du Runtime ; **P8.6c** la bascule (CloudFront, page, retrait de l'ancienne Lambda, CI).
 - **Fait P8.6a** (ADR-0081) : le Runtime répond toujours 200, `{status, error, retry_after}` ; constaté : 503 et 400 arrivent entiers (version 2, `live` suit).
 - **Fait P8.6b** (ADR-0082) : BFF `rag-dev-bff` (zip, alias `live`, Function URL `AWS_IAM`), contrat `/rag/dev/bff/*` de même forme que `api`, Runtime fermé à tout autre rôle. Constaté : 503 + Retry-After par le BFF ; 400 en 0,2 s sans réveiller le Runtime ; administrateur en direct → 403 ; BFF à froid en 0,3 s.
-- **Fait P8.6c** (ADR-0083) : `api_component = "bff"` (edge, observability), page avec `x-session-id`. Dev avait été descendu : façade et alarmes créées directement devant le BFF. Constaté : page 200, `/api/health` 200, `/api/ask` 503 + Retry-After à travers CloudFront. **Reste** : retirer l'ancienne Lambda du code (couche `app`, image `rag-api`, CI).
+- **Fait P8.6c** (ADR-0083) : `api_component = "bff"` (edge, observability), page avec `x-session-id`. Dev avait été descendu : façade et alarmes créées directement devant le BFF. Constaté : page 200, `/api/health` 200, `/api/ask` 503 + Retry-After à travers CloudFront. **Reste** : retirer l'ancienne Lambda du code (couche `app`, image `rag-api`, CI) : **reporté à P8.14** (décision du 2026-10-23), avec la migration de la prod et la réécriture de la CI ; `DEV_DEPLOY_ENABLED` reste à `false` d'ici là.
 
 ### P8.7 🔒 Memory courte
 - Mémoire de session, TTL d'environ 1 h ; identifiant de session aléatoire (`sessionStorage`) ; avertissement sur la page ; bouton « nouvelle conversation ».
 - **Concept** : mémoire courte (événements) et mémoire longue (extraits), et pourquoi on n'utilise pas la seconde.
 - **Coût** : 1 $ par Go ingéré (12 Ko minimum par événement), soit quelques centimes.
+- **Fait** (ADR-0084) : Memory `rag_<env>_memory` (7 jours, minimum du service : un « TTL 1 h » est impossible), l'agent relit la dernière heure (5 échanges), `POST /api/forget` et « Nouvelle conversation », notice corrigée. Constaté : une question de suivi s'appuie sur l'échange précédent ; effacement par la page publique.
 
 ## Observer et évaluer
 

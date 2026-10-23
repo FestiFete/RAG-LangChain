@@ -32,7 +32,7 @@ Constats du cadrage (documentation AWS et fournisseur Terraform, 2026-10-22) :
 | **Contrôle des outils** | **Policy** (Cedar) sur la Gateway : seuls nos deux outils, avec des paramètres valides ; tout le reste est refusé |
 | **Identités** | **Identity** : la Gateway n'accepte que le rôle du Runtime (SigV4) ; le Runtime n'accepte que le rôle du BFF |
 | **Accès public anonyme** | **BFF mince** : une Lambda derrière CloudFront, OAC, WAF et le forfait gratuit, qui valide la requête et appelle `InvokeAgentRuntime` en SigV4 avec son propre rôle. La défense en profondeur actuelle est conservée (WAF, concurrence réservée, coupe-circuit) |
-| **Mémoire** | **Memory courte seulement**, TTL d'environ 1 h, pour les questions de suivi. Identifiant de session aléatoire côté navigateur, avertissement explicite sur la page. **Pas de mémoire longue** (pas d'identité de visiteur) |
+| **Mémoire** | **Memory courte seulement**, TTL d'environ 1 h (précisé par ADR-0084 : AWS garde 7 jours au minimum ; l'agent relit 1 h ; effaçable à la demande), pour les questions de suivi. Identifiant de session aléatoire côté navigateur, avertissement explicite sur la page. **Pas de mémoire longue** (pas d'identité de visiteur) |
 | **Observabilité** | **AgentCore Observability** (ADOT → CloudWatch) ; **LangFuse retiré de la production**, mais gardé dans le laboratoire (V4, local) |
 | **Confidentialité et évaluation** | **dev et CI** : contenu visible dans les traces, mais ce sont nos questions de test → **évaluation par lots** à chaque déploiement, en plus du garde-fou déterministe. **prod** : contenu des visiteurs **masqué**, conservation courte, **pas d'évaluation en ligne** sur le trafic réel |
 | **Browser, Code Interpreter** | **Pas dans le chemin public** : rien à apporter à un RAG sur un texte fixe, et une surface d'attaque en plus. **Atelier isolé** seulement |
@@ -57,7 +57,7 @@ Constats du cadrage (documentation AWS et fournisseur Terraform, 2026-10-22) :
 - + Les outils deviennent réutilisables (MCP) et contrôlés de façon déterministe (Policy), indépendamment du modèle
 - + Évaluation de la qualité par juge LLM (fidélité, choix d'outil) en plus du garde-fou à mots-clés
 - - Un saut de réseau de plus par question (BFF → Runtime → Gateway → Lambda d'outils) : latence à mesurer
-- - La promesse de la page change : « conservé environ 1 h, pour le fil de la conversation »
+- - La promesse de la page change : « conservé environ 1 h, pour le fil de la conversation » (devenue, ADR-0084 : « relue sur une heure, conservée 7 jours au plus, effaçable »)
 - - **Tant que Bedrock est suspendu**, l'agent, la mémoire et les évaluations ne peuvent pas être vérifiés de bout en bout
 - - Coût AgentCore estimé à quelques centimes par mois pour la démo ; une évaluation par lots (14 questions × 3 évaluateurs) coûte environ 0,35 à 0,45 $ par passage : à réserver aux releases, pas à chaque commit
 

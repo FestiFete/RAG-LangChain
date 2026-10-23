@@ -89,3 +89,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0081](0081-enveloppe-des-reponses-du-runtime.md) | Le Runtime répond toujours 200 : le vrai code dans une enveloppe | Accepté (remplace en partie ADR-0079) | Migration AgentCore (P8.6a) |
 | [ADR-0082](0082-le-bff-devant-le-runtime.md) | Le BFF devant le Runtime : une Lambda mince, seul appelant accepté | Accepté (précise ADR-0070, ADR-0064, ADR-0081) | Migration AgentCore (P8.6b) |
 | [ADR-0083](0083-la-facade-publique-sur-agentcore.md) | La façade publique sur AgentCore : /api/* sert le BFF | Accepté (précise ADR-0082, ADR-0049, ADR-0051) | Migration AgentCore (P8.6c) |
+| [ADR-0084](0084-memoire-courte-de-la-conversation.md) | La mémoire courte de la conversation : AgentCore Memory, une heure relue, 7 jours au plus | Accepté (précise ADR-0070, ADR-0083) | Migration AgentCore (P8.7) |
