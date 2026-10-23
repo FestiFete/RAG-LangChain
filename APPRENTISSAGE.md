@@ -5185,4 +5185,48 @@ Et le BFF démarre à froid en **0,3 s** : sans LangChain, une Lambda n'a presqu
 
 ---
 
-*Suite : P8.6c — la bascule : CloudFront route `/api/*` vers le BFF.*
+*Suite : P8.6c, ci-dessous.*
+
+## 72. P8.6c — La page publique sur AgentCore
+
+On pensait « basculer » : faire passer `/api/*` de l'ancienne Lambda au BFF. En regardant l'état réel (`scripts/env.sh status all`), surprise : en dev, ni l'ancienne Lambda, ni CloudFront, ni les alarmes n'existaient plus, l'environnement avait été descendu. La bascule est devenue un **premier déploiement**, directement sur la nouvelle chaîne :
+
+```text
+navigateur ─► CloudFront + WAF ─OAC─► BFF ─SigV4─► Runtime (microVM de la session) ─► Gateway ─► Cedar ─► outils
+   └ x-session-id (un onglet = une conversation)
+```
+
+> **Leçon :** avant de modifier une infrastructure, regarde ce qui existe **vraiment**, pas ce que tu crois. Un `status` coûte une minute ; un plan qui veut « créer » 20 ressources là où tu croyais en « modifier » 2 est un signal d'arrêt.
+
+### Ce qui a changé
+
+- **`api_component = "bff"`** dans les couches `edge` et `observability` de dev : elles lisent le contrat du BFF, de même forme que l'ancien. Revenir en arrière tient en une valeur.
+- **La page** envoie `x-session-id` : un `crypto.randomUUID()` gardé dans `sessionStorage`, donc un par onglet, effacé à sa fermeture.
+- **Le BFF parle comme l'ancienne Lambda** dans ses journaux (`answered`, `upstream_unavailable`…) : les alarmes n'ont pas eu à changer.
+
+### Essayer, depuis Internet
+
+```bash
+export AWS_PROFILE=rag-dev
+D=$(aws ssm get-parameter --name /rag/dev/edge/distribution-domain --query Parameter.Value --output text)
+curl -s "https://$D/api/health"
+```
+
+Puis ouvre `https://$D` et pose une question : tant que Bedrock est suspendu, la page affiche « Le service est en pause. Réessayez plus tard. », le **503** venu du Runtime, traduit par le BFF, à travers CloudFront.
+
+| Essai | Résultat |
+|---|---|
+| `GET /` | 200, la page |
+| `GET /api/health` | 200, le BFF |
+| `POST /api/ask`, deux fois la même session | 503 + `Retry-After: 3600` ; 1,8 s puis 0,7 s |
+
+> **Pièges :**
+> 1. Un abonnement SNS par e-mail n'envoie rien tant qu'on n'a pas cliqué sur le lien de confirmation (`PendingConfirmation`).
+> 2. CloudFront signe la requête vers la Function URL (OAC) : pour un POST, le navigateur doit fournir l'empreinte du corps (`x-amz-content-sha256`). Avec `curl`, il faut la calculer soi-même (`shasum -a 256`), sinon la Function URL répond 403.
+> 3. Une alarme sur une fonction qui ne reçoit plus de trafic ne se déclenche jamais : quand le chemin change, la surveillance doit changer avec lui.
+
+> **Exercice :** ouvre la page dans deux onglets. Dans les outils de développement (Application → Session Storage), compare `rag-session-id` : est-ce le même ? Pose une question dans chacun, puis retrouve les deux sessions dans les journaux du Runtime (`sessionId`).
+
+---
+
+*Suite : retirer l'ancienne Lambda d'agent du code (couche `app`, image `rag-api`, CI), puis P8.7 — la mémoire de conversation.*

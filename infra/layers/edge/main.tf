@@ -8,12 +8,13 @@ locals {
   prefix = "${var.project}-${var.environment}"
 }
 
+# La fonction derrière /api/* : l'ancienne Lambda d'agent (« api ») ou le BFF (« bff ») ; même forme de contrat.
 module "api" {
   source = "../../modules/contract-read"
 
   project   = var.project
   scope     = var.environment
-  component = "api"
+  component = var.api_component
   keys      = ["function-name", "function-url"]
 }
 

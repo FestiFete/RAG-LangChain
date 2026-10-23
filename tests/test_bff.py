@@ -95,3 +95,13 @@ def test_health_and_routes(runtime):
     assert bff.handler(event(None, "GET", "/api/ask"), CONTEXT)["statusCode"] == 405
     assert bff.handler(event(None, "GET", "/ailleurs"), CONTEXT)["statusCode"] == 404
     assert runtime.calls == []
+
+
+@pytest.mark.parametrize("envelope_status, logged", [(200, "answered"), (400, "bad_request"),
+                                                    (503, "upstream_unavailable"), (500, "internal_error")])
+def test_log_events_match_the_observability_filters(runtime, caplog, envelope_status, logged):
+    """Les filtres de la couche observability comptent ces événements (P8.6c) : mêmes noms que l'ancienne Lambda."""
+    runtime.envelope = {"status": envelope_status, "error": "…", "answer": "…", "sources": [], "request_id": "rt"}
+    with caplog.at_level("INFO", logger="rag_bff"):
+        bff.handler(event({"question": "q"}), CONTEXT)
+    assert [r.getMessage() for r in caplog.records] == [logged]
