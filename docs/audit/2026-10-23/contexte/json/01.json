@@ -1,0 +1,604 @@
+{
+  "pillar": "operational-excellence",
+  "title": "Excellence opérationnelle",
+  "applicable": true,
+  "status": "ok",
+  "score": 71,
+  "maturity": 3,
+  "coverage": 0.85,
+  "confidence": "medium",
+  "previous_score": 68,
+  "criteria": [
+    {
+      "id": "OPS-01",
+      "statement": "Infrastructure et opérations décrites en code (pas de dérive manuelle)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:151-233",
+        "docs/adr/0085-agentcore-observability.md:20",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:34-37",
+        "scripts/env.sh:153-159",
+        "scripts/apply-layer.sh:20-37",
+        "infra/layers/observability/main.tf:36-39"
+      ],
+      "notes": "Chaîne AgentCore, Transaction Search et piste en Terraform ; application manuelle traitée en OPS-02 / OPS-F3."
+    },
+    {
+      "id": "OPS-02",
+      "statement": "Pipeline CI/CD avec construction, tests et déploiement automatisés",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        ".github/workflows/pull-request.yml:54-61",
+        ".github/workflows/pull-request.yml:74",
+        ".github/workflows/deploy-dev.yml:32-51",
+        ".github/workflows/deploy-dev.yml:122-129"
+      ],
+      "notes": "PR : pre-commit + 14 plans. Déploiement automatisé seulement pour l'ancienne architecture, suspendu ; chaîne servie appliquée à la main (OPS-F3, OPS-F9)."
+    },
+    {
+      "id": "OPS-03",
+      "statement": "Déploiements petits et réversibles ; stratégie de retour arrière définie",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md:13-22",
+        "scripts/lambda-release.sh:9",
+        "infra/modules/agent-runtime/main.tf:183-188",
+        "infra/modules/bff/main.tf:140-148",
+        "https://docs.aws.amazon.com/wellarchitected/2025-02-25/framework/ops_mit_deploy_risks_auto_testing_and_rollback.html"
+      ],
+      "notes": "Alias + évaluation avant bascule pour la Lambda ; BFF et Runtime basculent à l'apply (OPS-F2)."
+    },
+    {
+      "id": "OPS-04",
+      "statement": "Journaux structurés et centralisés (corrélation, pas de secrets)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_bff/handler.py:155-172",
+        "infra/modules/agent-runtime/main.tf:224-233",
+        "infra/layers/agent/main.tf:57-72"
+      ],
+      "notes": "JSON sans contenu, request_id + runtime_request_id ; conservation 14 jours ; contenu masqué hors dev."
+    },
+    {
+      "id": "OPS-05",
+      "statement": "Métriques des signaux d'or (latence, trafic, erreurs, saturation)",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/observability/main.tf:56-63",
+        "infra/modules/observability/main.tf:88-189",
+        "infra/modules/observability/main.tf:265-285"
+      ],
+      "notes": "Couvert au point d'entrée (BFF) ; composants internes non couverts (OPS-F10)."
+    },
+    {
+      "id": "OPS-06",
+      "statement": "Traçage distribué / corrélation des requêtes",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0085-agentcore-observability.md:32",
+        "docs/adr/0085-agentcore-observability.md:49",
+        "src/rag_bff/handler.py:158-160"
+      ],
+      "notes": "ADOT + X-Ray actif de bout en bout ; résiduel page / intérieur de la Gateway (OPS-F5). Passe de Partial à Met."
+    },
+    {
+      "id": "OPS-07",
+      "statement": "Alarmes exploitables liées à des SLI ; chemin de notification défini",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/observability/main.tf:13-47",
+        "infra/modules/observability/main.tf:88-230",
+        "https://docs.aws.amazon.com/wellarchitected/latest/operational-excellence-pillar/ops_workload_observability_create_alerts.html"
+      ],
+      "notes": "7 alarmes + SNS e-mail ; pas de SLO, pas d'alarme sur le chemin public, pas de lien runbook (OPS-F1, F4, F8, F10)."
+    },
+    {
+      "id": "OPS-08",
+      "statement": "Runbooks / documentation d'exploitation",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "scripts/env.sh:2-16",
+        "scripts/lambda-release.sh:3-10",
+        "docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md:19-38",
+        "docs/adr/0073-interrupteur-du-deploiement-en-dev.md:19-22",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:45-51"
+      ],
+      "notes": "Procédures dispersées dans les ADR et les scripts ; pas de runbook consolidé (OPS-F4)."
+    },
+    {
+      "id": "OPS-09",
+      "statement": "Contrôles de santé (disponibilité, état prêt)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0079-contrat-http-du-runtime.md:13",
+        "src/rag_bff/handler.py:119-120"
+      ],
+      "notes": "/ping du Runtime géré par le SDK ; /api/health superficiel et non sondé (OPS-F1)."
+    },
+    {
+      "id": "OPS-10",
+      "statement": "Gestion de configuration et parité des environnements",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/observability/main.tf:5-13",
+        "scripts/env.sh:113-116",
+        "infra/layers/app/main.tf:96-98",
+        "infra/layers/agent/main.tf:114-116"
+      ],
+      "notes": "Modules de couche partagés ; prod sans racines AgentCore (P8.14) ; valeurs dupliquées (OPS-F7)."
+    },
+    {
+      "id": "OPS-11",
+      "statement": "Tests automatisés comme porte de publication",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        ".github/workflows/pull-request.yml:54-61",
+        "scripts/evaluate_agentcore.py:55",
+        "scripts/evaluate_agentcore.py:275",
+        "docs/adr/0086-agentcore-evaluations.md:73"
+      ],
+      "notes": "Tests en PR ; juges AgentCore avec --gate hors CI ; tests non rejoués au déploiement (OPS-F6, OPS-F9)."
+    },
+    {
+      "id": "OPS-12",
+      "statement": "Retour d'expérience après incident",
+      "verdict": "Partial",
+      "weight": 0.5,
+      "evidence": [
+        "docs/adr/0073-interrupteur-du-deploiement-en-dev.md:11",
+        "docs/adr/0071-couche-absente-distinguee-d-une-erreur.md:12",
+        "docs/adr/0085-agentcore-observability.md:56",
+        "APPRENTISSAGE.md:5282-5378"
+      ],
+      "notes": "Incidents consignés en ADR ; pas de modèle de post-mortem ni de budget d'erreur."
+    },
+    {
+      "id": "OPS-13",
+      "statement": "Étiquetage pour la responsabilité opérationnelle",
+      "verdict": "Met",
+      "weight": 0.5,
+      "evidence": [
+        "infra/envs/dev/bff/providers.tf:4-12"
+      ],
+      "notes": "Owner absent (OPS-F8)."
+    },
+    {
+      "id": "OPS-14",
+      "statement": "Tableaux de bord de visibilité opérationnelle",
+      "verdict": "Met",
+      "weight": 0.5,
+      "evidence": [
+        "infra/modules/observability/main.tf:239-317",
+        "infra/modules/observability/main.tf:233-237"
+      ],
+      "notes": "Erreurs lues dans les journaux du BFF et du Runtime."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Toute la chaîne AgentCore en Terraform (Transaction Search, conservation des journaux, Runtime versionné, endpoint live) ; env.sh orchestre les 8 couches par plan enregistré.",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:183-188",
+        "infra/modules/agent-runtime/main.tf:224-233",
+        "docs/adr/0085-agentcore-observability.md:20",
+        "scripts/env.sh:153-159",
+        "scripts/apply-layer.sh:20-37"
+      ]
+    },
+    {
+      "text": "Mise en service par alias avec évaluation avant bascule pour la Lambda ; la prod ne bascule que si le garde-fou est vert.",
+      "evidence": [
+        ".github/workflows/deploy-prod.yml:70-84",
+        "scripts/lambda-release.sh:7-10",
+        "docs/adr/0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md:13-22"
+      ]
+    },
+    {
+      "text": "Trace bout en bout (BFF, Runtime, mémoire, Gateway, outil, modèle), contenu masqué hors dev ; silence Sampled=0 diagnostiqué et corrigé.",
+      "evidence": [
+        "docs/adr/0085-agentcore-observability.md:49",
+        "docs/adr/0085-agentcore-observability.md:56",
+        "infra/layers/agent/main.tf:57-72"
+      ]
+    },
+    {
+      "text": "Journaux du BFF structurés, sans contenu, avec les deux identifiants ; mêmes événements que l'ancienne Lambda (alarmes réutilisées).",
+      "evidence": [
+        "src/rag_bff/handler.py:155-172",
+        "docs/adr/0083-la-facade-publique-sur-agentcore.md:15"
+      ]
+    },
+    {
+      "text": "Garde-fou sémantique (juges AgentCore) chiffré et vérifié sans Bedrock.",
+      "evidence": [
+        "scripts/evaluate_agentcore.py:55",
+        "scripts/evaluate_agentcore.py:275",
+        "docs/adr/0086-agentcore-evaluations.md:32",
+        "docs/adr/0086-agentcore-evaluations.md:49"
+      ]
+    },
+    {
+      "text": "CI tolérante à une infrastructure réduite sans masquer les erreurs ; interrupteur de déploiement visible.",
+      "evidence": [
+        ".github/workflows/pull-request.yml:91-106",
+        ".github/workflows/deploy-dev.yml:32-46",
+        "docs/adr/0071-couche-absente-distinguee-d-une-erreur.md:16-21"
+      ]
+    },
+    {
+      "text": "Boucle d'apprentissage : chaque incident vécu devient un ADR avec son constat.",
+      "evidence": [
+        "docs/adr/0073-interrupteur-du-deploiement-en-dev.md:11",
+        "docs/adr/0071-couche-absente-distinguee-d-une-erreur.md:12",
+        "APPRENTISSAGE.md:5314"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "OPS-F1",
+      "title": "Une panne en amont de la fonction servie (CloudFront, OAC, WAF, page) ne déclenche aucune alerte",
+      "severity": "Medium",
+      "evidence": [
+        "infra/modules/observability/main.tf:84",
+        "infra/modules/observability/main.tf:99",
+        "infra/modules/observability/main.tf:286-305",
+        "src/rag_bff/handler.py:119-120",
+        ".github/workflows/pull-request.yml:6-8"
+      ],
+      "impact": "Démo publique hors service sans alerte si CloudFront, OAC, WAF ou page tombent (OPS08-BP04, OPS06-BP04).",
+      "recommendation": "Alarme CloudFront 5xxErrorRate vers SNS ; sonde planifiée de /api/health et de la page par CloudFront ; à terme un contrôle de santé profond sans appel au modèle.",
+      "alternative": {
+        "summary": "Sonde CloudWatch Synthetics heartbeat, ou workflow GitHub planifié gratuit",
+        "pros": [
+          "Service géré, alarme native",
+          "Variante gratuite possible"
+        ],
+        "cons": [
+          "~0,9 $/mois",
+          "Rôle et bucket en plus"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "reliability +",
+          "cost ≈ 0"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability"
+      ]
+    },
+    {
+      "id": "OPS-F2",
+      "title": "Le chemin servi (BFF, Runtime) bascule dès l'application, sans évaluation avant mise en service",
+      "severity": "Medium",
+      "evidence": [
+        "infra/modules/bff/main.tf:140-148",
+        "infra/modules/agent-runtime/main.tf:183-188",
+        "docs/adr/0081-enveloppe-des-reponses-du-runtime.md:25",
+        "scripts/lambda-release.sh:17-18",
+        "docs/adr/0086-agentcore-evaluations.md:73",
+        "docs/adr/0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md:13-22"
+      ],
+      "impact": "Corrigé pour l'ancienne Lambda (ADR-0065), mais les modules repris en prod à P8.14 servent la dernière version dès l'apply.",
+      "recommendation": "endpoint_version obligatoire hors dev ; évaluation par evaluate_agentcore.py --gate avant de l'avancer ; runtime-release.sh ; alias du BFF déplacé par la CI avec ignore_changes.",
+      "alternative": {
+        "summary": "Second endpoint candidate appelé par un en-tête réservé (écarté : surface publique) ; la variable épinglée avec évaluation hors chemin public reste préférable",
+        "pros": [
+          "Pas de canari géré nécessaire",
+          "Gratuit au repos"
+        ],
+        "cons": [
+          "Séquence à scripter",
+          "Une PR par bascule si la version est dans tfvars"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "reliability +",
+          "security ="
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability"
+      ]
+    },
+    {
+      "id": "OPS-F3",
+      "title": "Les couches de la chaîne servie sont appliquées à la main, sans détection de dérive planifiée",
+      "severity": "Medium",
+      "evidence": [
+        ".github/workflows/deploy-dev.yml:122-129",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:19",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:9",
+        "docs/adr/0085-agentcore-observability.md:82",
+        ".github/workflows/pull-request.yml:74"
+      ],
+      "impact": "7 racines servies appliquées à la main (contre 3) ; une dérive n'est vue qu'à la PR suivante.",
+      "recommendation": "Workflow drift planifié : matrice des 14 plans avec le rôle de lecture seule, règle « couche absente », échec sur le code 2 ; CI de déploiement des couches AgentCore à P8.14.",
+      "alternative": {
+        "summary": "AWS Config (payant, redondant avec le plan)",
+        "pros": [
+          "Détection continue"
+        ],
+        "cons": [
+          "Coût",
+          "Redondant"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "security +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "terraform",
+        "decoupling"
+      ]
+    },
+    {
+      "id": "OPS-F4",
+      "title": "Pas de runbook consolidé ; les alarmes ne renvoient à aucune procédure",
+      "severity": "Medium",
+      "evidence": [
+        "infra/modules/observability/main.tf:90",
+        "infra/modules/observability/main.tf:107",
+        "infra/modules/observability/main.tf:125",
+        "docs/roadmap-agentcore.md:119",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:45-51"
+      ],
+      "impact": "Procédures AgentCore nouvelles dispersées dans 87 ADR ; écart à OPS10-BP02.",
+      "recommendation": "docs/exploitation.md dès maintenant (une section par alarme + procédures AgentCore), lien dans chaque alarm_description.",
+      "alternative": {
+        "summary": "Documents SSM Automation pour les remédiations sensibles à l'ordre",
+        "pros": [
+          "Pas d'erreur d'ordre"
+        ],
+        "cons": [
+          "IAM et documents à maintenir"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "reliability +"
+        ]
+      },
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "OPS-F5",
+      "title": "Corrélation encore incomplète côté visiteur et dans la Gateway",
+      "severity": "Low",
+      "evidence": [
+        "web/app.js:119",
+        "web/app.js:137",
+        "docs/adr/0085-agentcore-observability.md:85",
+        "src/rag_bff/handler.py:158-160"
+      ],
+      "impact": "Le visiteur ne peut citer aucun identifiant ; refus Cedar et erreurs d'outils invisibles dans la trace.",
+      "recommendation": "Afficher le request_id dans la page ; traces de la Gateway (livraison vers X-Ray) et traçage actif de la Lambda d'outils.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "OPS-F6",
+      "title": "Les workflows de déploiement ne réexécutent pas les tests",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/deploy-dev.yml:48-179",
+        ".github/workflows/deploy-prod.yml:27-92",
+        "docs/adr/0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md:9",
+        "docs/adr/0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md:33-34"
+      ],
+      "impact": "Protection de branche indisponible sur l'offre gratuite : la porte repose sur la discipline.",
+      "recommendation": "Job tests (pytest + pre-commit) en tête de deploy-prod et de la future CI AgentCore.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "OPS-F7",
+      "title": "Paramètres d'exploitation encore dupliqués",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/observability/variables.tf:28-32",
+        "infra/layers/observability/main.tf:46-58",
+        "infra/modules/bff/variables.tf:34-37",
+        "infra/layers/app/main.tf:96-98",
+        "infra/layers/agent/main.tf:114-116"
+      ],
+      "impact": "Le seuil p95 suit le délai du BFF par coïncidence ; limites en deux copies.",
+      "recommendation": "Publier timeout dans le contrat bff et le lire dans observability ; RAG_MAX_* en variables de la couche agent.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "terraform",
+        "modularity"
+      ]
+    },
+    {
+      "id": "OPS-F8",
+      "title": "Pas de SLO formalisé ; alerte sur un seul canal e-mail ; Owner absent",
+      "severity": "Info",
+      "evidence": [
+        "infra/modules/observability/main.tf:43-47",
+        "scripts/env.sh:163-167",
+        "infra/envs/dev/bff/providers.tf:4-12"
+      ],
+      "impact": "Acceptable pour un exploitant unique ; seuils non reliés à un objectif.",
+      "recommendation": "SLO simple (non-5xx hors pause, p95 à chaud) et seuils alignés ; harmoniser la convention Owner.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "performance-efficiency"
+      ]
+    },
+    {
+      "id": "OPS-F9",
+      "title": "deploy-dev vise l'ancienne architecture : un lancement manuel recréerait l'ancienne Lambda et évaluerait un composant qui ne sert plus",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/deploy-dev.yml:15",
+        ".github/workflows/deploy-dev.yml:51",
+        ".github/workflows/deploy-dev.yml:123-129",
+        ".github/workflows/deploy-dev.yml:152-167",
+        "call_api.py:28",
+        "scripts/lambda-release.sh:17-18",
+        "docs/adr/0083-la-facade-publique-sur-agentcore.md:42",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:83"
+      ],
+      "impact": "Un workflow_dispatch passe l'interrupteur, recrée la couche app et donne un faux signal de qualité ; juges et simulation IAM hors CI.",
+      "recommendation": "Appliquer l'interrupteur au lancement manuel (entrée force explicite) ou retirer le déclencheur manuel d'ici P8.14 ; workflow manuel « vérification AgentCore » (simulate_iam.py, call_bff.py, evaluate_agentcore.py) avec un rôle dédié.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "OPS-F10",
+      "title": "Surveillance centrée sur le BFF : rien sur le Runtime, la Gateway, Cedar ni la Lambda d'outils",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/observability/main.tf:84",
+        "infra/modules/observability/main.tf:88-189",
+        "infra/layers/observability/main.tf:7-25",
+        "docs/adr/0081-enveloppe-des-reponses-du-runtime.md:40",
+        "src/rag_bff/handler.py:168-169"
+      ],
+      "impact": "Panne d'outil, refus Cedar et suspension Bedrock confondus dans upstream-unavailable ; saturation du Runtime non suivie.",
+      "recommendation": "Alarmes Errors/Throttles sur la Lambda d'outils ; alarmes sur les métriques gratuites AWS/Bedrock-AgentCore (choisies d'après la documentation) ; cause propagée jusqu'au journal du BFF.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "reliability"
+      ]
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "Workflow drift planifié sur les 14 plans (OPS-F3)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "Alarme CloudFront 5xxErrorRate et sonde planifiée du parcours public (OPS-F1)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "Avant P8.14 : endpoint_version épinglé hors dev, évaluation par les juges avant bascule, runtime-release.sh, alias du BFF déplacé par la CI (OPS-F2)",
+      "effort": "M"
+    },
+    {
+      "priority": "P2",
+      "text": "docs/exploitation.md et lien dans chaque alarm_description (OPS-F4)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Interrupteur aussi pour le lancement manuel de deploy-dev ; workflow manuel de vérification AgentCore (OPS-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Alarmes Lambda d'outils et AWS/Bedrock-AgentCore ; cause d'indisponibilité propagée (OPS-F10)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "request_id affiché par la page ; traces Gateway et outils (OPS-F5)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Tests rejoués en tête des workflows de déploiement (OPS-F6)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "timeout dans le contrat bff ; RAG_MAX_* en variables (OPS-F7)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "SLO simple et convention Owner (OPS-F8)",
+      "effort": "S"
+    }
+  ],
+  "differential": [
+    {
+      "id": "OPS-F1",
+      "severity": "Medium",
+      "title": "Une panne en amont de la fonction servie ne déclenche aucune alerte",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/observability/main.tf:84,99,286-305 ; src/rag_bff/handler.py:119-120"
+    },
+    {
+      "id": "OPS-F2",
+      "severity": "Medium",
+      "title": "Mise en service à l'application, sans évaluation avant bascule, sur le chemin servi",
+      "status": "Partiellement corrigé",
+      "evidence": "corrigé : docs/adr/0065-...:13-22, .github/workflows/deploy-prod.yml:70-84 ; reste : infra/modules/bff/main.tf:140-148, infra/modules/agent-runtime/main.tf:183-188"
+    },
+    {
+      "id": "OPS-F3",
+      "severity": "Medium",
+      "title": "Couches appliquées hors pipeline, sans détection de dérive planifiée",
+      "status": "Toujours ouvert",
+      "evidence": ".github/workflows/deploy-dev.yml:122-129 ; docs/adr/0080-...:19 ; docs/adr/0087-...:9 ; plans étendus .github/workflows/pull-request.yml:74"
+    },
+    {
+      "id": "OPS-F4",
+      "severity": "Medium",
+      "title": "Pas de runbook consolidé ; alarmes sans procédure",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/observability/main.tf:90,107,125,143,160,177,194 ; docs/roadmap-agentcore.md:119"
+    },
+    {
+      "id": "OPS-F5",
+      "severity": "Low",
+      "title": "Corrélation incomplète entre journaux, traces et visiteur",
+      "status": "Partiellement corrigé",
+      "evidence": "docs/adr/0085-agentcore-observability.md:32,49 ; src/rag_bff/handler.py:158-160 ; reste web/app.js:119,137 et docs/adr/0085-...:85"
+    },
+    {
+      "id": "OPS-F6",
+      "severity": "Low",
+      "title": "Le déploiement ne réexécute pas les tests ; protection de branche non codifiée",
+      "status": "Toujours ouvert",
+      "evidence": ".github/workflows/deploy-prod.yml:27-92 ; docs/adr/0067-...:9,33-34 (protection indisponible sur l'offre gratuite)"
+    },
+    {
+      "id": "OPS-F7",
+      "severity": "Low",
+      "title": "Paramètres d'exploitation dupliqués entre couches",
+      "status": "Partiellement corrigé",
+      "evidence": "parité : infra/envs/dev/observability/main.tf:5-13 ; reste : infra/modules/observability/variables.tf:28-32, infra/layers/app/main.tf:96-98, infra/layers/agent/main.tf:114-116"
+    },
+    {
+      "id": "OPS-F8",
+      "severity": "Info",
+      "title": "Pas de SLO ; alerte sur un seul canal e-mail ; Owner absent",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/observability/main.tf:43-47 ; infra/envs/dev/bff/providers.tf:4-12"
+    },
+    {
+      "id": "OPS-F9",
+      "severity": "Low",
+      "title": "deploy-dev vise l'ancienne architecture ; lancement manuel toujours possible",
+      "status": "Nouveau",
+      "evidence": ".github/workflows/deploy-dev.yml:15,51,123-129,152-167 ; call_api.py:28"
+    },
+    {
+      "id": "OPS-F10",
+      "severity": "Low",
+      "title": "Surveillance centrée sur le BFF : rien sur Runtime, Gateway, Cedar, outils",
+      "status": "Nouveau",
+      "evidence": "infra/modules/observability/main.tf:84,88-189 ; docs/adr/0081-...:40"
+    }
+  ],
+  "notes": "Ré-audit différentiel statique (live_aws OFF) au commit 3bddbf1. MCP de documentation AWS indisponible : URL reprises de l'audit du 2026-10-21 et des ADR. Contexte respecté (Bedrock suspendu, prod sans couches, retrait de l'ancienne Lambda, de LangFuse et réécriture de la CI à P8.14, DEV_DEPLOY_ENABLED=false, couches AgentCore manuelles) : OPS-F2/F3/F9 ne portent que sur le risque résiduel. Bilan des constats précédents : 0 corrigé, 3 partiels, 5 ouverts, 0 sans objet. Calcul : 10,0/14 = 71,4 → 71 ; seule évolution de la grille : OPS-06 Partial → Met."
+}

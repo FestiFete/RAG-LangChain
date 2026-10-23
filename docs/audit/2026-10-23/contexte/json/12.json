@@ -1,0 +1,777 @@
+{
+  "pillar": "maintainability",
+  "title": "Maintenabilité",
+  "applicable": true,
+  "status": "ok",
+  "score": 70,
+  "maturity": 3,
+  "previous_score": 70,
+  "coverage": 0.9,
+  "confidence": "medium",
+  "criteria": [
+    {
+      "id": "MNT-01",
+      "statement": "Tests automatisés couvrant de façon significative la logique centrale",
+      "verdict": "Partial",
+      "weight": 2.0,
+      "evidence": [
+        "uv run pytest -q (136 passed, 1 skipped)",
+        "tests/test_tools.py:85-214",
+        "tests/test_runtime.py:26-94",
+        "tests/test_bff.py:10",
+        "src/rag_app/ingest.py:38-61",
+        "src/rag_app/store.py:85-124",
+        "evaluate.py:210"
+      ],
+      "notes": "Nouveaux paquets entre 82 et 100 % (mesure ad hoc par le module trace) ; ingest jamais importé, store 52 %, providers 32 %, scripts non testés sauf evaluate_agentcore ; aucune mesure de couverture en CI."
+    },
+    {
+      "id": "MNT-02",
+      "statement": "Code lisible : nommage clair, style cohérent, fonctions de taille raisonnable",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_tools/tools.py:97-148",
+        "src/rag_app/gateway.py:48-96",
+        "src/rag_app/memory.py:25-69",
+        "src/rag_app/errors.py:46-72"
+      ],
+      "notes": "Docstrings qui expliquent le pourquoi ; noms explicites."
+    },
+    {
+      "id": "MNT-03",
+      "statement": "Linter et formateur configurés et imposés (contrôle en CI)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        ".pre-commit-config.yaml:23-54",
+        ".github/workflows/pull-request.yml:57"
+      ],
+      "notes": "Terraform, workflows et identité des couches imposés ; aucun outil pour Python, JS ni les scripts shell (MNT-F1)."
+    },
+    {
+      "id": "MNT-04",
+      "statement": "Documentation présente et à jour (README, installation, architecture, commentaires)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/README.md:78-95",
+        "docs/roadmap-agentcore.md:13-19",
+        "docs/architecture/09-agentcore-cible.md:11-30",
+        "README.md:14",
+        "README.md:32-54",
+        "docs/README.md:9",
+        "src/rag_app/__init__.py:6-11"
+      ],
+      "notes": "ADR, feuille de route et journal à jour ; README, index de la documentation et docstring du paquet en retard sur la migration (MNT-F7). Était Met le 2026-10-21."
+    },
+    {
+      "id": "MNT-05",
+      "statement": "Faible complexité (pas de fonctions énormes ou très imbriquées)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_bff/handler.py:114",
+        "src/rag_app/chunking.py:100",
+        "src/rag_app/handler.py:153"
+      ],
+      "notes": "Analyse AST : plus longue fonction de production = 60 lignes à branches linéaires (BFF) ; complexité approchée ≤ 20."
+    },
+    {
+      "id": "MNT-06",
+      "statement": "Dépendances figées, maintenues, ni obsolètes ni vulnérables",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "uv.lock",
+        "Dockerfile.runtime:11-14",
+        ".github/dependabot.yml:9-64",
+        ".pre-commit-config.yaml:66-82",
+        "docs/audit/2026-10-23/contexte/pip-audit-prod.txt",
+        ".github/workflows/pull-request.yml:33",
+        "uv.lock:392-393",
+        ".github/dependabot.yml:46"
+      ],
+      "notes": "1 CVE acceptée et documentée (ADR-0085) ; uv 0.13.0 en CI contre 0.13.4 dans les images ; laboratoire (chromadb) installé en CI (MNT-F6)."
+    },
+    {
+      "id": "MNT-07",
+      "statement": "Erreurs traitées explicitement et de façon cohérente ; pas d'échec silencieux",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/errors.py:19-72",
+        "src/rag_app/handler.py:146-179",
+        "src/rag_app/runtime.py:50-80",
+        "src/rag_tools/handler.py:65-69",
+        "src/rag_bff/handler.py:134-153"
+      ],
+      "notes": "MNT-F3 corrigé ; écarts mineurs et non silencieux : src/rag_app/runtime.py:68 (MNT-F12), evaluate.py:136 (MNT-F2). Était Partial le 2026-10-21."
+    },
+    {
+      "id": "MNT-08",
+      "statement": "Faible duplication ; changements localisés",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "tests/test_tools.py:184-199",
+        "src/rag_app/runtime.py:75",
+        "scripts/push-image.sh:26-34",
+        ".github/workflows/deploy-dev.yml:87-99",
+        "scripts/env.sh:122",
+        ".github/workflows/pull-request.yml:74",
+        "src/rag_app/store.py:23-39",
+        "src/rag_tools/tools.py:31-42"
+      ],
+      "notes": "Contrats uniques et testés pour les schémas d'outils ; duplication de la construction d'image, de l'ordre des couches et de la logique d'articles (MNT-F5)."
+    },
+    {
+      "id": "MNT-09",
+      "statement": "Conventions de projet cohérentes (structure, configuration, motifs)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_tools/handler.py:29-45",
+        "src/rag_bff/handler.py:42-53",
+        "pyproject.toml:56-61",
+        "evaluate.py:26",
+        "tests/test_runtime.py:58"
+      ],
+      "notes": "Motif commun aux trois points d'entrée ; rag_app installé, rag_tools et rag_bff par pythonpath ; outils à la racine et dans scripts/ (MNT-F8) ; imports entre tests (MNT-F10)."
+    },
+    {
+      "id": "MNT-10",
+      "statement": "Pas de code mort, de grands blocs commentés ni de TODO laissés à l'abandon",
+      "verdict": "Met",
+      "weight": 0.5,
+      "evidence": [
+        "docs/roadmap-agentcore.md:120"
+      ],
+      "notes": "grep TODO/FIXME/XXX/HACK : 0 résultat ; ancienne Lambda encore servie, retrait planifié en P8.14 (MNT-F13)."
+    },
+    {
+      "id": "MNT-11",
+      "statement": "Tests rapides et déterministes, exécutables en local et en CI",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "uv run pytest -q (0.63s)",
+        "src/rag_tools/tools.py:100",
+        "tests/test_memory.py:50",
+        ".pre-commit-config.yaml:57-64",
+        ".github/workflows/pull-request.yml:57-61"
+      ],
+      "notes": "136 cas en 0,63 s, horloges injectées, environnement LangFuse rejoué dans une étape dédiée."
+    },
+    {
+      "id": "MNT-12",
+      "statement": "Typage et analyse statique exploités quand le langage le permet",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/store.py:17-20",
+        "src/rag_app/errors.py:29-36",
+        "src/rag_app/memory.py:25-30",
+        "pyproject.toml:29-31"
+      ],
+      "notes": "Annotations, Protocol et dataclasses présents, jamais vérifiés (aucun mypy ni pyright)."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Nouveaux paquets conçus pour être testés et bien couverts (clients injectés, contrat HTTP du Runtime testé, horloge fixe) : rag_tools.tools 100 %, rag_bff 92 %, memory 90 %, runtime 85 %, gateway 82 % (mesure ad hoc)",
+      "evidence": [
+        "src/rag_tools/tools.py:97-103",
+        "tests/test_runtime.py:17-24",
+        "tests/test_memory.py:50",
+        "tests/test_gateway.py:9",
+        "tests/test_bff.py:10"
+      ]
+    },
+    {
+      "text": "Tests de cohérence entre code et IaC : schémas d'outils lus par Terraform et liste d'articles de la politique Cedar",
+      "evidence": [
+        "tests/test_tools.py:184-214"
+      ]
+    },
+    {
+      "text": "Contrat d'erreur explicite et centralisé, partagé par la Lambda et le Runtime ; pannes de mémoire traitées sans bloquer la réponse",
+      "evidence": [
+        "src/rag_app/errors.py:1-72",
+        "src/rag_app/handler.py:153-189",
+        "src/rag_app/runtime.py:50-80",
+        "tests/test_handler.py:123-129"
+      ]
+    },
+    {
+      "text": "Le Runtime réutilise le cœur answer au lieu de le recopier",
+      "evidence": [
+        "src/rag_app/runtime.py:31",
+        "src/rag_app/runtime.py:75"
+      ]
+    },
+    {
+      "text": "136 cas en 0,63 s, sans réseau ; environnement LangFuse incompatible rejoué dans une étape de CI dédiée",
+      "evidence": [
+        "uv run pytest -q",
+        ".github/workflows/pull-request.yml:58-61"
+      ]
+    },
+    {
+      "text": "Dépendances des deux images auditées séparément, risque accepté documenté ; images figées par empreinte, utilisateur numérique",
+      "evidence": [
+        ".pre-commit-config.yaml:66-82",
+        "Dockerfile.runtime:11",
+        "Dockerfile.runtime:30",
+        "Dockerfile.runtime:43"
+      ]
+    },
+    {
+      "text": "Documentation des décisions exemplaire pendant la migration : ADR-0070 à 0087 indexés, feuille de route avec état par brique, schéma cible, journal §70 à §76",
+      "evidence": [
+        "docs/adr/README.md:78-95",
+        "docs/roadmap-agentcore.md:13-19",
+        "docs/architecture/09-agentcore-cible.md:11-30",
+        "APPRENTISSAGE.md:5092-5379"
+      ]
+    },
+    {
+      "text": "Lisibilité constante, aucun TODO/FIXME, shellcheck sans constat sur scripts/*.sh",
+      "evidence": [
+        "src/rag_app/runtime.py:12-14",
+        "src/rag_app/gateway.py:35-38",
+        "src/rag_tools/tools.py:23-24"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "MNT-F1",
+      "title": "Aucune analyse statique Python : ni linter, ni formateur, ni vérificateur de types",
+      "severity": "Medium",
+      "evidence": [
+        ".pre-commit-config.yaml:1-82",
+        "pyproject.toml:29-31",
+        "docs/audit/2026-10-23/contexte/tools.txt",
+        "src/rag_app/runtime.py:52",
+        "tests/test_runtime.py:8-12",
+        "tests/conftest.py:3-7",
+        "scripts/copy_vectors.py:19-24",
+        ".pre-commit-config.yaml:40-44"
+      ],
+      "impact": "Volume de Python plus que doublé (3 paquets, 11 scripts) sans contrôle statique ; annotations jamais vérifiées ; noqa écrits pour un linter absent ; scripts shell destructifs hors shellcheck automatique.",
+      "recommendation": "Hook ruff (lint et format) figé, [tool.ruff] dans pyproject (E, F, I, B, UP, BLE, line-length 120) ; hook shellcheck sur scripts/*.sh ; puis mypy ou pyright progressif sur src/.",
+      "alternative": {
+        "summary": "ruff seul avec les règles ANN au lieu d'un vérificateur de types",
+        "pros": [
+          "Un seul hook, très rapide"
+        ],
+        "cons": [
+          "Vérifie la présence des types, pas leur cohérence"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "operational-excellence +"
+        ]
+      },
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "MNT-F2",
+      "title": "Le garde-fou déterministe reste dans le laboratoire, sans test (partiellement corrigé : le garde-fou AgentCore est testé)",
+      "severity": "Medium",
+      "evidence": [
+        "scripts/evaluate_agentcore.py:55",
+        "scripts/evaluate_agentcore.py:179-209",
+        "tests/test_evaluate_agentcore.py:46-66",
+        "evaluate.py:18",
+        "evaluate.py:26",
+        "evaluate.py:28-29",
+        "evaluate.py:136",
+        "evaluate.py:160",
+        "evaluate.py:210",
+        "docs/roadmap-agentcore.md:89"
+      ],
+      "impact": "Quand la CI sera rebranchée en P8.14, deux garde-fous décideront du déploiement, l'un testé, l'autre non ; une régression de seuil ou d'erreur comptée passerait inaperçue.",
+      "recommendation": "En P8.14 : déplacer retrieval_rank, missing_keywords, cited_pages, evaluate et gate dans un module testé ; remplacer la sentinelle « erreur » par un champ explicite ; supprimer l'import de config.",
+      "alternative": {
+        "summary": "Fusionner les deux garde-fous dans scripts/evaluate_agentcore.py",
+        "pros": [
+          "Un seul point d'entrée en CI et une seule série de seuils"
+        ],
+        "cons": [
+          "Le garde-fou déterministe dépendrait du chemin AgentCore"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "operational-excellence +",
+          "modularity +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "operational-excellence",
+        "modularity"
+      ]
+    },
+    {
+      "id": "MNT-F4",
+      "title": "L'ingestion destructive et les adaptateurs de base ne sont pas testés, et la couverture n'est pas mesurée",
+      "severity": "Medium",
+      "evidence": [
+        "src/rag_app/ingest.py:38-61",
+        "src/rag_app/store.py:85-124",
+        "pyproject.toml:29-31",
+        "scripts/everything.sh:15-16"
+      ],
+      "impact": "La seule opération qui supprime des vecteurs de l'index repose sur une différence d'ensembles jamais testée, alors que les vecteurs ne peuvent pas être recalculés tant que Bedrock est suspendu ; couverture invisible.",
+      "recommendation": "Tester ingest_s3vectors avec une doublure (dimension fausse, doublons, suppression des seules clés obsolètes) et S3VectorsArticleStore.search ; pytest-cov avec un plancher (--cov-fail-under=80) sur rag_app, rag_tools et rag_bff.",
+      "alternative": {
+        "summary": "botocore.stub.Stubber sur le client s3vectors",
+        "pros": [
+          "Contrat d'API vérifié"
+        ],
+        "cons": [
+          "Plus verbeux"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "reliability +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability"
+      ]
+    },
+    {
+      "id": "MNT-F7",
+      "title": "La documentation d'entrée n'a pas suivi la migration (README, index, docstring du paquet, schéma de rag_app)",
+      "severity": "Medium",
+      "evidence": [
+        "README.md:14",
+        "README.md:18-28",
+        "README.md:32-54",
+        "docs/README.md:9",
+        "docs/adr/README.md:95",
+        "src/rag_app/__init__.py:6-11",
+        "pyproject.toml:4",
+        "docs/architecture/08-application-rag-app.md",
+        "src/rag_app/config.py:7",
+        "src/rag_app/providers.py:40",
+        "infra/layers/agent/variables.tf:35"
+      ],
+      "impact": "La porte d'entrée de la démo publique décrit une architecture qui ne sert plus le trafic et n'explique pas comment lancer le Runtime, le BFF ou les outils ; il faut connaître les ADR pour s'y retrouver.",
+      "recommendation": "Mettre à jour le README (P8 dans le parcours, structure avec rag_tools, rag_bff, Dockerfile.runtime et scripts d'exploitation, section Développement) ; corriger le compte d'ADR, la docstring du paquet, la description et l'exemple de modèle ; mettre à jour 08-application-rag-app.md.",
+      "alternative": {
+        "summary": "Petit hook pre-commit qui compare l'index des ADR et la liste des modules au contenu réel",
+        "pros": [
+          "Dérive détectée automatiquement"
+        ],
+        "cons": [
+          "Un outil maison de plus"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "operational-excellence +"
+        ]
+      },
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "MNT-F9",
+      "title": "Les artefacts déployés (deux images, deux zips) ne sont jamais vérifiés avec leurs propres dépendances",
+      "severity": "Medium",
+      "evidence": [
+        "pyproject.toml:47",
+        "pyproject.toml:61",
+        "Dockerfile.runtime:25",
+        "Dockerfile.runtime:35",
+        "src/rag_bff/handler.py:14",
+        "src/rag_tools/__init__.py:10",
+        "infra/modules/bff/main.tf:13-21",
+        ".github/workflows/pull-request.yml:24-61",
+        ".github/workflows/deploy-dev.yml:34"
+      ],
+      "impact": "Un import hors bibliothèque standard ou boto3 dans rag_bff ou rag_tools, ou un import du groupe local dans rag_app.runtime, passerait tests et plan, puis échouerait à l'invocation ou au démarrage ; avec des couches appliquées à la main et la CI de déploiement suspendue, plus aucun filet automatique.",
+      "recommendation": "Test pytest qui limite les imports de rag_bff et rag_tools (sous-processus python -I, ou analyse AST) ; étape CI « uv run --frozen --no-default-groups --group runtime python -c 'import rag_app.runtime' ».",
+      "alternative": {
+        "summary": "Construire Dockerfile.runtime en CI sans le pousser, puis docker run … python -c 'import rag_app.runtime'",
+        "pros": [
+          "L'image réelle est vérifiée"
+        ],
+        "cons": [
+          "Quelques minutes d'émulation ARM64 en CI"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "reliability +",
+          "operational-excellence +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability",
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "MNT-F11",
+      "title": "Des scripts opérationnels critiques n'ont aucun test (copie miroir et restauration des vecteurs, preuves IAM, hook d'identité des couches)",
+      "severity": "Medium",
+      "evidence": [
+        "tests/test_evaluate_agentcore.py:7-10",
+        "scripts/copy_vectors.py:7-8",
+        "scripts/copy_vectors.py:13-16",
+        "scripts/copy_vectors.py:60",
+        "scripts/simulate_iam.py:35-37",
+        "scripts/check_layer_identity.py:35-73",
+        ".pre-commit-config.yaml:49-54",
+        "scripts/everything.sh:105",
+        ".pre-commit-config.yaml:63",
+        "tests/test_tools.py:203"
+      ],
+      "impact": "Une régression du calcul des clés obsolètes ou de same_model dans copy_vectors peut vider l'index cible sans possibilité de recalcul (Bedrock suspendu) ; une régression de check_layer_identity désarme silencieusement le contrôle des clés d'état ; le hook pytest ne se déclenche pas sur scripts/ ni sur les données lues par les tests.",
+      "recommendation": "Tester la logique pure avec des doublures (write, same_model, restore ; check sur un faux arbre infra/ dans tmp_path) ; extraire en données les attentes de simulate_iam ; étendre le filtre du hook pytest à scripts/, eval_questions.json et aux politiques Cedar.",
+      "alternative": {
+        "summary": "Déplacer la logique réutilisable des scripts dans un paquet tools/ importable et testé, avec des scripts réduits à des points d'entrée",
+        "pros": [
+          "Un seul style de test, plus de chargement par importlib"
+        ],
+        "cons": [
+          "Réorganisation pendant la migration"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "reliability +",
+          "security +",
+          "terraform +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability",
+        "security",
+        "terraform"
+      ]
+    },
+    {
+      "id": "MNT-F5",
+      "title": "Duplication qui amplifie les changements (construction de l'image, ordre des couches, logique d'articles, contrat implicite des clés de vecteurs)",
+      "severity": "Low",
+      "evidence": [
+        "scripts/push-image.sh:19",
+        "scripts/push-image.sh:26-34",
+        ".github/workflows/deploy-dev.yml:72",
+        ".github/workflows/deploy-dev.yml:87-99",
+        "scripts/env.sh:122",
+        "scripts/env.sh:174",
+        ".github/workflows/pull-request.yml:74",
+        "src/rag_app/store.py:23-39",
+        "src/rag_tools/tools.py:31-42",
+        "src/rag_app/handler.py:94-130",
+        "src/rag_bff/handler.py:60-88",
+        "src/rag_app/store.py:79-82",
+        "src/rag_tools/tools.py:16-18"
+      ],
+      "impact": "Ajouter une couche demande trois modifications cohérentes ; le contrat des clés de vecteurs n'est garanti que par deux tests qui figent chacun le même littéral.",
+      "recommendation": "En P8.14, la CI appelle scripts/push-image.sh ; une seule liste des couches (fichier lu par env.sh et par la matrice de la CI) ; un test qui relie rag_app.store.vector_id à rag_tools.tools.article_keys.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "modularity"
+      ]
+    },
+    {
+      "id": "MNT-F6",
+      "title": "Versions d'outils de CI non suivies ; laboratoire installé sur l'exécuteur de CI ; Dependabot Terraform incomplet",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/pull-request.yml:33",
+        ".github/workflows/deploy-dev.yml:144",
+        ".github/workflows/deploy-prod.yml:67",
+        "Dockerfile:13",
+        "Dockerfile.runtime:11",
+        ".github/workflows/pull-request.yml:53",
+        "pyproject.toml:47",
+        "uv.lock:392-393",
+        ".pre-commit-config.yaml:76",
+        ".github/dependabot.yml:46"
+      ],
+      "impact": "Les versions dérivent entre le poste, la CI et les images ; des paquets du laboratoire, connus comme vulnérables, s'installent sur l'exécuteur qui détient le jeton OIDC de plan.",
+      "recommendation": "uv 0.13.4 dans les workflows ; uv sync --frozen --no-default-groups --group dev --group runtime ; ajouter /infra/account aux répertoires Terraform de Dependabot.",
+      "alternative": {
+        "summary": "Renovate (écarté par l'ADR-0059)",
+        "pros": [
+          "Suit aussi les versions écrites dans les workflows"
+        ],
+        "cons": [
+          "Un second outil de mise à jour"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "security +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "security"
+      ]
+    },
+    {
+      "id": "MNT-F8",
+      "title": "Racine encombrée : 28 scripts du laboratoire mêlés aux points d'entrée utilisés en production, modules homonymes",
+      "severity": "Low",
+      "evidence": [
+        "README.md:34-54",
+        "evaluate.py:18",
+        "call_api.py:10",
+        "evaluate.py:26"
+      ],
+      "impact": "Frontière laboratoire/production lisible seulement avec l'ADR-0036 ; trois emplacements pour les outils (racine, scripts/, src/).",
+      "recommendation": "Laboratoire dans lab/ (les tags v1 à v4 gardent les liens), ou au minimum evaluate.py et call_api.py dans scripts/ en P8.14.",
+      "alternative": {
+        "summary": "lab/README.md d'aiguillage, sans rien déplacer",
+        "pros": [
+          "Aucun déplacement"
+        ],
+        "cons": [
+          "Encombrement inchangé"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "modularity +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "modularity"
+      ]
+    },
+    {
+      "id": "MNT-F12",
+      "title": "L'enveloppe « toujours 200 » ne couvre pas les erreurs de construction (réglages, traceur, mémoire)",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/handler.py:160",
+        "src/rag_app/handler.py:62",
+        "src/rag_app/runtime.py:68",
+        "src/rag_app/runtime.py:43",
+        "src/rag_app/memory.py:80-81",
+        "tests/test_handler.py:125-127",
+        "src/rag_bff/handler.py:144-146",
+        "src/rag_app/runtime.py:12-14"
+      ],
+      "impact": "Une variable RAG_* invalide sort en exception : 500 du SDK, puis 424 du Runtime avec perte du corps, et le BFF journalise reason=runtime au lieu d'agent ; l'invariant documenté (ADR-0081) n'est pas tenu et le diagnostic part sur une mauvaise piste.",
+      "recommendation": "Construire réglages, traceur et mémoire dans le try de answer ou d'invoke ; tester ValidationError → enveloppe {status: 500} en HTTP 200.",
+      "alternative": {
+        "summary": "Valider réglages et mémoire au démarrage du conteneur",
+        "pros": [
+          "Échec franc à l'activation de la version, avant tout trafic"
+        ],
+        "cons": [
+          "Le conteneur ne démarre pas tant que la configuration est fausse"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "reliability +",
+          "operational-excellence +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability",
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "MNT-F10",
+      "title": "Les tests importent leurs doublures depuis conftest et depuis d'autres modules de test",
+      "severity": "Info",
+      "evidence": [
+        "tests/test_agent.py:6",
+        "tests/test_handler.py:9",
+        "tests/test_store.py:3",
+        "tests/test_gateway.py:11",
+        "tests/test_runtime.py:12",
+        "tests/test_tracing.py:17",
+        "tests/test_runtime.py:58"
+      ],
+      "impact": "Fonctionne avec le mode d'import par défaut de pytest (prepend), casse avec --import-mode=importlib ; un module de test dépend d'un autre.",
+      "recommendation": "Déplacer FakeStore, FakeChatModel, make_doc et FakeMemoryClient dans tests/fakes.py, ou les exposer en fixtures.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "MNT-F13",
+      "title": "La dette transitoire de la migration est tracée, mais pas encore inventoriée",
+      "severity": "Info",
+      "evidence": [
+        "docs/roadmap-agentcore.md:71",
+        "docs/roadmap-agentcore.md:84",
+        "docs/roadmap-agentcore.md:120",
+        "pyproject.toml:32-49",
+        "tests/test_tracing.py:7-9",
+        ".github/workflows/pull-request.yml:58-61",
+        "src/rag_app/handler.py:153",
+        "src/rag_app/runtime.py:31",
+        "src/rag_app/handler.py:160",
+        "scripts/push-image.sh:13"
+      ],
+      "impact": "Aucun pour l'instant (choix assumé) ; risque d'oubli en P8.14, par exemple en supprimant handler.py sans déplacer answer, ou en gardant le groupe langfuse et sa contrainte conflicts.",
+      "recommendation": "Liste de retrait exhaustive dans la brique P8.14 ; déplacer answer et le classement des erreurs dans un module neutre (rag_app/service.py) avant de retirer handler.py.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "modularity"
+      ]
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "Tests de fumée des artefacts : imports de rag_bff et rag_tools limités à la bibliothèque standard et à boto3, import rag_app.runtime sous le seul groupe runtime (MNT-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "Tester copy_vectors (write, same_model, restore) et check_layer_identity.check ; étendre le filtre du hook pytest (MNT-F11)",
+      "effort": "M"
+    },
+    {
+      "priority": "P1",
+      "text": "Ajouter ruff (lint et format) et shellcheck en hooks pre-commit, puis mypy ou pyright progressif sur src/ (MNT-F1)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Mettre à jour le README (AgentCore, structure, section Développement), docs/README.md, la docstring du paquet et 08-application-rag-app.md (MNT-F7)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Tester ingest_s3vectors et S3VectorsArticleStore ; pytest-cov avec un plancher sur les trois paquets (MNT-F4)",
+      "effort": "M"
+    },
+    {
+      "priority": "P2",
+      "text": "Construire réglages, traceur et mémoire dans le try ; tester ValidationError → enveloppe 500 (MNT-F12)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "En P8.14 : un seul garde-fou testé (métriques déterministes et juges), sans import du laboratoire (MNT-F2)",
+      "effort": "M"
+    },
+    {
+      "priority": "P3",
+      "text": "Liste de retrait exhaustive de l'ancienne Lambda et de LangFuse dans P8.14 ; déplacer answer hors de handler.py (MNT-F13)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Aligner uv (0.13.4) dans les workflows, limiter uv sync aux groupes utiles, ajouter infra/account à Dependabot (MNT-F6)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Une seule liste des couches ; la CI appelle push-image.sh ; test du contrat des clés de vecteurs entre store et rag_tools (MNT-F5)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Laboratoire dans lab/, outils de production dans scripts/ (MNT-F8, renvoi 09)",
+      "effort": "M"
+    },
+    {
+      "priority": "P3",
+      "text": "Doublures de test dans tests/fakes.py (MNT-F10)",
+      "effort": "S"
+    }
+  ],
+  "differential": [
+    {
+      "id": "MNT-F1",
+      "severity": "Medium",
+      "title": "Aucune analyse statique Python (ni linter, ni formateur, ni vérificateur de types)",
+      "status": "Toujours ouvert",
+      "evidence": ".pre-commit-config.yaml:1-82 (aucun hook Python) ; pyproject.toml:29-31 (dev = pytest seul) ; contexte/tools.txt (ruff absent) ; noqa sans linter : src/rag_app/runtime.py:52, tests/test_runtime.py:8"
+    },
+    {
+      "id": "MNT-F2",
+      "severity": "Medium",
+      "title": "Le garde-fou qualité de la CI vit dans le laboratoire, sans test",
+      "status": "Partiellement corrigé",
+      "evidence": "Garde-fou AgentCore testé : scripts/evaluate_agentcore.py:55, scripts/evaluate_agentcore.py:201, tests/test_evaluate_agentcore.py:61 ; ancien garde-fou inchangé et étendu au BFF : evaluate.py:18, evaluate.py:26-29, evaluate.py:136, evaluate.py:160, evaluate.py:210, .github/workflows/deploy-prod.yml:79"
+    },
+    {
+      "id": "MNT-F3",
+      "severity": "Medium",
+      "title": "ValueError servait de signal d'erreur du client (configuration invalide → 400 avec message interne)",
+      "status": "Corrigé",
+      "evidence": "src/rag_app/errors.py:19 (BadRequest) ; src/rag_app/handler.py:146, src/rag_app/handler.py:167-179 ; tests/test_handler.py:123-129"
+    },
+    {
+      "id": "MNT-F4",
+      "severity": "Medium",
+      "title": "Ingestion destructive et adaptateurs de base non testés ; couverture non mesurée",
+      "status": "Toujours ouvert",
+      "evidence": "src/rag_app/ingest.py:38-61 (jamais importé par les tests) ; mesure ad hoc store 52 %, providers 32 % ; pyproject.toml:29-31 (pas de pytest-cov)"
+    },
+    {
+      "id": "MNT-F5",
+      "severity": "Low",
+      "title": "Duplication qui amplifie les changements entre la CI et les scripts",
+      "status": "Toujours ouvert",
+      "evidence": "scripts/push-image.sh:19, scripts/push-image.sh:26-34 contre .github/workflows/deploy-dev.yml:72, .github/workflows/deploy-dev.yml:87-99 (CI suspendue, à réécrire en P8.14) ; ordre des couches : scripts/env.sh:122, scripts/env.sh:174, .github/workflows/pull-request.yml:74"
+    },
+    {
+      "id": "MNT-F6",
+      "severity": "Low",
+      "title": "Versions d'outils de CI non suivies ; dépendances du laboratoire installées en CI",
+      "status": "Toujours ouvert",
+      "evidence": ".github/workflows/pull-request.yml:33, .github/workflows/deploy-dev.yml:144, .github/workflows/deploy-prod.yml:67 (uv 0.13.0) contre Dockerfile.runtime:11 (0.13.4) ; .github/workflows/pull-request.yml:53 ; uv.lock:392-393"
+    },
+    {
+      "id": "MNT-F7",
+      "severity": "Medium",
+      "title": "Dérives de documentation ; README limité au laboratoire (aggravé : Low → Medium)",
+      "status": "Toujours ouvert",
+      "evidence": "README.md:14, README.md:32-54 (ni AgentCore, ni rag_tools, ni rag_bff) ; docs/README.md:9 (70 décisions pour 87) ; src/rag_app/__init__.py:6-11 ; pyproject.toml:4 ; src/rag_app/config.py:7 contre infra/layers/agent/variables.tf:35"
+    },
+    {
+      "id": "MNT-F8",
+      "severity": "Low",
+      "title": "Racine encombrée : 28 scripts du laboratoire, modules homonymes",
+      "status": "Toujours ouvert",
+      "evidence": "28 fichiers *.py à la racine ; README.md:34-54 ; evaluate.py:26"
+    },
+    {
+      "id": "MNT-F9",
+      "severity": "Medium",
+      "title": "Les artefacts ne sont pas vérifiés avec leurs propres dépendances (aggravé : Low → Medium, 4 unités de déploiement)",
+      "status": "Toujours ouvert",
+      "evidence": "pyproject.toml:47, pyproject.toml:61 ; Dockerfile.runtime:25, Dockerfile.runtime:35 ; infra/modules/bff/main.tf:13-21 ; .github/workflows/pull-request.yml:24-61"
+    },
+    {
+      "id": "MNT-F10",
+      "severity": "Info",
+      "title": "Les tests importent les doublures depuis conftest",
+      "status": "Toujours ouvert",
+      "evidence": "tests/test_agent.py:6, tests/test_runtime.py:12 ; nouveau : tests/test_runtime.py:58 (from test_memory import …)"
+    },
+    {
+      "id": "MNT-F11",
+      "severity": "Medium",
+      "title": "Scripts opérationnels critiques sans test",
+      "status": "Nouveau",
+      "evidence": "scripts/copy_vectors.py:60, scripts/simulate_iam.py:35-37, scripts/check_layer_identity.py:35-73, .pre-commit-config.yaml:63"
+    },
+    {
+      "id": "MNT-F12",
+      "severity": "Low",
+      "title": "L'enveloppe « toujours 200 » ne couvre pas les erreurs de construction",
+      "status": "Nouveau",
+      "evidence": "src/rag_app/handler.py:160, src/rag_app/runtime.py:68, tests/test_handler.py:125-127"
+    },
+    {
+      "id": "MNT-F13",
+      "severity": "Info",
+      "title": "Dette transitoire de la migration tracée mais pas inventoriée",
+      "status": "Nouveau",
+      "evidence": "docs/roadmap-agentcore.md:120, src/rag_app/handler.py:153, src/rag_app/runtime.py:31, pyproject.toml:32-49"
+    }
+  ],
+  "notes": "Mode statique, sans AWS ; ré-audit différentiel du commit 3bddbf1. Score inchangé (70) mais recomposé : MNT-07 passe à Met (MNT-F3 corrigé), MNT-04 passe à Partial (MNT-F7 aggravé). Couverture approchée avec le module trace de la bibliothèque standard (ordres de grandeur ; coverage.py absent, rien installé), complexité par script AST. uv run --frozen pytest -q : 136 réussis, 1 ignoré (test_tracing, groupe langfuse). shellcheck scripts/*.sh : 0 constat. Contexte de migration respecté (Bedrock suspendu, prod vide, CI de déploiement suspendue, retrait P8.14) ; MNT-F9 et MNT-F2 signalent le risque d'absence de contrôle automatique des artefacts pendant cette période. Différentiel : 1 corrigé, 1 partiel, 8 ouverts (2 aggravés), 0 sans objet, 3 nouveaux. Renvois : MNT-F9/F12 → reliability, operational-excellence ; MNT-F11 → security, terraform ; MNT-F5/F8 → modularity ; MNT-F6 → security."
+}
