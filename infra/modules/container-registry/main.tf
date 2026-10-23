@@ -1,4 +1,4 @@
-# Module « container-registry » : un dépôt Amazon ECR pour les images de la Lambda (ADR-0044).
+# Module « container-registry » : un dépôt Amazon ECR pour les images de la Lambda (ADR-0044) ou du Runtime (ADR-0080).
 # Il ne connaît ni l'environnement ni le compte : tout lui est passé en paramètres.
 
 resource "aws_ecr_repository" "this" {
@@ -62,6 +62,8 @@ resource "aws_ecr_lifecycle_policy" "this" {
 # Sans cette déclaration, Lambda l'ajouterait lui-même au premier déploiement : Terraform verrait alors
 # une dérive. La déclarer ici la rend explicite, relue et limitée aux fonctions du projet.
 data "aws_iam_policy_document" "lambda_pull" {
+  count = length(var.lambda_source_arn_patterns) > 0 ? 1 : 0
+
   statement {
     sid     = "LambdaECRImageRetrievalPolicy"
     effect  = "Allow"
@@ -81,6 +83,8 @@ data "aws_iam_policy_document" "lambda_pull" {
 }
 
 resource "aws_ecr_repository_policy" "this" {
+  count = length(var.lambda_source_arn_patterns) > 0 ? 1 : 0
+
   repository = aws_ecr_repository.this.name
-  policy     = data.aws_iam_policy_document.lambda_pull.json
+  policy     = data.aws_iam_policy_document.lambda_pull[0].json
 }

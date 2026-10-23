@@ -30,6 +30,8 @@ terraform -chdir=infra/shared plan
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_agent_registry"></a> [agent\_registry](#module\_agent\_registry) | ../modules/container-registry | n/a |
+| <a name="module_agent_registry_contract"></a> [agent\_registry\_contract](#module\_agent\_registry\_contract) | ../modules/contract-publish | n/a |
 | <a name="module_ci_contract"></a> [ci\_contract](#module\_ci\_contract) | ../modules/contract-publish | n/a |
 | <a name="module_github_oidc"></a> [github\_oidc](#module\_github\_oidc) | ../modules/github-oidc | n/a |
 | <a name="module_registry"></a> [registry](#module\_registry) | ../modules/container-registry | n/a |
