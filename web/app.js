@@ -3,7 +3,8 @@
 "use strict";
 
 const MAX_CHARS = 500;
-const API_PATH = "/api/ask"; // même origine : CloudFront route /api/* vers la Lambda (P4.2)
+const API_PATH = "/api/ask"; // même origine : CloudFront route /api/* vers le BFF, puis l'agent (P8.6c)
+const SESSION_KEY = "rag-session-id";
 
 const form = document.getElementById("ask-form");
 const textarea = document.getElementById("question");
@@ -79,11 +80,30 @@ function showError(message) {
   errorBox.hidden = false;
 }
 
+// Une conversation = un onglet : l'identifiant vit dans sessionStorage, effacé à la fermeture de l'onglet. Il est
+// aléatoire et ne dit rien du visiteur ; l'agent s'en servira pour se souvenir de la conversation (P8.7).
+function sessionId() {
+  try {
+    let id = sessionStorage.getItem(SESSION_KEY);
+    if (!id) {
+      id = crypto.randomUUID(); // 36 caractères : le Runtime en exige au moins 33
+      sessionStorage.setItem(SESSION_KEY, id);
+    }
+    return id;
+  } catch {
+    return crypto.randomUUID(); // stockage indisponible (navigation privée stricte) : une session par question
+  }
+}
+
 async function ask(question) {
   const body = JSON.stringify({ question });
   const response = await fetch(API_PATH, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-amz-content-sha256": await sha256Hex(body) },
+    headers: {
+      "content-type": "application/json",
+      "x-amz-content-sha256": await sha256Hex(body),
+      "x-session-id": sessionId(),
+    },
     body,
   });
   let payload = {};

@@ -8,6 +8,8 @@ identité AWS (son rôle), le seul que le Runtime accepte. Il garde le contrat p
     erreurs : 400, 503 + Retry-After, 500 {"error", "request_id"} (ADR-0064)
 
 Le Runtime répond toujours 200 avec le vrai code dans une enveloppe (ADR-0081) : le BFF le retraduit.
+Journaux : les MÊMES événements que l'ancienne Lambda (answered, bad_request, upstream_unavailable, internal_error),
+que les filtres de la couche observability comptent (P8.6c).
 Bibliothèque standard et boto3 du runtime Lambda : ni image, ni dépendance, démarrage à froid court.
 """
 
@@ -122,14 +124,16 @@ def handler(event: dict, context) -> dict:
     except ClientError as exc:
         code = exc.response.get("Error", {}).get("Code", "")
         if code in THROTTLED or code in UNAVAILABLE:  # le service est limité ou indisponible : réessayable
-            logger.warning("runtime_unavailable", extra={"request_id": request_id, "errorCode": code})
+            logger.warning("upstream_unavailable", extra={"request_id": request_id, "reason": "runtime",
+                                                          "errorCode": code})
             return error(503, "Le service est momentanément indisponible. Réessayez plus tard.", request_id,
                          60 if code in THROTTLED else 30)
         # RuntimeClientError (424) : le conteneur lui-même a échoué ; AccessDenied : configuration. Défaut interne.
-        logger.error("runtime_error", extra={"request_id": request_id, "errorCode": code})
+        logger.error("internal_error", extra={"request_id": request_id, "reason": "runtime", "errorCode": code})
         return error(500, "Erreur interne. Réessayez plus tard.", request_id)
     except ReadTimeoutError:
-        logger.warning("runtime_timeout", extra={"request_id": request_id})
+        logger.warning("upstream_unavailable", extra={"request_id": request_id, "reason": "timeout",
+                                                      "errorCode": "ReadTimeoutError"})
         return error(503, "Le service ne répond pas assez vite. Réessayez.", request_id, 10)
     except (BotoCoreError, ValueError):  # réseau, enveloppe illisible : défaut interne, détail dans les journaux
         logger.exception("internal_error", extra={"request_id": request_id})
@@ -139,8 +143,16 @@ def handler(event: dict, context) -> dict:
     status = envelope.pop("status", 500)
     retry_after = envelope.pop("retry_after", None)
     runtime_request_id = envelope.pop("request_id", None)
-    logger.info("answered", extra={"request_id": request_id, "runtime_request_id": runtime_request_id,
-                                   "status": status, "latency_ms": round((time.time() - start) * 1000),
-                                   "question_chars": len(question)})  # la longueur, jamais le contenu
+    # Un événement par issue, nommé comme ceux de l'ancienne Lambda : « answered » ne compte que les réponses.
+    fields = {"request_id": request_id, "runtime_request_id": runtime_request_id, "status": status,
+              "latency_ms": round((time.time() - start) * 1000), "question_chars": len(question)}  # jamais le contenu
+    if status == 200:
+        logger.info("answered", extra=fields)
+    elif status == 400:
+        logger.info("bad_request", extra={**fields, "reason": envelope.get("error")})
+    elif status == 503:
+        logger.warning("upstream_unavailable", extra={**fields, "reason": "agent", "retry_after": retry_after})
+    else:
+        logger.error("internal_error", extra={**fields, "reason": "agent"})
     return response(status, {**envelope, "request_id": request_id},
                     {"retry-after": str(retry_after)} if retry_after else None)

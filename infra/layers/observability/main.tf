@@ -2,12 +2,14 @@
 # observability), à partir des CONTRATS des couches app et edge (ADR-0027).
 # Appelé par infra/envs/<env>/observability, qui ne fournit que des valeurs.
 
+# La fonction surveillée : celle qui sert /api/* (même valeur que la couche edge, P8.6c). Le BFF journalise les mêmes
+# événements que l'ancienne Lambda ; les mesures propres à l'agent (refus, tokens) viendront du Runtime (P8.8).
 module "api" {
   source = "../../modules/contract-read"
 
   project   = var.project
   scope     = var.environment
-  component = "api"
+  component = var.api_component
   keys      = ["function-name", "log-group", "role-name"]
 }
 
