@@ -1,6 +1,7 @@
 # agentcore-gateway
 
 Une Gateway AgentCore (MCP, entrée SigV4) devant la Lambda d'outils, et son rôle de sortie (P8.2, ADR-0074).
+Une politique de ressource refuse l'entrée à tout rôle hors de `allowed_invoker_arns` (P8.3, ADR-0075).
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
@@ -28,18 +29,21 @@ No modules.
 | ---- | ---- |
 | [aws_bedrockagentcore_gateway.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrockagentcore_gateway) | resource |
 | [aws_bedrockagentcore_gateway_target.tools](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrockagentcore_gateway_target) | resource |
+| [aws_bedrockagentcore_resource_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrockagentcore_resource_policy) | resource |
 | [aws_iam_role.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [time_sleep.role_propagation](https://registry.terraform.io/providers/hashicorp/time/latest/docs/resources/sleep) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_iam_policy_document.assume](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.permissions](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.resource](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_allowed_invoker_arns"></a> [allowed\_invoker\_arns](#input\_allowed\_invoker\_arns) | ARN des SEULS rôles autorisés à appeler la Gateway (aws:PrincipalArn) ; ils peuvent ne pas exister encore. Tous les autres sont refusés, administrateur compris. | `list(string)` | n/a | yes |
 | <a name="input_description"></a> [description](#input\_description) | Description de la Gateway. | `string` | `null` | no |
 | <a name="input_instructions"></a> [instructions](#input\_instructions) | Instructions MCP renvoyées au client à l'initialisation : à quoi servent ces outils. | `string` | `null` | no |
 | <a name="input_name"></a> [name](#input\_name) | Nom de la Gateway (aussi nom de son rôle IAM). | `string` | n/a | yes |

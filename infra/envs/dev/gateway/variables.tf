@@ -19,3 +19,9 @@ variable "region" {
   type        = string
   default     = "eu-west-3"
 }
+
+variable "tester_permission_set" {
+  description = "Jeu de permissions IAM Identity Center autorisé à endosser le rôle testeur de la Gateway. null : pas de testeur."
+  type        = string
+  default     = null
+}

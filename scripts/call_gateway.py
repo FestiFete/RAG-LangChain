@@ -4,8 +4,13 @@ MCP est du JSON-RPC 2.0 sur HTTP : « initialize » (présentations), puis « to
 « tools/call » (appelle-en un). La Gateway est en AWS_IAM : chaque requête est signée avec l'identité courante
 (service « bedrock-agentcore »), qui doit avoir le droit bedrock-agentcore:InvokeGateway sur cette Gateway.
 
-    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev tools/list
-    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev get_article '{"number": "49"}'
+Depuis P8.3 (ADR-0075), la Gateway refuse tout le monde sauf le Runtime et, en dev, le rôle testeur :
+« --as tester » endosse ce rôle ; « --as anonymous » envoie la requête sans signature (pour comparer les refus).
+
+    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev tools/list --as tester
+    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev get_article '{"number": "49"}' --as tester
+    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev tools/list                  # admin : refusé
+    AWS_PROFILE=rag-dev uv run python scripts/call_gateway.py dev tools/list --as anonymous   # sans signature
 """
 
 import json
@@ -13,6 +18,7 @@ import os
 import sys
 from itertools import count
 
+import urllib.error
 import urllib.request
 
 import boto3
@@ -25,8 +31,8 @@ TOOL_NAME_DELIMITER = "___"  # la Gateway nomme les outils « <cible>___<outil> 
 
 
 class Gateway:
-    def __init__(self, session: boto3.Session, url: str):
-        self._credentials = session.get_credentials()
+    def __init__(self, session: boto3.Session | None, url: str):
+        self._credentials = session.get_credentials() if session else None  # None : requête non signée
         self._url, self._ids, self._session_id = url, count(1), None
 
     def rpc(self, method: str, params: dict | None = None) -> dict:
@@ -35,7 +41,8 @@ class Gateway:
         if self._session_id:
             headers["Mcp-Session-Id"] = self._session_id
         request = AWSRequest(method="POST", url=self._url, data=json.dumps(message), headers=headers)
-        SigV4Auth(self._credentials, "bedrock-agentcore", REGION).add_auth(request)  # signe corps et en-têtes
+        if self._credentials:
+            SigV4Auth(self._credentials, "bedrock-agentcore", REGION).add_auth(request)  # signe corps et en-têtes
         http = urllib.request.Request(self._url, data=request.body, headers=dict(request.headers), method="POST")
         with urllib.request.urlopen(http, timeout=30) as response:  # une erreur HTTP lève HTTPError (403 : IAM)
             self._session_id = response.headers.get("Mcp-Session-Id", self._session_id)
@@ -52,10 +59,33 @@ def parse(content_type: str, body: str) -> dict:
     return json.loads(body)
 
 
-def main(env: str, what: str, arguments: str = "{}") -> int:
+def assume_tester(session: boto3.Session, env: str) -> boto3.Session:
+    """L'identité courante (l'administrateur) endosse le rôle testeur publié par la couche gateway."""
+    arn = session.client("ssm").get_parameter(Name=f"/rag/{env}/gateway/tester-role-arn")["Parameter"]["Value"]
+    if arn == "-":
+        sys.exit(f"❌ Pas de rôle testeur en {env} (tester_permission_set n'est pas défini)")
+    creds = session.client("sts").assume_role(RoleArn=arn, RoleSessionName="call-gateway")["Credentials"]
+    print(f"🎭 {arn.split('/')[-1]}")
+    return boto3.Session(aws_access_key_id=creds["AccessKeyId"], aws_secret_access_key=creds["SecretAccessKey"],
+                         aws_session_token=creds["SessionToken"], region_name=REGION)
+
+
+def main(env: str, what: str, arguments: str = "{}", identity: str | None = None) -> int:
     session = boto3.Session(region_name=REGION)
     url = session.client("ssm").get_parameter(Name=f"/rag/{env}/gateway/gateway-url")["Parameter"]["Value"]
-    gateway = Gateway(session, url)
+    caller = session  # l'identité courante : l'administrateur
+    if identity == "tester":
+        caller = assume_tester(session, env)
+    elif identity == "anonymous":
+        caller = None
+    try:
+        return talk(Gateway(caller, url), what, arguments)
+    except urllib.error.HTTPError as error:  # 401 : pas identifié ; 403 : identifié, mais refusé (IAM, ressource)
+        print(f"🚫 HTTP {error.code} {error.reason}\n{error.read().decode()[:300]}")
+        return 1
+
+
+def talk(gateway: Gateway, what: str, arguments: str) -> int:
     server = gateway.rpc("initialize", {"protocolVersion": PROTOCOL_VERSION, "capabilities": {},
                                         "clientInfo": {"name": "call_gateway", "version": "1"}})
     print(f"🔌 {server.get('serverInfo', {}).get('name', '?')} (MCP {server.get('protocolVersion')})")
@@ -88,7 +118,13 @@ def main(env: str, what: str, arguments: str = "{}") -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (3, 4):
+    args = sys.argv[1:]
+    identity = None
+    if "--as" in args:
+        position = args.index("--as")
+        identity = args[position + 1] if position + 1 < len(args) else ""
+        del args[position:position + 2]
+    if len(args) not in (2, 3) or identity not in (None, "tester", "anonymous"):
         print(__doc__)
         sys.exit(2)
-    sys.exit(main(*sys.argv[1:]))
+    sys.exit(main(*args, identity=identity))
