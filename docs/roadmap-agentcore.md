@@ -9,7 +9,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 | Phase | Statut |
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
-| P8.1 à P8.4 Outils, Gateway, Identity, Policy | En cours : P8.1 fait (ADR-0072), P8.2 fait (ADR-0074), P8.3 fait (ADR-0075), P8.4 Cedar fait (ADR-0076) |
+| P8.1 à P8.4 Outils, Gateway, Identity, Policy | ✅ (ADR-0072, ADR-0074, ADR-0075, ADR-0076, ADR-0077) |
 | P8.5 à P8.7 Agent sur Runtime, BFF, Memory | À faire |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
@@ -38,11 +38,12 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - **Fait** (ADR-0075) : politique de ressource sur la Gateway (`Deny` hors de `aws:PrincipalArn` = `rag-<env>-runtime`, nom réservé pour P8.5), rôle `rag-dev-gateway-tester` (dev seulement), `call_gateway.py --as tester|anonymous`. Constaté : admin 403, sans signature 401, testeur ✅.
 
 ### P8.4 🧱 Policy (Cedar)
-- Moteur de politiques attaché à la Gateway : `permit` pour nos 2 outils, `get_article` avec un numéro valide (`89`, `49-3`…), et refus par défaut.
+- Moteur de politiques attaché à la Gateway : `permit` pour nos 2 outils, `get_article` avec un numéro valide (`89`, `34-1`…), et refus par défaut.
 - Rédaction en langage naturel, traduite en Cedar et vérifiée par analyse automatique, puis comparée à une politique écrite à la main.
 - **Contre-épreuve** : un appel hors politique est refusé, et le refus est journalisé.
 - **Coût** : 0,000025 $ par autorisation ; la rédaction en langage naturel est facturée 0,13 $ pour 1 000 tokens, une seule fois.
-- **Fait** (ADR-0076) : moteur `rag_<env>_gateway` en `ENFORCE`, une politique par outil (`infra/layers/gateway/policies/`), `get_article` limité aux 108 articles de l'index (`scripts/list_articles.py` : Cedar n'a pas d'expressions régulières). Constaté : `LOG_ONLY` mesure sans bloquer ; refus Cedar = HTTP 200 + JSON-RPC `-32002`. **Reste** : la rédaction en langage naturel et la comparaison.
+- **Fait** (ADR-0076) : moteur `rag_<env>_gateway` en `ENFORCE`, une politique par outil (`infra/layers/gateway/policies/`), `get_article` limité aux 108 articles de l'index (`scripts/list_articles.py` : Cedar n'a pas d'expressions régulières). Constaté : `LOG_ONLY` mesure sans bloquer ; refus Cedar = HTTP 200 + JSON-RPC `-32002`.
+- **Fait** (ADR-0077) : rédaction en langage naturel (`scripts/generate_policy.py`) comparée aux politiques écrites à la main : actions, ressource et liste d'articles justes, mais identités fausses (`IamEntity::"rag-dev-runtime"` au lieu de l'ARN STS), testeur perdu, et une proposition sans constat qui annulerait la liste. Brouillon seulement ; `ALLOW_ALL` bien repéré.
 
 ## L'agent et son accès public
 

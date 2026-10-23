@@ -54,4 +54,4 @@ AgentCore Policy évalue des politiques **Cedar** : refus par défaut, un `forbi
 - − `1er`, `49.3` ou `49-3`, que la Lambda savait lire, sont désormais refusés : la description de `number` devra le dire au LLM (P8.5), et l'agent réessaiera avec `1` ou `49`.
 - − La liste des articles est une copie de l'index : après une ré-indexation qui ajoute ou retire des articles, relancer `scripts/list_articles.py` puis appliquer la couche `gateway`.
 - − Les appelants sont écrits deux fois (politique de ressource IAM et Cedar) : voulu (défense en profondeur), mais un nouveau rôle doit être ajouté aux deux.
-- − La rédaction en langage naturel (`start-policy-generation`) et sa comparaison avec ces politiques restent à faire (P8.4, seconde brique).
+- − La rédaction en langage naturel (`start-policy-generation`) et sa comparaison avec ces politiques restent à faire (P8.4, seconde brique). **Fait** : ADR-0077.
