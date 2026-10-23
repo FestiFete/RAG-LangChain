@@ -5229,4 +5229,52 @@ Puis ouvre `https://$D` et pose une question : tant que Bedrock est suspendu, la
 
 ---
 
-*Suite : retirer l'ancienne Lambda d'agent du code (couche `app`, image `rag-api`, CI), puis P8.7 — la mémoire de conversation.*
+*Suite : P8.7, ci-dessous (le retrait de l'ancienne Lambda est reporté à P8.14).*
+
+## 73. P8.7 — La mémoire courte : se souvenir d'une conversation, et savoir l'oublier
+
+Jusqu'ici, chaque question était **seule** : « Et qui peut en prendre l'initiative ? » ne voulait rien dire pour l'agent. Avec **AgentCore Memory**, chaque échange réussi devient un **événement** de la session (l'identifiant envoyé par la page, un par onglet), et l'agent relit les derniers événements avant de répondre.
+
+```text
+page (x-session-id) ─► BFF ─► Runtime ─┬─► Memory : relire la dernière heure de la session
+                                       ├─► agent  : [échanges précédents] + question
+                                       └─► Memory : enregistrer (question, réponse) si la réponse est un succès
+```
+
+### Mémoire courte, mémoire longue
+
+| | Mémoire courte (ici) | Mémoire longue (écartée) |
+|---|---|---|
+| Ce qui est gardé | les échanges bruts, par session | des **extraits** : résumés, préférences, faits, tirés des échanges par un modèle |
+| Portée | une conversation | d'une session à l'autre, pour un même utilisateur |
+| Pour des visiteurs anonymes ? | oui : la session suffit | non : il faudrait les reconnaître, et retenir ce qu'ils disent |
+
+### La promesse, confrontée au service
+
+On voulait « oublier au bout d'une heure ». AgentCore Memory garde ses événements **7 jours au minimum**. D'où une promesse en trois parties, écrite sur la page :
+
+1. l'agent ne **relit** que la dernière heure ;
+2. AWS **efface** tout au bout de 7 jours ;
+3. « Nouvelle conversation » **efface** tout de suite (`DeleteEvent`, un par événement).
+
+### Ce qu'on a observé
+
+| Essai | Résultat |
+|---|---|
+| « Que dit l'article 89 ? » puis « Que dit l'article 11, et en quoi diffère-t-il de l'article dont tu viens de me parler ? » (Runtime local, Ollama) | la 2e réponse compare 11 **et 89** ; l'outil n'a lu que le 11 : le 89 vient de la mémoire |
+| après `forget` | `remembered_turns: 0` : oublié |
+| `POST /api/forget` sur la page publique | `{"forgotten": 1}` : effacé à travers CloudFront, le BFF et le Runtime |
+| « Et qui peut en prendre l'initiative ? » | contexte relu, mais 503 : le premier outil imposé (`search_constitution`) exige Bedrock |
+
+> **Pièges :**
+> 1. Croire une promesse avant de lire les limites du service : « TTL 1 h » était écrit dans l'ADR-0070, le service impose 7 jours.
+> 2. La page disait « le contenu de votre question n'est pas conservé » : vrai jusqu'à P8.6, **faux** avec la mémoire. Chaque nouvelle donnée conservée oblige à relire la notice.
+> 3. Le routeur du graphe ne regarde que la question : une question de suivi sans article part en recherche sémantique, même quand la réponse est dans le contexte.
+> 4. Une ancienne réponse n'est pas une source : l'agent peut citer une page lue au tour précédent, sans qu'elle apparaisse dans les sources de ce tour.
+> 5. Une panne de la mémoire ne doit pas bloquer la réponse : sans contexte, l'agent répond encore (journal `memory_unavailable`).
+
+> **Exercice :** ouvre la page publique, pose une question, puis clique « Nouvelle conversation » et regarde, dans les outils de développement (Network), la requête `POST /api/forget` : quel en-tête porte la session ? Quelle réponse revient ? Que devient `rag-session-id` dans Session Storage ?
+
+---
+
+*Suite : P8.8 — AgentCore Observability : traces, et la conservation des journaux du Runtime.*

@@ -10,7 +10,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 |---|---|
 | P8.0 Cadrage | ✅ (ADR-0070) |
 | P8.1 à P8.4 Outils, Gateway, Identity, Policy | ✅ (ADR-0072, ADR-0074, ADR-0075, ADR-0076, ADR-0077) |
-| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | En cours : P8.5a à P8.5c faits (ADR-0078 à ADR-0080), P8.6a à P8.6c faits (ADR-0081 à ADR-0083) ; reste : retrait de l'ancienne Lambda |
+| P8.5 à P8.7 Agent sur Runtime, BFF, Memory | ✅ (ADR-0078 à ADR-0084) ; retrait de l'ancienne Lambda reporté à P8.14 |
 | P8.8 à P8.9 Observability, Evaluations | À faire |
 | P8.10 à P8.11 Sécurité, FinOps | À faire |
 | P8.12 à P8.13 Ateliers Harness, Browser et Code Interpreter | À faire |
@@ -72,6 +72,7 @@ Contrainte : **Bedrock est suspendu**. Les briques marquées 🧱 se testent san
 - Mémoire de session, TTL d'environ 1 h ; identifiant de session aléatoire (`sessionStorage`) ; avertissement sur la page ; bouton « nouvelle conversation ».
 - **Concept** : mémoire courte (événements) et mémoire longue (extraits), et pourquoi on n'utilise pas la seconde.
 - **Coût** : 1 $ par Go ingéré (12 Ko minimum par événement), soit quelques centimes.
+- **Fait** (ADR-0084) : Memory `rag_<env>_memory` (7 jours, minimum du service : un « TTL 1 h » est impossible), l'agent relit la dernière heure (5 échanges), `POST /api/forget` et « Nouvelle conversation », notice corrigée. Constaté : une question de suivi s'appuie sur l'échange précédent ; effacement par la page publique.
 
 ## Observer et évaluer
 
