@@ -4894,10 +4894,11 @@ Le texte français est **traduit en anglais**, puis découpé en **une propositi
 | « tout le reste est refusé » | `forbid (…) unless { principal == "rag-dev-runtime" \|\| … }` | `DENY_ALL` |
 | « seuls ces rôles » | `permit (principal == IamEntity::"rag-dev-runtime", action in [2 outils], …);` | **aucun** |
 | « tout le monde, tous les outils » | `permit (principal, action, resource == …);` | `ALLOW_ALL` |
+| « Seul le principal `arn:aws:sts::…:assumed-role/rag-dev-runtime` peut appeler search_constitution. » | `permit (principal == IamEntity::"arn:aws:sts::…:assumed-role/rag-dev-runtime", …search_constitution, …);` | aucun, et **juste** |
 
 ### Ce que ça enseigne
 
-1. **Il connaît les outils, pas les identités.** Noms d'actions, ARN de la Gateway, `context.input.number`, liste des articles : tout est juste. Mais `IamEntity::"rag-dev-runtime"` n'est pas l'identité qu'AgentCore compare (`arn:aws:sts::…:assumed-role/rag-dev-runtime`) : la politique est **valide et ne sert à rien**, elle n'autoriserait jamais personne. Et le testeur a disparu.
+1. **Il connaît les outils, pas les identités.** Noms d'actions, ARN de la Gateway, `context.input.number`, liste des articles : tout est juste. Mais `IamEntity::"rag-dev-runtime"` n'est pas l'identité qu'AgentCore compare (`arn:aws:sts::…:assumed-role/rag-dev-runtime`) : la politique est **valide et ne sert à rien**, elle n'autoriserait jamais personne. Et le testeur a disparu. Donne-lui l'ARN STS exact, et il le recopie : la proposition devient juste. Il traduit des règles, pas des noms en identités.
 2. **« Aucun constat » ne veut pas dire « correct ».** La 4e proposition passe l'analyse sans un mot. Pourtant, avec la bonne identité, elle autoriserait `get_article` pour **n'importe quel** numéro : les `permit` se **cumulent**, et celle-ci, sans condition, rendrait la liste d'articles inutile.
 3. **L'analyse attrape l'absurde, pas la trahison.** `ALLOW_ALL` (tout le monde, tout) et `DENY_ALL` (personne, rien) sont des propriétés **logiques** de la politique ; « fait-elle ce que je voulais ? » n'en est pas une.
 
@@ -4908,7 +4909,7 @@ D'où la décision (ADR-0077) : la génération est un **brouillon** ; les polit
 > 2. Raisonner politique par politique : un `permit` large **s'ajoute** aux autres, il ne se combine pas avec leurs conditions. Seul un `forbid` retire.
 > 3. Payer deux fois : chaque génération est facturée (les tokens du texte, ici avec 108 numéros) ; `--show` relit une génération existante gratuitement, pendant 7 jours.
 
-> **Exercice :** réécris le texte pour aider le générateur, en donnant **toi-même** l'identité exacte : « Seul le principal `arn:aws:sts::<compte>:assumed-role/rag-dev-runtime` peut appeler search_constitution. » Le Cedar proposé est-il alors correct ? Quel constat obtiens-tu ? Puis, avec `--show`, relis la 3e proposition de la première génération : pourquoi l'analyse la juge-t-elle `DENY_ALL`, alors qu'elle épargne deux rôles ?
+> **Exercice :** demande au générateur une politique pour le **testeur** seul, limitée à `get_article` et aux articles `1` à `10`, en lui donnant l'ARN STS exact. Le Cedar est-il juste ? Puis, avec `--show`, relis la 3e proposition de la première génération : pourquoi l'analyse la juge-t-elle `DENY_ALL`, alors qu'elle épargne deux rôles ?
 
 ---
 

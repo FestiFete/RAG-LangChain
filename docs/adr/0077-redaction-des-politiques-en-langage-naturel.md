@@ -26,6 +26,8 @@ Texte : nos deux politiques en français (appelants, `search_constitution` libre
 
 Texte « Tout le monde peut utiliser tous les outils. » : `permit (principal, action, resource == …gateway…);`, constat `ALLOW_ALL`.
 
+Texte « Seul le principal `arn:aws:sts::<compte>:assumed-role/rag-dev-runtime` peut appeler search_constitution. » : `permit (principal == AgentCore::IamEntity::"arn:aws:sts::<compte>:assumed-role/rag-dev-runtime", action == …search_constitution, resource == …gateway…);`, **aucun constat**, et cette fois **juste** : équivalente à notre politique pour le Runtime. Donnée telle quelle, l'identité est recopiée ; c'est la traduction d'un nom de rôle en identité Cedar qu'il ne sait pas faire (hypothèse : l'origine des `NOT_TRANSLATABLE`, que AWS ne détaille pas).
+
 Ce que la génération fait bien : les noms d'actions (`constitution___…`), l'ARN de la Gateway, `context.input.number`, la liste des articles (identique à la nôtre), et le repérage d'une règle trop large.
 
 Ce qu'elle fait mal :
@@ -46,7 +48,7 @@ Ce qu'elle fait mal :
 
 ## Conséquences
 
-- + On sait ce que vaut l'outil : un **brouillon** utile pour la structure Cedar (actions, ressource, `context.input`), relu ligne à ligne pour les identités et pour l'effet cumulé des `permit`.
+- + On sait ce que vaut l'outil : un **brouillon** utile pour la structure Cedar (actions, ressource, `context.input`), relu ligne à ligne pour les identités et pour l'effet cumulé des `permit`. Il est fiable si on lui donne les identités exactes (ARN STS) : l'expertise reste chez celui qui rédige.
 - + L'analyse automatique attrape l'absurde (`ALLOW_ALL`, `DENY_ALL`), pas la trahison d'une intention : « aucun constat » ne veut pas dire « correct ».
 - − Facturé à la rédaction (tokens du texte, avec la liste des 108 articles), quelques centimes par appel ; `--show` évite de refacturer.
 - − La génération dépend du schéma des outils de la Gateway : elle exige un moteur et une Gateway déployés.
