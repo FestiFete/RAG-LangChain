@@ -11,17 +11,22 @@ data "aws_ssm_parameter" "alert_email" {
 # Les rôles qui appellent Bedrock, lus dans les contrats publiés (ADR-0027) : l'ancienne Lambda (api), l'agent sur
 # AgentCore Runtime (agent) et les outils (tools, embeddings de la recherche). Seules les couches PRÉSENTES comptent :
 # pendant la migration (P8), dev n'a plus de couche app et prod n'a pas encore d'agent.
+# Un chemin PAR COUCHE, jamais tout /rag, et sans déchiffrer : lire /rag entier avait copié en clair les clés LangFuse
+# (SecureString) dans l'état de cette couche (constat d'audit TF-F10, 2026-10-23).
 data "aws_ssm_parameters_by_path" "contracts" {
-  path      = "/${var.project}"
-  recursive = true
+  for_each = toset([for pair in setproduct(var.environments, var.bedrock_components) : "/${var.project}/${pair[0]}/${pair[1]}"])
+
+  path            = each.key
+  with_decryption = false # un contrat n'a rien de secret ; un SecureString resterait chiffré
 }
 
 locals {
-  role_contracts = [for pair in setproduct(var.environments, var.bedrock_components) : "/${var.project}/${pair[0]}/${pair[1]}/role-name"]
-  protected_roles = sort([
-    for i, name in data.aws_ssm_parameters_by_path.contracts.names :
-    nonsensitive(data.aws_ssm_parameters_by_path.contracts.values[i]) if contains(local.role_contracts, name)
-  ])
+  contract_names = flatten([for d in data.aws_ssm_parameters_by_path.contracts : d.names])
+  protected_roles = sort(flatten([
+    for d in data.aws_ssm_parameters_by_path.contracts : [
+      for i, name in d.names : nonsensitive(d.values[i]) if endswith(name, "/role-name")
+    ]
+  ]))
 }
 
 # Un environnement sans aucun rôle protégé : sa dépense Bedrock échapperait au coupe-circuit.
@@ -29,7 +34,7 @@ check "every_environment_is_protected" {
   assert {
     condition = alltrue([
       for env in var.environments :
-      anytrue([for c in var.bedrock_components : contains(data.aws_ssm_parameters_by_path.contracts.names, "/${var.project}/${env}/${c}/role-name")])
+      anytrue([for c in var.bedrock_components : contains(local.contract_names, "/${var.project}/${env}/${c}/role-name")])
     ])
     error_message = "Un environnement de var.environments n'a publié aucun rôle qui appelle Bedrock (contrats api, agent, tools) : il n'est pas protégé."
   }
