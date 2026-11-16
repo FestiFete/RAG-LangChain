@@ -10,10 +10,10 @@
 # checkov:skip=CKV_DOCKER_2:Lambda n'utilise pas HEALTHCHECK ; le service gère le cycle de vie des environnements.
 # checkov:skip=CKV_DOCKER_3:Lambda exécute toujours le code avec un utilisateur non privilégié, quel que soit USER.
 
-FROM ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f8723158e90297d07957c2294640262b AS uv
+FROM ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 AS uv
 
 # --- Étape 1 : installer les dépendances de PRODUCTION (et elles seules) ---------------------------
-FROM public.ecr.aws/lambda/python:3.13@sha256:d8f9d8827e88acff4d606fc0a2c74cdf1e15286051f141e454e94756c9db9efe AS builder
+FROM public.ecr.aws/lambda/python:3.13@sha256:d607579704113c92ee947742c82cb264a6e3077d536a62d092b26bd69af1c17f AS builder
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_NO_INSTALLER_METADATA=1 \
@@ -30,7 +30,7 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv pip install --no-cache -r /tmp/requirements.txt --target "${LAMBDA_TASK_ROOT}"
 
 # --- Étape 2 : l'image finale = base + dépendances + code, sans uv ni fichiers de construction ----
-FROM public.ecr.aws/lambda/python:3.13@sha256:d8f9d8827e88acff4d606fc0a2c74cdf1e15286051f141e454e94756c9db9efe
+FROM public.ecr.aws/lambda/python:3.13@sha256:d607579704113c92ee947742c82cb264a6e3077d536a62d092b26bd69af1c17f
 
 COPY --from=builder ${LAMBDA_TASK_ROOT} ${LAMBDA_TASK_ROOT}
 COPY src/rag_app ${LAMBDA_TASK_ROOT}/rag_app
