@@ -29,8 +29,20 @@ module "ci" {
 }
 
 locals {
-  vector_store    = module.vector_store.values
-  embedding_model = local.vector_store["embedding-model"] # le MÊME modèle qu'à l'ingestion, lu dans le contrat
+  vector_store       = module.vector_store.values
+  embedding_model    = local.vector_store["embedding-model"] # le MÊME modèle qu'à l'ingestion, lu dans le contrat
+  system_profile_arn = "arn:aws:bedrock:${var.region}:${local.account_id}:inference-profile/${local.embedding_model}"
+}
+
+# Profil d'inférence d'APPLICATION (C1b, ADR-0094) : le coût des embeddings de la recherche porte les étiquettes de
+# la couche. L'ingestion (hors ligne, rare) garde le profil système.
+resource "aws_bedrock_inference_profile" "embedding" {
+  name        = "${local.prefix}-embedding"
+  description = "Embeddings de la recherche (${var.environment}), étiquetés pour la facturation"
+
+  model_source {
+    copy_from = local.system_profile_arn
+  }
 }
 
 module "tools" {
@@ -40,16 +52,16 @@ module "tools" {
   source_dir           = "${path.module}/../../../src/rag_tools"
   reserved_concurrency = var.reserved_concurrency
 
-  permissions_boundary_arn        = module.ci.values["workload-boundary-arn"]
-  vector_index_arn                = local.vector_store["index-arn"]
-  embedding_inference_profile_arn = "arn:aws:bedrock:${var.region}:${local.account_id}:inference-profile/${local.embedding_model}"
+  permissions_boundary_arn         = module.ci.values["workload-boundary-arn"]
+  vector_index_arn                 = local.vector_store["index-arn"]
+  embedding_inference_profile_arns = [aws_bedrock_inference_profile.embedding.arn, local.system_profile_arn]
   # Région « eu-* » : l'IAM interdit qu'un appel soit servi hors d'Europe (ADR-0030).
   embedding_foundation_model_arn = "arn:aws:bedrock:eu-*::foundation-model/${trimprefix(local.embedding_model, "eu.")}"
 
   environment_variables = {
     RAG_S3_VECTOR_BUCKET = local.vector_store["bucket-name"]
     RAG_S3_VECTOR_INDEX  = local.vector_store["index-name"]
-    RAG_EMBEDDING_MODEL  = local.embedding_model
+    RAG_EMBEDDING_MODEL  = aws_bedrock_inference_profile.embedding.arn # même modèle, étiqueté (ADR-0094)
     RAG_RETRIEVAL_K      = "4"
   }
 }

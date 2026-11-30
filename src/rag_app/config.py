@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     # --- Modèles (ADR-0022, ADR-0034) ---
     model_provider: Literal["ollama", "bedrock"] = "ollama"
     llm_model: str = "qwen3:8b"
+    # Profil d'inférence d'APPLICATION (C1b, ADR-0094) : llm_model est alors son ARN, étiqueté pour la facturation, et
+    # llm_base_model le modèle qu'il enveloppe (ex. eu.anthropic.claude-haiku-4-5-20251001-v1:0). LangChain en déduit
+    # le fournisseur et les capacités du modèle, sans appeler GetInferenceProfile au démarrage.
+    llm_base_model: str | None = None
     embedding_model: str = "bge-m3"
     temperature: float = 0.0
     max_output_tokens: int = 800  # toujours explicite : sur Bedrock, une valeur absente réserve le maximum du modèle

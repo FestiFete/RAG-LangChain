@@ -99,3 +99,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0091](0091-serveurs-mcp-a-jour-et-documentation-langchain.md) | Serveurs MCP à jour (proxy AWS 2.0.0, Terraform 1.4.1) et documentation LangChain en MCP | Accepté (modifie ADR-0035, ADR-0040) | Reconstruction |
 | [ADR-0092](0092-seuils-du-garde-fou-agentcore-recalibres.md) | Seuils du garde-fou AgentCore, recalibrés sur la première mesure de la dev | Accepté (modifie ADR-0086) | Reconstruction (B3) |
 | [ADR-0093](0093-coupe-circuit-etendu-au-bff-et-anomalies-de-cout-du-projet.md) | Coupe-circuit étendu au BFF, et anomalies de coût du projet | Accepté (précise ADR-0054, ADR-0082, ADR-0087) | Reconstruction (C1a) |
+| [ADR-0094](0094-profils-d-inference-d-application-etiquetes.md) | Profils d'inférence d'application étiquetés, pour le coût de Bedrock | Accepté (précise ADR-0022, ADR-0037, ADR-0038, ADR-0093) | Reconstruction (C1b) |
