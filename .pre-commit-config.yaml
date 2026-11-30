@@ -22,7 +22,7 @@ repos:
 
   # Terraform (dossier infra/) : format, validation, lint AWS, documentation des modules, sécurité
   - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.109.3
+    rev: v1.109.5
     hooks:
       - id: terraform_fmt
       - id: terraform_validate
