@@ -37,8 +37,9 @@ locals {
 # Profil d'inférence d'APPLICATION (C1b, ADR-0094) : le coût des embeddings de la recherche porte les étiquettes de
 # la couche. L'ingestion (hors ligne, rare) garde le profil système.
 resource "aws_bedrock_inference_profile" "embedding" {
-  name        = "${local.prefix}-embedding"
-  description = "Embeddings de la recherche (${var.environment}), étiquetés pour la facturation"
+  name = "${local.prefix}-embedding"
+  # Bedrock n'accepte ici que des lettres et chiffres ASCII, « : » et « . », séparés par un seul espace, « _ » ou « - »
+  description = "Search embeddings ${var.environment} cost allocation"
 
   model_source {
     copy_from = local.system_profile_arn
