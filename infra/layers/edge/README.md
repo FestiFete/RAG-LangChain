@@ -14,8 +14,8 @@ Module de couche `edge` : CloudFront, WAF, forfait et page ; attend les fourniss
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
-| <a name="provider_aws.us_east_1"></a> [aws.us\_east\_1](#provider\_aws.us\_east\_1) | 6.69.1 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.74.0 |
+| <a name="provider_aws.us_east_1"></a> [aws.us\_east\_1](#provider\_aws.us\_east\_1) | 6.74.0 |
 
 ## Modules
 

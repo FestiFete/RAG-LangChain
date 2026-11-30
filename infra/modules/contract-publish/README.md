@@ -14,7 +14,7 @@ Publie le contrat d'une couche dans SSM (`/<projet>/<portée>/<composant>/<clé>
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.71.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.74.0 |
 
 ## Modules
 

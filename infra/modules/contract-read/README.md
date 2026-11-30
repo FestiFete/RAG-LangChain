@@ -14,7 +14,7 @@ Lit le contrat d'une autre couche (même convention de chemin) ; les valeurs son
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.71.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.74.0 |
 
 ## Modules
 
