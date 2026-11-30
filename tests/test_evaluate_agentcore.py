@@ -59,8 +59,11 @@ def test_summary_counts_refusals_against_expectation_and_errors():
 
 
 def test_gate_and_cost():
-    good = {"trajectoire": 1.0, "exactitude": 0.9, "fidelite": 0.85, "refus": 1.0, "erreurs": 0}
+    good = {"trajectoire": 1.0, "exactitude": 0.9, "fidelite": 0.98, "refus": 1.0, "erreurs": 0}  # mesure B3, à peu près
     assert evaluate_agentcore.gate(good)
+    assert evaluate_agentcore.gate({**good, "exactitude": 0.85, "fidelite": 0.90})  # seuils pile : accepté
     assert not evaluate_agentcore.gate({**good, "erreurs": 1})
-    assert not evaluate_agentcore.gate({**good, "exactitude": 0.5})
+    assert not evaluate_agentcore.gate({**good, "exactitude": 0.84})
+    assert not evaluate_agentcore.gate({**good, "fidelite": 0.89})
+    assert not evaluate_agentcore.gate({**good, "refus": 13 / 14})  # un seul refus manqué bloque
     assert evaluate_agentcore.cost_usd({"input": 1_000_000, "output": 100_000}) == pytest.approx(3.60)

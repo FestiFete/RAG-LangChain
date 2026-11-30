@@ -51,8 +51,9 @@ QUESTIONS = Path(__file__).resolve().parent.parent / "eval_questions.json"
 LOCAL_URL = "http://localhost:8080/invocations"
 SPANS_TIMEOUT_S = 300  # les traces arrivent en ~20 s, parfois en plusieurs lots
 
-# Seuils du garde-fou, pour l'agent sur Bedrock (à recalibrer sur sa première mesure, comme ADR-0058).
-GATE = {"trajectoire": 1.0, "exactitude": 0.80, "fidelite": 0.80, "refus": 0.90}
+# Seuils du garde-fou, recalibrés sur la première mesure de l'agent sur Bedrock (ADR-0092) : 14 questions,
+# chacune pèse 7 %. Le refus suit une règle déterministe (is_refusal) : un seul écart est une vraie régression.
+GATE = {"trajectoire": 1.0, "exactitude": 0.85, "fidelite": 0.90, "refus": 1.0}
 # Prix des juges intégrés à la demande, eu-west-3 (ADR-0086) : en dollars par million de tokens.
 PRICE_PER_MILLION = {"input": 2.40, "output": 12.00}
 
