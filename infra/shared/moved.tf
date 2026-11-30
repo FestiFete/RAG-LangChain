@@ -4,8 +4,3 @@ moved {
   from = aws_ssm_parameter.ci_contract
   to   = module.ci_contract.aws_ssm_parameter.this
 }
-
-moved {
-  from = aws_ssm_parameter.contract
-  to   = module.registry_contract.aws_ssm_parameter.this
-}

@@ -17,7 +17,7 @@ politiques Cedar décide de chaque appel d'outil (P8.4, ADR-0076 ; les politique
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.71.0 |
 | <a name="provider_time"></a> [time](#provider\_time) | 0.14.2 |
 
 ## Modules

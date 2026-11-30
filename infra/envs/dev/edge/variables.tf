@@ -19,9 +19,3 @@ variable "region" {
   type        = string
   default     = "eu-west-3"
 }
-
-variable "api_component" {
-  description = "Contrat de la fonction derrière /api/* : api (ancienne Lambda) ou bff (P8.6c, ADR-0083)."
-  type        = string
-  default     = "api"
-}

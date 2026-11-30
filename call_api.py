@@ -1,13 +1,13 @@
-"""P3.5 — Appel SIGNÉ (SigV4) de la Function URL de la Lambda déployée.
+"""Appel SIGNÉ (SigV4) de la Function URL du BFF déployé (P3.5, puis ADR-0089).
 
 La Function URL est en authentification IAM : une requête anonyme reçoit 403. On signe donc chaque requête
-avec l'identité SSO locale (profil rag-dev), exactement comme le fera CloudFront (OAC) en P4.
+avec l'identité SSO locale (profil rag-dev), exactement comme le fait CloudFront (OAC).
 
 Usage :
     AWS_PROFILE=rag-dev uv run python call_api.py "Que dit le 49.3 ?"
     AWS_PROFILE=rag-dev uv run python call_api.py --health
     AWS_PROFILE=rag-dev uv run python call_api.py --show-signature "Qui vote la loi ?"
-    RAG_API_COMPONENT=bff AWS_PROFILE=rag-dev uv run python call_api.py "Que dit l'article 89 ?"   # AgentCore (P8.9)
+    RAG_ENV=prod AWS_PROFILE=rag-dev uv run python call_api.py "Que dit l'article 89 ?"
 """
 
 import json
@@ -23,13 +23,13 @@ from botocore.awsrequest import AWSRequest
 
 REGION = os.environ.get("AWS_REGION", "eu-west-3")
 ENVIRONMENT = os.environ.get("RAG_ENV", "dev")
-# La fonction derrière /api/* : « api » (ancienne Lambda d'agent) ou « bff » (BFF devant AgentCore Runtime, P8.6) ;
-# leurs contrats ont les mêmes clés (function-url, function-name).
-COMPONENT = os.environ.get("RAG_API_COMPONENT", "api")
+# La fonction derrière /api/* : le BFF devant AgentCore Runtime (P8.6, ADR-0083 ; l'ancienne Lambda « api » est
+# retirée, ADR-0089).
+COMPONENT = "bff"
 
 
 def function_url(session: boto3.Session) -> str:
-    """L'adresse est lue dans le contrat SSM publié par la couche app (rien d'écrit en dur)."""
+    """L'adresse est lue dans le contrat SSM publié par la couche bff (rien d'écrit en dur)."""
     ssm = session.client("ssm", region_name=REGION)
     return ssm.get_parameter(Name=f"/rag/{ENVIRONMENT}/{COMPONENT}/function-url")["Parameter"]["Value"].rstrip("/")
 
@@ -63,22 +63,6 @@ def call(session: boto3.Session, method: str, path: str, payload: dict | None = 
 def ask(session: boto3.Session, question: str) -> tuple[int, dict, float]:
     return call(session, "POST", "/api/ask", {"question": question})
 
-
-def invoke(session: boto3.Session, question: str, qualifier: str) -> tuple[int, dict, float]:
-    """Appel DIRECT d'une version précise (P7.4, ADR-0065), sans passer par la Function URL : on évalue une
-    version candidate AVANT qu'elle soit servie. L'événement a le format d'une Function URL (2.0)."""
-    from rag_app.handler import make_event
-
-    ssm = session.client("ssm", region_name=REGION)
-    name = ssm.get_parameter(Name=f"/rag/{ENVIRONMENT}/api/function-name")["Parameter"]["Value"]
-    start = time.time()
-    result = session.client("lambda", region_name=REGION).invoke(
-        FunctionName=name, Qualifier=qualifier,
-        Payload=json.dumps(make_event("POST", "/api/ask", {"question": question})).encode(),
-    )
-    payload = json.loads(result["Payload"].read() or b"{}")
-    if "FunctionError" in result:  # exception non interceptée par le gestionnaire
-        return 500, {"error": payload.get("errorType", "FunctionError")}, time.time() - start
     return payload["statusCode"], json.loads(payload.get("body") or "{}"), time.time() - start
 
 

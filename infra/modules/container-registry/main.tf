@@ -1,4 +1,4 @@
-# Module « container-registry » : un dépôt Amazon ECR pour les images de la Lambda (ADR-0044) ou du Runtime (ADR-0080).
+# Module « container-registry » : un dépôt Amazon ECR pour les images du Runtime AgentCore (ADR-0044, ADR-0080).
 # Il ne connaît ni l'environnement ni le compte : tout lui est passé en paramètres.
 
 resource "aws_ecr_repository" "this" {

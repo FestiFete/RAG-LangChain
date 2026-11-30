@@ -141,7 +141,8 @@ def ask(graph, question: str, settings: Settings, config: dict | None = None,
     result = graph.invoke(
         # Les échanges précédents de la session (P8.7), puis la question : le premier outil reste imposé par elle.
         {"messages": [*(history or []), ("human", question)]},
-        {**(config or {}), "recursion_limit": settings.max_graph_steps},
+        {**(config or {}), "recursion_limit": settings.max_graph_steps,
+         "max_concurrency": settings.max_tool_concurrency},  # au-delà, les appels d'outils attendent leur tour
     )
     documents, tool_calls, input_tokens, output_tokens = [], [], 0, 0
     for message in result["messages"]:
