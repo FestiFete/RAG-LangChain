@@ -36,7 +36,6 @@ Module de couche `observability` : alarmes, notifications et tableau de bord. Ap
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_api_component"></a> [api\_component](#input\_api\_component) | Contrat de la fonction derrière /api/* : « api » (ancienne Lambda d'agent) ou « bff » (BFF devant AgentCore Runtime, P8.6c, ADR-0083). Revenir en arrière = changer cette valeur. | `string` | `"api"` | no |
 | <a name="input_daily_cost_threshold_usd"></a> [daily\_cost\_threshold\_usd](#input\_daily\_cost\_threshold\_usd) | Alarme de coût Bedrock estimé, en dollars par 24 h (ADR-0053). | `number` | `1` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | n/a | yes |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |

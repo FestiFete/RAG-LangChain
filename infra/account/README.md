@@ -50,7 +50,7 @@
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_bedrock_components"></a> [bedrock\_components](#input\_bedrock\_components) | Couches dont le rôle appelle Bedrock : api (ancienne Lambda), agent (AgentCore Runtime), tools (embeddings de la recherche). | `list(string)` | <pre>[<br/>  "api",<br/>  "agent",<br/>  "tools"<br/>]</pre> | no |
+| <a name="input_bedrock_components"></a> [bedrock\_components](#input\_bedrock\_components) | Couches dont le rôle appelle Bedrock : agent (AgentCore Runtime), tools (embeddings de la recherche). L'ancienne Lambda (api) est retirée (ADR-0089). | `list(string)` | <pre>[<br/>  "agent",<br/>  "tools"<br/>]</pre> | no |
 | <a name="input_environments"></a> [environments](#input\_environments) | Environnements dont les rôles qui appellent Bedrock sont protégés par le coupe-circuit (contrats /<projet>/<env>/<composant>/role-name, voir bedrock\_components). | `list(string)` | <pre>[<br/>  "dev",<br/>  "prod"<br/>]</pre> | no |
 | <a name="input_monthly_budget_usd"></a> [monthly\_budget\_usd](#input\_monthly\_budget\_usd) | Budget mensuel du compte, en dollars ; à 100 %, Bedrock est coupé pour les rôles protégés de chaque environnement (ADR-0054). | `number` | `20` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom du projet, préfixe des ressources. | `string` | `"rag"` | no |

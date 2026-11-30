@@ -55,10 +55,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }} # téléchargement des greffons tflint sans limite de débit
         run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
-      # Le traçage LangFuse de l'ancienne Lambda : son groupe est incompatible avec « runtime », installé par défaut,
-      # donc ses tests sont ignorés ci-dessus et rejoués ici, dans l'environnement de la Lambda (ADR-0085).
-      - name: Tests du traçage LangFuse (environnement de la Lambda)
-        run: uv run --frozen --no-default-groups --group dev --group langfuse pytest -q tests/test_tracing.py
+
 
   plan:
     name: Plan ${{ matrix.layer }}
@@ -71,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        layer: [account, shared, envs/dev/data, envs/dev/app, envs/dev/tools, envs/dev/gateway, envs/dev/agent, envs/dev/bff, envs/dev/edge, envs/dev/observability, envs/prod/data, envs/prod/app, envs/prod/edge, envs/prod/observability]
+        layer: [account, shared, envs/dev/data, envs/dev/tools, envs/dev/gateway, envs/dev/agent, envs/dev/bff, envs/dev/edge, envs/dev/observability, envs/prod/data, envs/prod/edge, envs/prod/observability]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0

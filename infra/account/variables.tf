@@ -28,9 +28,9 @@ variable "monthly_budget_usd" {
 }
 
 variable "bedrock_components" {
-  description = "Couches dont le rôle appelle Bedrock : api (ancienne Lambda), agent (AgentCore Runtime), tools (embeddings de la recherche)."
+  description = "Couches dont le rôle appelle Bedrock : agent (AgentCore Runtime), tools (embeddings de la recherche). L'ancienne Lambda (api) est retirée (ADR-0089)."
   type        = list(string)
-  default     = ["api", "agent", "tools"]
+  default     = ["agent", "tools"]
 }
 
 variable "trace_indexing_percent" {

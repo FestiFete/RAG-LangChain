@@ -94,3 +94,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0086](0086-agentcore-evaluations.md) | AgentCore Evaluations : juger l'agent sur ses traces | Accepté (précise ADR-0070, ADR-0058) | Migration AgentCore (P8.9) |
 | [ADR-0087](0087-securite-des-roles-et-des-conversations.md) | Sécurité AgentCore : Bedrock réservé aux rôles protégés, CI étendue, conversations hors de portée | Accepté (précise ADR-0060, ADR-0054, ADR-0075) | Migration AgentCore (P8.10) |
 | [ADR-0088](0088-couche-absente-image-et-coupe-circuit-sans-role.md) | Couche absente : aussi quand l'image ou les rôles à protéger manquent | Accepté (précise ADR-0071) | Reconstruction (A1) |
+| [ADR-0089](0089-retrait-de-l-ancienne-lambda-et-de-langfuse-en-production.md) | Retrait de l'ancienne Lambda d'agent et de LangFuse en production | Accepté (remplace ADR-0024 pour l'agent, ADR-0055) | Reconstruction (A2) |

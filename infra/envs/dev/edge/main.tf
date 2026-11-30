@@ -12,6 +12,4 @@ module "layer" {
 
   project     = var.project
   environment = var.environment
-
-  api_component = var.api_component
 }

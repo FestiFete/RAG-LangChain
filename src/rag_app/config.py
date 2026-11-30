@@ -66,19 +66,9 @@ class Settings(BaseSettings):
     max_question_chars: int = 500
     max_graph_steps: int = 10  # garde-fou de LangGraph (recursion_limit) : borne les allers-retours agent ↔ outils
 
-    # --- Traçage LangFuse, SANS contenu (ADR-0031, ADR-0055) ---
-    langfuse_enabled: bool = False
-    langfuse_base_url: str = "https://cloud.langfuse.com"  # région UE
-    langfuse_environment: str = "local"  # « dev », « prod » : séparés dans LangFuse
-    langfuse_timeout_s: int = 2  # l'envoi des traces est sur le chemin de la réponse : il doit rester court
-    # Clés : en local, directement ; sur Lambda, NOMS de paramètres SSM SecureString (jamais la valeur dans Terraform)
-    langfuse_public_key: str | None = None
-    langfuse_secret_key: SecretStr | None = None
-    langfuse_public_key_parameter: str | None = None
-    langfuse_secret_key_parameter: str | None = None
 
 
 @lru_cache
 def get_settings() -> Settings:
-    """Réglages chargés une seule fois par processus (une fois par démarrage à froid sur Lambda)."""
+    """Réglages chargés une seule fois par processus (une fois par démarrage à froid)."""
     return Settings()

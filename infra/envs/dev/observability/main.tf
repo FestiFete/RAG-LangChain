@@ -7,7 +7,5 @@ module "layer" {
 
   project     = var.project
   environment = var.environment
-
-  api_component = var.api_component
-  region        = var.region
+  region      = var.region
 }
