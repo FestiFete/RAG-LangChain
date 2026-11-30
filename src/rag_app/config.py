@@ -4,7 +4,7 @@ Aucun nom de modèle, de région ou de ressource n'est codé ailleurs : changer 
 (local, dev, prod) revient à changer des variables, jamais le code (principe « 12-factor »).
 
 Exemples :
-    RAG_MODEL_PROVIDER=bedrock RAG_LLM_MODEL=eu.anthropic.claude-haiku-5-5 \\
+    RAG_MODEL_PROVIDER=bedrock RAG_LLM_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0 \\
     RAG_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 python -m rag_app.ingest
 """
 
