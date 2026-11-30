@@ -2329,6 +2329,8 @@ Test manuel (requête MCP `initialize` puis `tools/list`) : **6 outils** en lect
 2. Deux serveurs de même nom dans deux portées → Claude Code signale le doublon.
 3. `uvx` choisit le **Python le plus récent** disponible, et non celui du projet.
 
+> **Mise à jour (2026-11-30, ADR-0091) :** proxy passé en **2.0.0** (fastmcp 4, SDK MCP v2 ; mêmes options, mêmes 6 outils). Un troisième serveur, **`langchain-docs`** (`https://docs.langchain.com/mcp`, HTTP), apporte la documentation officielle de LangChain et LangGraph ; son outil `submit_feedback`, qui envoie des données, est refusé dans `.claude/settings.json`.
+
 ---
 
 ## 22. P1.1 — Le paquet de production `rag_app`
@@ -2613,6 +2615,8 @@ Configuration (`.mcp.json`) : `terraform-mcp-server stdio --toolsets registry`, 
 > 1. **Figer aussi les dépendances transitives** : un paquet qui ne le fait pas casse le jour où une dépendance sort une version majeure (c'est exactement ce que protège `mcp-proxy-for-aws-cli`).
 > 2. **Vérifier l'empreinte d'un binaire téléchargé** avant de l'exécuter (et, pour aller plus loin, la signature GPG du fichier d'empreintes).
 > 3. **Les outils de l'écosystème bougent vite** : retrait de Homebrew (tflint, Terraform), dépréciation (MCP AWS Labs). Toujours vérifier la source officielle actuelle.
+
+> **Mise à jour (2026-11-30, ADR-0091) :** binaire passé en **1.4.1** (même procédure, empreinte vérifiée). Toujours 9 outils, mais `search_providers` devient `search_provider_docs` : une mise à jour mineure peut renommer un outil.
 
 ---
 

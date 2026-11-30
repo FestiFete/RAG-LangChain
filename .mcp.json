@@ -6,7 +6,7 @@
       "args": [
         "--python",
         "3.13",
-        "mcp-proxy-for-aws-cli@1.7.0",
+        "mcp-proxy-for-aws-cli@2.0.0",
         "https://aws-mcp.eu-central-1.api.aws/mcp",
         "--profile",
         "rag-dev",
@@ -26,6 +26,10 @@
       "env": {
         "ENABLE_TF_OPERATIONS": "false"
       }
+    },
+    "langchain-docs": {
+      "type": "http",
+      "url": "https://docs.langchain.com/mcp"
     }
   }
 }
