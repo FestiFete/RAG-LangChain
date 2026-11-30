@@ -201,7 +201,9 @@ data "aws_iam_policy_document" "deploy_iam" {
   statement {
     sid = "ReadAndTagProjectRoles"
     actions = [
-      "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole", "iam:UntagRole",
+      # Pas d'UpdateAssumeRolePolicy (SEC-F12, ADR-0090) : les confiances sont fixes (principaux de service) ; les
+      # réécrire ouvrirait une porte dérobée durable. Une confiance à changer passe par l'administrateur.
+      "iam:GetRole", "iam:UpdateRole", "iam:TagRole", "iam:UntagRole",
       "iam:ListRoleTags", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
       "iam:ListInstanceProfilesForRole",
     ]

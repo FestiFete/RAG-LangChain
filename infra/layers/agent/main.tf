@@ -98,7 +98,9 @@ module "runtime" {
   bedrock_foundation_model_arns  = local.foundation_model_arns
   permissions_boundary_arn       = module.ci.values["workload-boundary-arn"]
   endpoint_version               = var.endpoint_version
-  memory_arn                     = aws_bedrockagentcore_memory.conversation.arn
+  # Avec le contenu des conversations (dev), 7 jours, comme la promesse de la page ; sans (prod), 14 (SEC-F13).
+  log_retention_days = var.trace_content ? 7 : 14
+  memory_arn         = aws_bedrockagentcore_memory.conversation.arn
   # Entrée (P8.6b, ADR-0082) : le BFF seulement, dont le nom est réservé ici (layers/bff : « <prefix>-bff »).
   allowed_invoker_arns = ["arn:aws:iam::${local.account_id}:role/${local.prefix}-bff"]
 
@@ -114,7 +116,9 @@ module "runtime" {
     RAG_MAX_OUTPUT_TOKENS  = "800"
     RAG_MAX_QUESTION_CHARS = "500"
     RAG_MAX_GRAPH_STEPS    = "10"
-    RAG_MEMORY_ID          = aws_bedrockagentcore_memory.conversation.id
+    # Appels d'outils simultanés par question (PERF-F9) : réservation de la Lambda d'outils ÷ réservation du BFF.
+    RAG_MAX_TOOL_CONCURRENCY = "2"
+    RAG_MEMORY_ID            = aws_bedrockagentcore_memory.conversation.id
   })
 }
 

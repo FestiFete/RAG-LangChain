@@ -5,13 +5,15 @@ data "aws_caller_identity" "current" {}
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
-  # Les rôles qui appellent Bedrock (Runtime, outils) : tous protégés par le coupe-circuit (l'ancienne Lambda
-  # « api » est retirée, ADR-0089).
-  bedrock_roles = ["${var.project}-*-runtime", "${var.project}-*-tools"]
+  # Les rôles qui appellent Bedrock (Runtime, outils), en noms EXACTS (SEC-F12, ADR-0090) : un rôle d'un autre nom
+  # (« rag-x-runtime ») ne peut pas appeler Bedrock, même créé sous la limite. Ce sont ceux que la couche account
+  # protège (contrats agent et tools de chaque environnement) ; l'ancienne Lambda « api » est retirée (ADR-0089).
+  bedrock_roles = flatten([for env in var.environments : ["${var.project}-${env}-runtime", "${var.project}-${env}-tools"]])
   # Les rôles que la CI déploie (P8.10, ADR-0087) : ceux qui appellent Bedrock, plus le BFF, la Gateway et le
-  # testeur de la Gateway, que la limite tient à l'écart de Bedrock.
+  # testeur de la Gateway (dev seulement), que la limite tient à l'écart de Bedrock.
   ci_managed_roles = concat(local.bedrock_roles,
-  ["${var.project}-*-bff", "${var.project}-*-gateway", "${var.project}-*-gateway-tester"])
+    flatten([for env in var.environments : ["${var.project}-${env}-bff", "${var.project}-${env}-gateway"]]),
+  ["${var.project}-dev-gateway-tester"])
 }
 
 # Les images de l'agent sur AgentCore Runtime (P8.5c, ADR-0080) : un dépôt à part, mêmes règles (étiquettes

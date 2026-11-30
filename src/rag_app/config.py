@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     retrieval_k: int = 4
     max_question_chars: int = 500
     max_graph_steps: int = 10  # garde-fou de LangGraph (recursion_limit) : borne les allers-retours agent ↔ outils
+    # Appels d'outils SIMULTANÉS d'un même tour (ToolNode les exécute en parallèle) : au plus le plafond de la Lambda
+    # d'outils par question en cours, sinon le dernier appel est refusé (429) et la question finit en 503 (PERF-F9).
+    max_tool_concurrency: int = 2
 
 
 
