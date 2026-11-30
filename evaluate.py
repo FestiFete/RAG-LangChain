@@ -12,10 +12,8 @@ Usage :
     uv run python evaluate.py agentic      # V3 (graphe agentique)
     uv run python evaluate.py tools        # V3 bis (agent à outils)
     uv run python evaluate.py app          # paquet de production rag_app (variables RAG_*)
-    AWS_PROFILE=rag-dev uv run python evaluate.py lambda   # la Lambda DÉPLOYÉE (appels signés, P3.5)
-    uv run python evaluate.py lambda --gate                # garde-fou de la CI : code de sortie 1 sous les seuils (P6.3)
-    uv run python evaluate.py lambda --gate --qualifier 7  # une version PRÉCISE, avant qu'elle soit servie (P7.4)
-    RAG_API_COMPONENT=bff AWS_PROFILE=rag-dev uv run python evaluate.py lambda --gate  # l'agent sur AgentCore, par le BFF (P8.9)
+    AWS_PROFILE=rag-dev uv run python evaluate.py deployed          # le service DÉPLOYÉ, par le BFF (appels signés)
+    AWS_PROFILE=rag-dev uv run python evaluate.py deployed --gate   # garde-fou : code de sortie 1 sous les seuils (P6.3)
 """
 
 import json
@@ -95,7 +93,7 @@ PIPELINES = {
     "agentic": v3_pipeline,
     "tools": tools_pipeline,
     "app": lambda: app_pipeline(),  # paquet de production (src/rag_app), configuré par RAG_*
-    "lambda": lambda: lambda_pipeline(sys.argv[sys.argv.index("--qualifier") + 1] if "--qualifier" in sys.argv else None),  # la Lambda déployée, via sa Function URL (appels signés SigV4)
+    "deployed": lambda: deployed_pipeline(),  # le service déployé, via la Function URL du BFF (appels signés SigV4)
 }
 
 
@@ -103,7 +101,7 @@ def app_pipeline():
     """Paquet de production rag_app (agent à outils), configuré par les variables d'environnement RAG_*."""
     from rag_app.agent import ask
     from rag_app.config import get_settings
-    from rag_app.handler import get_graph  # outils locaux ou Gateway, selon RAG_TOOLS_SOURCE (P8.5)
+    from rag_app.service import get_graph  # outils locaux ou Gateway, selon RAG_TOOLS_SOURCE (P8.5)
 
     settings = get_settings()
     graph = get_graph()
@@ -115,8 +113,9 @@ def app_pipeline():
     return answer
 
 
-def lambda_pipeline(qualifier: str | None = None):
-    """La Lambda DÉPLOYÉE : même jeu de questions, mais à travers HTTPS, IAM, l'image et la configuration réelles.
+def deployed_pipeline():
+    """Le service DÉPLOYÉ (BFF, Runtime, Gateway, outils) : même jeu de questions, mais à travers HTTPS, IAM,
+    l'image et la configuration réelles (ADR-0089 ; c'était la Lambda d'agent jusqu'à P8.14).
 
     L'API renvoie des sources {texte, article, alineas, pages} : on les convertit en documents dont la
     « page » est la première page de l'article, comme dans les métadonnées des chunks.
@@ -125,13 +124,11 @@ def lambda_pipeline(qualifier: str | None = None):
     from langchain_core.documents import Document
 
     from call_api import ask as call_url
-    from call_api import invoke
 
     session = boto3.Session()
 
     def answer(question: str, config: dict | None = None):
-        # Une version donnée : appel direct par son numéro ; sinon, la Function URL (la version servie).
-        status, body, _ = invoke(session, question, qualifier) if qualifier else call_url(session, question)
+        status, body, _ = call_url(session, question)
         if status != 200:
             return [], f"HTTP {status} : {body.get('error')}", "erreur"
         docs = [Document(page_content="", metadata={**s, "page": int(str(s["pages"]).split("-")[0])})
@@ -226,8 +223,8 @@ if __name__ == "__main__":
         evaluate(tools_pipeline(), "V3 bis agent à outils")
     elif arg == "app":
         evaluate(PIPELINES[arg](), "paquet rag_app (agent à outils)")
-    elif arg == "lambda":
-        scores = evaluate(PIPELINES[arg](), "Lambda déployée (Function URL, appels signés)")
+    elif arg == "deployed":
+        scores = evaluate(PIPELINES[arg](), "service déployé (BFF, appels signés)")
         if "--gate" in sys.argv and not gate(scores):
             sys.exit(1)  # la CI s'arrête : une régression de qualité ne passe pas
     elif arg == "v1-articles":

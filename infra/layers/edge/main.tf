@@ -14,7 +14,7 @@ module "api" {
 
   project   = var.project
   scope     = var.environment
-  component = var.api_component
+  component = "bff" # la fonction derrière /api/* (ADR-0083 ; l'ancienne Lambda « api » est retirée, ADR-0089)
   keys      = ["function-name", "function-url"]
 }
 

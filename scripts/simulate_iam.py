@@ -71,6 +71,7 @@ def main() -> int:
         ("BFF avec tous les droits : appeler un modèle", False, lambda: under_boundary("rag-dev-bff", "bedrock:InvokeModel", model)),
         ("Gateway avec tous les droits : appeler un modèle", False, lambda: under_boundary("rag-dev-gateway", "bedrock:InvokeModel", model)),
         ("Testeur avec tous les droits : appeler un modèle", False, lambda: under_boundary("rag-dev-gateway-tester", "bedrock:InvokeModel", model)),
+        ("Rôle hors liste (rag-x-runtime) : appeler un modèle", False, lambda: under_boundary("rag-x-runtime", "bedrock:InvokeModel", model)),
         ("Runtime avec tous les droits : supprimer un bucket", False, lambda: under_boundary("rag-dev-runtime", "s3:DeleteBucket", "arn:aws:s3:::rag-tfstate-x")),
         ("Runtime avec tous les droits : créer un utilisateur IAM", False, lambda: under_boundary("rag-dev-runtime", "iam:CreateUser", f"arn:aws:iam::{account}:user/x")),
         # --- La CI : créer les rôles du projet, mais seulement sous la limite ---------------------------------
@@ -82,6 +83,8 @@ def main() -> int:
         ("CI : confier rag-dev-runtime à AgentCore", True, lambda: deploy("iam:PassRole", role("rag-dev-runtime"), iam__PassedToService="bedrock-agentcore.amazonaws.com")),
         ("CI : confier rag-dev-runtime à EC2", False, lambda: deploy("iam:PassRole", role("rag-dev-runtime"), iam__PassedToService="ec2.amazonaws.com")),
         ("CI : attacher AdministratorAccess à rag-dev-bff", False, lambda: deploy("iam:AttachRolePolicy", role("rag-dev-bff"), iam__PolicyARN="arn:aws:iam::aws:policy/AdministratorAccess", iam__PermissionsBoundary=boundary_arn)),
+        ("CI : réécrire la confiance de rag-dev-runtime", False, lambda: deploy("iam:UpdateAssumeRolePolicy", role("rag-dev-runtime"))),
+        ("CI : créer un rôle hors liste (rag-x-runtime)", False, lambda: deploy("iam:CreateRole", role("rag-x-runtime"), iam__PermissionsBoundary=boundary_arn)),
         ("CI : retirer la limite d'un rôle", False, lambda: deploy("iam:DeleteRolePermissionsBoundary", role("rag-dev-runtime"))),
         ("CI : détacher le coupe-circuit", False, lambda: deploy("iam:DetachRolePolicy", role("rag-dev-runtime"), iam__PolicyARN=f"arn:aws:iam::{account}:policy/rag-account-deny-bedrock")),
         ("CI : modifier le budget", False, lambda: deploy("budgets:ModifyBudget", f"arn:aws:budgets::{account}:budget/rag-account-monthly")),

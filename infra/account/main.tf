@@ -36,7 +36,7 @@ check "every_environment_is_protected" {
       for env in var.environments :
       anytrue([for c in var.bedrock_components : contains(local.contract_names, "/${var.project}/${env}/${c}/role-name")])
     ])
-    error_message = "Un environnement de var.environments n'a publié aucun rôle qui appelle Bedrock (contrats api, agent, tools) : il n'est pas protégé."
+    error_message = "Un environnement de var.environments n'a publié aucun rôle qui appelle Bedrock (contrats agent, tools) : il n'est pas protégé."
   }
 }
 

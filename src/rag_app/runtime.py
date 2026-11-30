@@ -15,7 +15,7 @@ Le BFF (P8.6b) retraduit l'enveloppe en vrai code HTTP pour le navigateur.
 
 Port 8080, ARM64. Le Runtime transmet l'identifiant de requête et l'identifiant de session dans les en-têtes
 X-Amzn-Bedrock-AgentCore-Runtime-Request-Id et -Session-Id ; le SDK les range dans BedrockAgentCoreContext.
-Le cœur (valider, appeler l'agent, classer les erreurs) est celui de la Lambda : rag_app.handler.answer.
+Le cœur (valider, appeler l'agent, classer les erreurs) est dans rag_app.service (ADR-0089).
 
 Local, sans conteneur :
     uv run --group runtime python -m rag_app.runtime
@@ -28,7 +28,7 @@ import os
 from bedrock_agentcore.runtime import BedrockAgentCoreApp, BedrockAgentCoreContext
 
 from rag_app.config import get_settings
-from rag_app.handler import answer, configure_local_logging
+from rag_app.service import answer, configure_local_logging
 from rag_app.memory import build_memory
 
 app = BedrockAgentCoreApp()

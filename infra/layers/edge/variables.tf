@@ -37,14 +37,3 @@ variable "api_function_alias" {
   type        = string
   default     = "live"
 }
-
-variable "api_component" {
-  description = "Contrat de la fonction derrière /api/* : « api » (ancienne Lambda d'agent) ou « bff » (BFF devant AgentCore Runtime, P8.6c, ADR-0083). Revenir en arrière = changer cette valeur."
-  type        = string
-  default     = "api"
-
-  validation {
-    condition     = contains(["api", "bff"], var.api_component)
-    error_message = "api ou bff."
-  }
-}

@@ -1,25 +1,19 @@
-# Couche « shared » : le registre d'images, commun à dev et prod (ADR-0044).
+# Couche « shared » : le registre d'images de l'agent, commun à dev et prod (ADR-0044, ADR-0080), et la CI (ADR-0056).
 # Le compte n'est écrit nulle part : il est lu à l'exécution (ADR-0028, compte paramétré).
 
 data "aws_caller_identity" "current" {}
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
-  # Les rôles qui appellent Bedrock (ancienne Lambda, Runtime, outils) : tous protégés par le coupe-circuit.
-  bedrock_roles = ["${var.project}-*-api", "${var.project}-*-runtime", "${var.project}-*-tools"]
+  # Les rôles qui appellent Bedrock (Runtime, outils), en noms EXACTS (SEC-F12, ADR-0090) : un rôle d'un autre nom
+  # (« rag-x-runtime ») ne peut pas appeler Bedrock, même créé sous la limite. Ce sont ceux que la couche account
+  # protège (contrats agent et tools de chaque environnement) ; l'ancienne Lambda « api » est retirée (ADR-0089).
+  bedrock_roles = flatten([for env in var.environments : ["${var.project}-${env}-runtime", "${var.project}-${env}-tools"]])
   # Les rôles que la CI déploie (P8.10, ADR-0087) : ceux qui appellent Bedrock, plus le BFF, la Gateway et le
-  # testeur de la Gateway, que la limite tient à l'écart de Bedrock.
+  # testeur de la Gateway (dev seulement), que la limite tient à l'écart de Bedrock.
   ci_managed_roles = concat(local.bedrock_roles,
-  ["${var.project}-*-bff", "${var.project}-*-gateway", "${var.project}-*-gateway-tester"])
-}
-
-module "registry" {
-  source = "../modules/container-registry"
-
-  repository_name = "${var.project}-api"
-  max_image_count = var.max_image_count
-  # Toutes les fonctions du projet (rag-dev-api, rag-prod-api…), et elles seules.
-  lambda_source_arn_patterns = ["arn:aws:lambda:${var.region}:${local.account_id}:function:${var.project}-*"]
+    flatten([for env in var.environments : ["${var.project}-${env}-bff", "${var.project}-${env}-gateway"]]),
+  ["${var.project}-dev-gateway-tester"])
 }
 
 # Les images de l'agent sur AgentCore Runtime (P8.5c, ADR-0080) : un dépôt à part, mêmes règles (étiquettes
@@ -76,7 +70,7 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["*"]
   }
 
-  # Bedrock : seulement les rôles que le coupe-circuit protège (couche account : contrats api, agent, tools ;
+  # Bedrock : seulement les rôles que le coupe-circuit protège (couche account : contrats agent, tools ;
   # P8.10, ADR-0087). Le BFF, la Gateway et le rôle testeur ne pourront jamais appeler un modèle, même si
   # leur politique le leur donnait : leur dépense échapperait au coupe-circuit.
   statement {
@@ -142,11 +136,6 @@ data "aws_iam_policy_document" "workload_boundary" {
     ]
   }
 
-  statement {
-    sid       = "ReadOwnSecrets"
-    actions   = ["ssm:GetParameter"]
-    resources = ["arn:aws:ssm:*:${local.account_id}:parameter/${var.project}/*/langfuse/*"] # seuls paramètres lus par la Lambda
-  }
 }
 
 module "github_oidc" {
@@ -155,7 +144,7 @@ module "github_oidc" {
   github_repository         = var.github_repository
   github_repository_ids     = var.github_repository_ids
   deploy_environments       = ["dev", "prod"] # environnements GitHub protégés (prod : approbation obligatoire)
-  protected_parameter_paths = ["/${var.project}/*/langfuse/*"]
+  protected_parameter_paths = []              # plus aucun secret en SSM : LangFuse est retiré de la production (ADR-0089)
   # Ce qui contient des conversations (contenu en dev, ADR-0085) : interdit en lecture aux PR (P8.10, ADR-0087).
   content_log_group_patterns = ["/aws/bedrock-agentcore/*", "aws/spans*"] # agent, évaluations, Transaction Search
   content_bucket_patterns    = ["${var.project}-cloudtrail-*"]            # piste CloudTrail (couche account)
@@ -169,11 +158,6 @@ module "github_oidc" {
 # --- Contrat inter-couches (ADR-0027) ---------------------------------------------------------------
 # Les couches « app » de chaque environnement lisent l'adresse du dépôt ici, sans dépendre de cet état.
 locals {
-  contract = {
-    "repository-name" = module.registry.repository_name
-    "repository-url"  = module.registry.repository_url
-    "repository-arn"  = module.registry.repository_arn
-  }
   ci_contract = {
     "plan-role-arn"         = module.github_oidc.plan_role_arn
     "deploy-role-arn"       = module.github_oidc.deploy_role_arn
@@ -203,14 +187,4 @@ module "agent_registry_contract" {
     "repository-url"  = module.agent_registry.repository_url
     "repository-arn"  = module.agent_registry.repository_arn
   }
-}
-
-module "registry_contract" {
-  source = "../modules/contract-publish"
-
-  project     = var.project
-  scope       = "shared"
-  component   = "container-registry"
-  description = "Contrat de la couche shared"
-  values      = local.contract
 }
