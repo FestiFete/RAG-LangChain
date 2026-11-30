@@ -49,8 +49,9 @@ data "aws_ecr_image" "agent" {
 # (Project, Environment, Component) : sans lui, le coût de la génération n'aurait aucune étiquette, et échapperait au
 # moniteur d'anomalies du projet (ADR-0093).
 resource "aws_bedrock_inference_profile" "llm" {
-  name        = "${local.prefix}-llm"
-  description = "Génération de l'agent (${var.environment}), étiquetée pour la facturation"
+  name = "${local.prefix}-llm"
+  # Bedrock n'accepte ici que des lettres et chiffres ASCII, « : » et « . », séparés par un seul espace, « _ » ou « - »
+  description = "Agent LLM ${var.environment} cost allocation"
 
   model_source {
     copy_from = local.system_profile_arn
