@@ -35,6 +35,10 @@ def main() -> int:
     runtime_logs = f"arn:aws:logs:{region}:{account}:log-group:/aws/bedrock-agentcore/runtimes/rag_dev_agent-x-live"
     spans_logs = f"arn:aws:logs:{region}:{account}:log-group:aws/spans"
     memory = f"arn:aws:bedrock-agentcore:{region}:{account}:memory/rag_dev_memory-x"
+    runtime = f"arn:aws:bedrock-agentcore:{region}:{account}:runtime/rag_dev_agent-x"
+    breaker_arn = f"arn:aws:iam::{account}:policy/rag-account-deny-bedrock"
+    breaker = iam.get_policy_version(PolicyArn=breaker_arn, VersionId=iam.get_policy(
+        PolicyArn=breaker_arn)["Policy"]["DefaultVersionId"])["PolicyVersion"]["Document"]
 
     def role(name: str) -> str:
         return f"arn:aws:iam::{account}:role/{name}"
@@ -49,6 +53,12 @@ def main() -> int:
             ActionNames=[action], ResourceArns=[resource],
             ContextEntries=[{"ContextKeyName": "aws:PrincipalArn", "ContextKeyValues": [role(principal)],
                              "ContextKeyType": "string"}])
+        return reply["EvaluationResults"][0]["EvalDecision"]
+
+    def with_breaker(action: str, resource: str) -> str:
+        """Ce qu'un rôle avec TOUS les droits peut encore faire une fois le coupe-circuit attaché (ADR-0093)."""
+        reply = iam.simulate_custom_policy(PolicyInputList=[ALLOW_ALL, json.dumps(breaker)],
+                                           ActionNames=[action], ResourceArns=[resource])
         return reply["EvaluationResults"][0]["EvalDecision"]
 
     def deploy(action: str, resource: str, **context: str) -> str:
@@ -74,6 +84,9 @@ def main() -> int:
         ("Rôle hors liste (rag-x-runtime) : appeler un modèle", False, lambda: under_boundary("rag-x-runtime", "bedrock:InvokeModel", model)),
         ("Runtime avec tous les droits : supprimer un bucket", False, lambda: under_boundary("rag-dev-runtime", "s3:DeleteBucket", "arn:aws:s3:::rag-tfstate-x")),
         ("Runtime avec tous les droits : créer un utilisateur IAM", False, lambda: under_boundary("rag-dev-runtime", "iam:CreateUser", f"arn:aws:iam::{account}:user/x")),
+        # --- Le coupe-circuit attaché : plus de modèle, plus d'appel du Runtime (ADR-0054, ADR-0093) -----------
+        ("Coupe-circuit attaché : appeler un modèle", False, lambda: with_breaker("bedrock:InvokeModel", model)),
+        ("Coupe-circuit attaché : appeler le Runtime (BFF)", False, lambda: with_breaker("bedrock-agentcore:InvokeAgentRuntime", runtime)),
         # --- La CI : créer les rôles du projet, mais seulement sous la limite ---------------------------------
         ("CI : créer rag-dev-runtime AVEC la limite", True, lambda: deploy("iam:CreateRole", role("rag-dev-runtime"), iam__PermissionsBoundary=boundary_arn)),
         ("CI : créer rag-dev-runtime SANS la limite", False, lambda: deploy("iam:CreateRole", role("rag-dev-runtime"))),

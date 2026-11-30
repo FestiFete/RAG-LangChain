@@ -8,13 +8,13 @@ data "aws_ssm_parameter" "alert_email" {
   name = "/${var.project}/shared/alert-email"
 }
 
-# Les rôles qui appellent Bedrock, lus dans les contrats publiés (ADR-0027) : l'ancienne Lambda (api), l'agent sur
-# AgentCore Runtime (agent) et les outils (tools, embeddings de la recherche). Seules les couches PRÉSENTES comptent :
-# pendant la migration (P8), dev n'a plus de couche app et prod n'a pas encore d'agent.
+# Les rôles que le coupe-circuit coupe, lus dans les contrats publiés (ADR-0027) : ceux qui appellent Bedrock (agent sur
+# AgentCore Runtime, outils pour les embeddings) et celui qui appelle le Runtime (bff, C1, ADR-0093). Seules les couches
+# PRÉSENTES comptent : un environnement en cours de construction n'a pas encore toutes ses couches.
 # Un chemin PAR COUCHE, jamais tout /rag, et sans déchiffrer : lire /rag entier avait copié en clair les clés LangFuse
 # (SecureString) dans l'état de cette couche (constat d'audit TF-F10, 2026-10-23).
 data "aws_ssm_parameters_by_path" "contracts" {
-  for_each = toset([for pair in setproduct(var.environments, var.bedrock_components) : "/${var.project}/${pair[0]}/${pair[1]}"])
+  for_each = toset([for pair in setproduct(var.environments, concat(var.bedrock_components, var.runtime_caller_components)) : "/${var.project}/${pair[0]}/${pair[1]}"])
 
   path            = each.key
   with_decryption = false # un contrat n'a rien de secret ; un SecureString resterait chiffré
@@ -66,6 +66,24 @@ data "aws_iam_policy_document" "budget_topic" {
       values   = [data.aws_caller_identity.current.account_id]
     }
   }
+
+  # Cost Anomaly Detection publie aussi sur ce sujet (moniteur du projet, plus bas ; C1, ADR-0093).
+  statement {
+    sid       = "AllowCostAnomalyDetectionToPublish"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.budget.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["costalerts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
 }
 
 resource "aws_sns_topic_policy" "budget" {
@@ -89,6 +107,55 @@ module "budget_guard" {
   alerts_topic_arn     = aws_sns_topic.budget.arn
 
   depends_on = [aws_sns_topic_policy.budget] # Budgets vérifie qu'il peut publier
+}
+
+# --- Coûts du projet : étiquettes de répartition et moniteur d'anomalies (C1, ADR-0093) ------------------------
+# Les étiquettes posées par chaque couche (default_tags) ne servent à la facturation qu'une fois ACTIVÉES. Effet à partir
+# de l'activation : les coûts passés ne sont pas réétiquetés. Bedrock n'en porte qu'à travers les profils d'inférence
+# d'application (couches agent et tools) : avec un profil système eu.*, son coût échapperait au moniteur.
+# Cost Explorer est un service global (API en us-east-1) : le fournisseur s'y adresse lui-même, sans alias (Q15).
+resource "aws_ce_cost_allocation_tag" "project" {
+  for_each = toset(var.cost_allocation_tags)
+
+  tag_key = each.value
+  status  = "Active"
+}
+
+# Le moniteur AWS par défaut (par service, tout le compte) reste en place (Q21) ; celui-ci ne regarde que le projet.
+resource "aws_ce_anomaly_monitor" "project" {
+  name         = "${var.project}-project"
+  monitor_type = "CUSTOM"
+
+  monitor_specification = jsonencode({
+    Tags = {
+      Key          = "Project"
+      Values       = [var.project]
+      MatchOptions = ["EQUALS"]
+    }
+  })
+
+  depends_on = [aws_ce_cost_allocation_tag.project] # un moniteur par étiquette exige l'étiquette active
+}
+
+resource "aws_ce_anomaly_subscription" "project" {
+  name             = "${var.project}-project"
+  frequency        = "IMMEDIATE" # obligatoire pour un sujet SNS : une alerte par anomalie, sans attendre le résumé
+  monitor_arn_list = [aws_ce_anomaly_monitor.project.arn]
+
+  subscriber {
+    type    = "SNS"
+    address = aws_sns_topic.budget.arn
+  }
+
+  threshold_expression {
+    dimension {
+      key           = "ANOMALY_TOTAL_IMPACT_ABSOLUTE"
+      match_options = ["GREATER_THAN_OR_EQUAL"]
+      values        = [tostring(var.anomaly_threshold_usd)]
+    }
+  }
+
+  depends_on = [aws_sns_topic_policy.budget] # Cost Anomaly Detection vérifie qu'il peut publier
 }
 
 # --- Transaction Search (P8.8, ADR-0085) : les traces de tout le compte dans CloudWatch Logs -----------------
