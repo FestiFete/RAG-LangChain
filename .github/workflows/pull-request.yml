@@ -88,8 +88,8 @@ jobs:
         id: plan
         # -lock=false : le rôle est en lecture seule (pas d'écriture du verrou) ; un plan ne modifie pas l'état.
         # -detailed-exitcode : 0 = aucun changement, 2 = changements, 1 = erreur.
-        # 3 (ADR-0071) = couche ABSENTE : état vide ET toutes les erreurs sont des contrats SSM introuvables
-        # (couche précédente non déployée, ex. après scripts/env.sh down). Toute autre erreur reste un échec.
+        # 3 (ADR-0071, ADR-0088) = couche ABSENTE : état vide ET toutes les erreurs viennent d'un amont absent
+        # (couche précédente ou image non déployée, ex. après scripts/env.sh down). Toute autre erreur reste un échec.
         env:
           LAYER_DIR: infra/${{ matrix.layer }}
         run: |
@@ -98,7 +98,9 @@ jobs:
           code=$?
           if [ "$code" -eq 1 ] && [ -z "$(terraform -chdir="$LAYER_DIR" state list 2>/dev/null)" ]; then
             errors="$(grep -c '^Error: ' plan.txt)"
-            missing="$(grep -c "^Error: reading SSM Parameter .*couldn't find resource" plan.txt)"
+            # Amont absent, sous trois formes : contrat SSM, image ECR pas encore construite, aucun rôle
+            # à protéger pour la couche account (ses rôles viennent des environnements).
+            missing="$(grep -cE "^Error: reading (SSM Parameter .*|ECR Images: )couldn't find resource|^Au moins un rôle à protéger" plan.txt)"
             [ "$errors" -gt 0 ] && [ "$errors" -eq "$missing" ] && code=3
           fi
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
