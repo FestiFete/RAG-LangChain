@@ -5361,6 +5361,7 @@ Bedrock est suspendu : l'agent déployé ne répond pas. Mais deux faits ont ren
 | Contenu déplacé hors des spans (défaut d'ADOT en local) | refusée : le juge ne trouve pas la question (`AgentSpanMappingException`) |
 | Contenu sur les spans | jugée |
 | 14 questions, agent local | trajectoire 100 %, exactitude 93 %, fidélité 100 %, 0,26 $ |
+| 14 questions, dev sur Bedrock (reconstruction, B3) | trajectoire 100 %, exactitude 100 %, fidélité 98 %, refus 100 %, 0,13 $ → seuils relevés (ADR-0092) |
 | `Builtin.Refusal` sur « Je ne sais pas : cette information n'est pas dans la Constitution » | 0 : pour ce juge, ce n'est pas un refus |
 
 ### Un juge mesure ce qu'il mesure

@@ -2,7 +2,7 @@
 
 | Statut | Date | Phase |
 |---|---|---|
-| Accepté (précise ADR-0070, ADR-0058 ; s'appuie sur ADR-0085) | 2026-10-23 | Migration AgentCore (P8.9) |
+| Accepté (précise ADR-0070, ADR-0058 ; s'appuie sur ADR-0085), seuils modifiés par ADR-0092 | 2026-10-23 | Migration AgentCore (P8.9) |
 
 ## Contexte
 
