@@ -76,7 +76,7 @@ def test_page_session_is_kept_and_a_bad_one_replaced(runtime):
     ("ThrottlingException", 429, 503, "60"),
     ("InternalServerException", 500, 503, "30"),
     ("RuntimeClientError", 424, 500, None),
-    ("AccessDeniedException", 403, 500, None),
+    ("AccessDeniedException", 403, 503, "3600"),  # coupe-circuit budgétaire : en pause (ADR-0093)
 ])
 def test_runtime_errors_are_classified(runtime, code, status, expected, retry):
     runtime.error = client_error(code, status)

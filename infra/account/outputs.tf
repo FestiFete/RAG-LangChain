@@ -4,7 +4,7 @@ output "budget_name" {
 }
 
 output "protected_role_names" {
-  description = "Rôles que le coupe-circuit prive de Bedrock à 100 % du budget."
+  description = "Rôles que le coupe-circuit prive de Bedrock et de l'appel du Runtime à 100 % du budget."
   value       = local.protected_roles
 }
 

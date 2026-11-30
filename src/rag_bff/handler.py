@@ -141,7 +141,11 @@ def handler(event: dict, context) -> dict:
                                                           "errorCode": code})
             return error(503, "Le service est momentanément indisponible. Réessayez plus tard.", request_id,
                          60 if code in THROTTLED else 30)
-        # RuntimeClientError (424) : le conteneur lui-même a échoué ; AccessDenied : configuration. Défaut interne.
+        if code == "AccessDeniedException":  # coupe-circuit budgétaire (C1, ADR-0093) : en pause, comme l'agent
+            logger.warning("upstream_unavailable", extra={"request_id": request_id, "reason": "paused",
+                                                          "errorCode": code})
+            return error(503, "Le service est en pause. Réessayez plus tard.", request_id, 3600)
+        # RuntimeClientError (424) : le conteneur lui-même a échoué. Défaut interne.
         logger.error("internal_error", extra={"request_id": request_id, "reason": "runtime", "errorCode": code})
         return error(500, "Erreur interne. Réessayez plus tard.", request_id)
     except ReadTimeoutError:

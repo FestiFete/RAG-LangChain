@@ -33,6 +33,29 @@ variable "bedrock_components" {
   default     = ["agent", "tools"]
 }
 
+variable "runtime_caller_components" {
+  description = "Couches dont le rôle appelle le Runtime AgentCore : le coupe-circuit leur retire aussi InvokeAgentRuntime (C1, ADR-0093)."
+  type        = list(string)
+  default     = ["bff"]
+}
+
+variable "cost_allocation_tags" {
+  description = "Étiquettes posées par toutes les couches (default_tags), activées pour la répartition des coûts (C1, ADR-0093)."
+  type        = list(string)
+  default     = ["Project", "Environment", "Component"]
+}
+
+variable "anomaly_threshold_usd" {
+  description = "Impact total, en dollars, à partir duquel une anomalie de coût du projet est signalée (budget : 20 $ par mois)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.anomaly_threshold_usd > 0
+    error_message = "Un montant positif."
+  }
+}
+
 variable "trace_indexing_percent" {
   description = "Part des traces indexées pour la recherche (X-Ray trace summaries) ; 1 % est gratuit."
   type        = number
