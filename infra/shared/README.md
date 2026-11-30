@@ -46,6 +46,7 @@ terraform -chdir=infra/shared plan
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_environments"></a> [environments](#input\_environments) | Environnements dont la CI gère les rôles, et dont le Runtime et les outils peuvent appeler Bedrock (mêmes environnements que la couche account). | `list(string)` | <pre>[<br/>  "dev",<br/>  "prod"<br/>]</pre> | no |
 | <a name="input_github_repository"></a> [github\_repository](#input\_github\_repository) | Dépôt GitHub autorisé à utiliser les rôles de la CI (ADR-0056). | `string` | `"FestiFete/RAG-LangChain"` | no |
 | <a name="input_github_repository_ids"></a> [github\_repository\_ids](#input\_github\_repository\_ids) | Identifiants numériques de FestiFete et de RAG-LangChain (sujet OIDC immuable, ADR-0057). | <pre>object({<br/>    owner      = number<br/>    repository = number<br/>  })</pre> | <pre>{<br/>  "owner": 1170742,<br/>  "repository": 1425609029<br/>}</pre> | no |
 | <a name="input_max_image_count"></a> [max\_image\_count](#input\_max\_image\_count) | Nombre d'images conservées dans le dépôt. | `number` | `10` | no |

@@ -2,14 +2,15 @@
 # Déployer, détruire ou vérifier un environnement complet (dev, prod), couche par couche (ADR-0068).
 #
 #   scripts/env.sh status dev|prod|all            # chaque couche : à jour, écart, ou absente
-#   scripts/env.sh up     dev|prod|all [--yes]    # data → app → tools → gateway → agent → bff → edge → observability
+#   scripts/env.sh up     dev|prod|all [--yes]    # data → tools → gateway → agent → bff → edge → observability,
+#                                                   puis account (coupe-circuit des rôles neufs, TF-F11)
 #                                                   (index vide : VECTORS_BACKUP=<fichier> pour restaurer)
-#   scripts/env.sh down   dev|prod|all [--yes]    # observability → edge → bff → agent → gateway → tools → app
+#   scripts/env.sh down   dev|prod|all [--yes]    # observability → edge → bff → agent → gateway → tools
 #
 # À lancer avec une identité administrateur (AWS_PROFILE=rag-dev, session SSO active).
 #
-# Ce qui n'est JAMAIS détruit ici : la couche data (vecteurs : les recalculer exige Bedrock ; protégés par
-# prevent_destroy), les couches shared (images ECR, OIDC), account (budget et coupe-circuit) et bootstrap (état).
+# Ce qui n'est JAMAIS détruit ici : la couche data (vecteurs : les recalculer coûte des appels à Bedrock ; protégés
+# par prevent_destroy), les couches shared (images ECR, OIDC), account (budget et coupe-circuit) et bootstrap (état).
 # L'architecture étant à l'usage, « down » économise peu (quelques centimes par mois) : il sert surtout à
 # retirer la démo d'Internet. Après un « up », l'adresse CloudFront et la Function URL sont NOUVELLES.
 #
@@ -25,7 +26,7 @@ REGION="${AWS_REGION:-eu-west-3}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ "$ACTION" =~ ^(status|up|down)$ && "$TARGET" =~ ^(dev|prod|all)$ ]] || usage
 
 case "$ACTION:$TARGET" in
@@ -51,9 +52,10 @@ confirm() {  # confirm <question> [mot attendu]
 param() { aws ssm get-parameter --region "$REGION" --name "$1" --query Parameter.Value --output text 2>/dev/null || true; }
 
 # Plan enregistré puis application de CE plan. Code de retour : 0 appliqué ou rien à faire, 1 refusé.
-run_layer() {  # run_layer <env> <couche> <plan|destroy>
+run_layer() {  # run_layer <env> <couche> <plan|destroy>     (env « - » : couche de compte, infra/<couche>)
   local env="$1" layer="$2" mode="$3" dir="infra/envs/$1/$2" plan="$WORK/$1-$2.tfplan" out="$WORK/$1-$2.txt" code
-  # Couche pas encore écrite pour cet environnement (ex. prod/tools avant P8.14) : rien à faire.
+  [[ "$env" == - ]] && dir="infra/$layer"
+  # Couche pas encore écrite pour cet environnement (ex. prod/tools avant C4) : rien à faire.
   [[ -d "$dir" ]] || { echo "   $env/$layer : pas de racine dans ce dépôt, ignorée"; return 0; }
   terraform -chdir="$dir" init -input=false -no-color >/dev/null
   set +e
@@ -119,19 +121,19 @@ for env in "${ENVS[@]}"; do
   case "$ACTION" in
     status)
       say "État de $env"
-      for layer in data app tools gateway agent bff edge observability; do layer_status "$env" "$layer"; done
+      for layer in data tools gateway agent bff edge observability; do layer_status "$env" "$layer"; done
       ;;
 
     up)
       say "Déploiement de $env"
-      tag="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' "infra/envs/$env/app/terraform.tfvars")"
-      repo="$(param /rag/shared/container-registry/repository-name)"
-      aws ecr describe-images --region "$REGION" --repository-name "$repo" --image-ids imageTag="$tag" >/dev/null 2>&1 \
-        || { echo "❌ Image $tag absente d'ECR (couche shared, ou image à construire par deploy-dev)" >&2; exit 1; }
-      for kind in public secret; do
-        param "/rag/$env/langfuse/$kind-key" >/dev/null \
-          || echo "   ⚠️  /rag/$env/langfuse/$kind-key absent : traçage désactivé (scripts/put_langfuse_keys.py $env)"
-      done
+      # L'image de l'agent désignée par l'environnement doit exister (ADR-0080) : sinon, la couche agent échouerait
+      # au milieu du déploiement. Prod avant C4 n'a pas encore de couche agent.
+      if [[ -f "infra/envs/$env/agent/terraform.tfvars" ]]; then
+        tag="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' "infra/envs/$env/agent/terraform.tfvars")"
+        repo="$(param /rag/shared/agent-registry/repository-name)"
+        aws ecr describe-images --region "$REGION" --repository-name "$repo" --image-ids imageTag="$tag" >/dev/null 2>&1 \
+          || { echo "❌ Image de l'agent $tag absente d'ECR : scripts/push-image.sh, puis image_tag (ADR-0080)" >&2; exit 1; }
+      fi
 
       run_layer "$env" data plan || exit 1
       # Index vide (environnement recréé) : restaurer les vecteurs SANS Bedrock (ADR-0066, ADR-0069) :
@@ -147,19 +149,28 @@ for env in "${ENVS[@]}"; do
           echo "   Index $env vide : copie des vecteurs depuis dev"
           uv run python scripts/copy_vectors.py dev "$env"
         else
-          echo "   ⚠️  Index dev vide : ingestion (python -m rag_app.ingest, exige Bedrock) ou VECTORS_BACKUP=<fichier>"
+          echo "   ⚠️  Index dev vide : VECTORS_BACKUP=<fichier>, ou ingestion (python -m rag_app.ingest, appels Bedrock)"
         fi
       fi
-      run_layer "$env" app plan || exit 1
       run_layer "$env" tools plan || exit 1
       run_layer "$env" gateway plan || exit 1
-      run_layer "$env" agent plan || exit 1  # image : scripts/push-image.sh runtime, puis image_tag (ADR-0080)
+      run_layer "$env" agent plan || exit 1
       run_layer "$env" bff plan || exit 1
       run_layer "$env" edge plan || exit 1
       run_layer "$env" observability plan || exit 1
 
+      # Le coupe-circuit ne protège que les rôles présents à SON dernier apply (TF-F11) : on le réapplique après
+      # chaque déploiement, pour couvrir aussitôt un rôle neuf (Runtime, outils).
+      run_layer - account plan || exit 1
+      # Les traces de tout le compte (aws/spans, créé par X-Ray à la première trace) : 7 jours, comme la promesse de
+      # la page (SEC-F13). Absent tant qu'aucune trace n'est arrivée : relancer « up » ou « status » plus tard.
+      if aws logs put-retention-policy --region "$REGION" --log-group-name aws/spans --retention-in-days 7 2>/dev/null; then
+        echo "   aws/spans : conservation 7 jours"
+      else
+        echo "   ⚠️  aws/spans absent (aucune trace encore) : conservation à régler après la première question"
+      fi
+
       domain="$(param "/rag/$env/edge/distribution-domain")"
-      scripts/lambda-release.sh status "$env" | head -1 | sed 's/^/   /'
       topic="$(param "/rag/$env/observability/alerts-topic-arn")"
       if aws sns list-subscriptions-by-topic --region "$REGION" --topic-arn "$topic" \
            --query 'Subscriptions[].SubscriptionArn' --output text | grep -q PendingConfirmation; then
@@ -169,13 +180,13 @@ for env in "${ENVS[@]}"; do
       ;;
 
     down)
-      say "Destruction de $env (observability → edge → bff → agent → gateway → tools → app ; data, images, état et budget conservés)"
+      say "Destruction de $env (observability → edge → bff → agent → gateway → tools ; data, images, état et budget conservés)"
       confirm "⚠️  La démo $env sera retirée d'Internet." "$env" || { echo "Abandon."; exit 1; }
-      for layer in observability edge bff agent gateway tools app; do
+      for layer in observability edge bff agent gateway tools; do
         run_layer "$env" "$layer" destroy || exit 1
       done
       say "✅ $env détruit (couche data conservée). Pour le recréer : scripts/env.sh up $env"
-      echo "   Rappel : une fusion dans develop recrée dev/app et dev/edge par deploy-dev, sauf interrupteur coupé :"
+      echo "   Rappel : une fusion dans develop redéploie dev par deploy-dev, sauf interrupteur coupé :"
       echo "   gh variable set DEV_DEPLOY_ENABLED --body false (ADR-0073)."
       ;;
   esac

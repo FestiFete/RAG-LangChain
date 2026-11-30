@@ -8,12 +8,13 @@
 #
 # À lancer avec une identité administrateur (AWS_PROFILE=rag-dev, session SSO active) et, pour « up », Docker.
 #
-# Conservés par « down » (gratuits, nécessaires pour reconstruire) : les paramètres SSM créés hors Terraform
-# (/rag/shared/alert-email, /rag/<env>/langfuse/*), sauf avec --purge-parameters. Hors du projet : les clés KMS
-# d'IAM Identity Center (voir la fin de « down »).
+# Conservé par « down » (gratuit, nécessaire pour reconstruire) : le paramètre SSM créé hors Terraform
+# (/rag/shared/alert-email), sauf avec --purge-parameters. Hors du projet : les clés KMS d'IAM Identity Center
+# (voir la fin de « down »).
 #
-# Les vecteurs ne se recalculent qu'avec Bedrock (suspendu depuis le 2026-10-19) : « down » les SAUVEGARDE d'abord
-# dans backups/ (hors dépôt) et s'arrête si la sauvegarde échoue. Garder ce fichier : c'est lui qui permet « up ».
+# Les vecteurs se recalculent avec Bedrock (appels facturés, et impossible pendant la suspension du 2026-10-19 au
+# 2026-11) : « down » les SAUVEGARDE d'abord dans backups/ (hors dépôt) et s'arrête si la sauvegarde échoue.
+# Garder ce fichier : « up » restaure les vecteurs à l'identique, sans appel à Bedrock.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"
@@ -73,6 +74,21 @@ inventory() {
     --output text 2>/dev/null | tr '\t' '\n' | grep . | sed 's/^/   [budget] /' || true
   aws iam list-roles --query "Roles[?starts_with(RoleName, 'rag-') || starts_with(RoleName, 'github-rag-')].RoleName" \
     --output text | tr '\t' '\n' | grep . | sed 's/^/   [iam] /' || true
+  for kind in agent-runtimes:agentRuntimes:agentRuntimeName gateways:items:name memories:memories:id policy-engines:policyEngines:name; do
+    IFS=: read -r cmd key field <<<"$kind"
+    aws bedrock-agentcore-control "list-$cmd" --region "$REGION" --query "$key[].$field" --output text 2>/dev/null \
+      | tr '\t' '\n' | grep . | sed "s/^/   [agentcore $cmd] /" || true
+  done
+  aws wafv2 list-web-acls --region us-east-1 --scope CLOUDFRONT --query "WebACLs[?starts_with(Name, 'rag-')].Name" \
+    --output text 2>/dev/null | tr '\t' '\n' | grep . | sed 's/^/   [waf] /' || true
+  aws cloudtrail describe-trails --region "$REGION" --query "trailList[?starts_with(Name, 'rag-')].Name" \
+    --output text 2>/dev/null | tr '\t' '\n' | grep . | sed 's/^/   [cloudtrail] /' || true
+  aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[].Arn' --output text \
+    | tr '\t' '\n' | grep token.actions.githubusercontent.com | sed 's/^/   [oidc] /' || true
+  for prefix in /aws/lambda/rag- /aws/bedrock-agentcore aws/spans; do
+    aws logs describe-log-groups --region "$REGION" --log-group-name-prefix "$prefix" --query 'logGroups[].logGroupName' \
+      --output text 2>/dev/null | tr '\t' '\n' | grep . | sed 's/^/   [journaux] /' || true
+  done
   aws ssm describe-parameters --region "$REGION" --parameter-filters Key=Name,Option=BeginsWith,Values=/rag/ \
     --query 'Parameters[].Name' --output text | tr '\t' '\n' | grep . | sed 's/^/   [ssm, gratuit] /' || true
   say "Hors projet (compte)"
@@ -92,7 +108,7 @@ down() {
   read -r -p "   Tape « TOUT DÉTRUIRE » pour confirmer : " answer
   [[ "$answer" == "TOUT DÉTRUIRE" ]] || { echo "Abandon."; exit 1; }
 
-  say "1. Sauvegarde des vecteurs (indispensable : sans Bedrock, ils ne se recalculent pas)"
+  say "1. Sauvegarde des vecteurs (ils ne se recalculent qu'avec des appels à Bedrock)"
   local saved=""
   for env in dev prod; do
     [[ -n "$(param "/rag/$env/vector-store/bucket-name")" ]] || continue
@@ -106,7 +122,7 @@ down() {
   # Retirer Transaction Search de Terraform ne le désactive pas (ADR-0085) : les traces retournent à X-Ray.
   aws xray update-trace-segment-destination --region "$REGION" --destination XRay >/dev/null && echo "   Transaction Search désactivé"
 
-  say "3. Environnements (prod puis dev : observability → edge → app)"
+  say "3. Environnements (prod puis dev : observability → edge → bff → agent → gateway → tools)"
   scripts/env.sh down all --yes
 
   say "4. Données (index et bucket de vecteurs : prevent_destroy, donc par l'API puis retirés de l'état)"
@@ -122,16 +138,13 @@ down() {
     tf "infra/envs/$env/data" destroy
   done
 
-  say "5. Couche shared (dépôts ECR et images : prevent_destroy, donc par l'API ; puis OIDC, rôles, limite)"
+  say "5. Couche shared (dépôt ECR de l'agent et images : prevent_destroy, donc par l'API ; puis OIDC, rôles, limite)"
   terraform -chdir=infra/shared init -input=false -no-color >/dev/null
-  # Contrat SSM du dépôt → module Terraform qui le porte (Lambda, puis Runtime de l'agent depuis P8.5c).
-  for pair in container-registry:module.registry agent-registry:module.agent_registry; do
-    repo="$(param "/rag/shared/${pair%%:*}/repository-name")"
-    if [[ -n "$repo" ]]; then
-      aws ecr delete-repository --region "$REGION" --repository-name "$repo" --force >/dev/null && echo "   $repo supprimé"
-      terraform -chdir=infra/shared state rm "${pair#*:}" >/dev/null 2>&1 || true
-    fi
-  done
+  repo="$(param /rag/shared/agent-registry/repository-name)"
+  if [[ -n "$repo" ]]; then
+    aws ecr delete-repository --region "$REGION" --repository-name "$repo" --force >/dev/null && echo "   $repo supprimé"
+    terraform -chdir=infra/shared state rm module.agent_registry >/dev/null 2>&1 || true
+  fi
   tf infra/shared destroy
 
   say "6. Bucket d'état (en dernier : toutes les versions, puis le bucket)"
@@ -147,16 +160,15 @@ PY
 
   if $PURGE; then
     say "7. Paramètres SSM hors Terraform (--purge-parameters)"
-    for name in /rag/shared/alert-email /rag/dev/langfuse/public-key /rag/dev/langfuse/secret-key \
-                /rag/prod/langfuse/public-key /rag/prod/langfuse/secret-key; do
-      aws ssm delete-parameter --region "$REGION" --name "$name" 2>/dev/null && echo "   $name supprimé" || true
-    done
+    aws ssm delete-parameter --region "$REGION" --name /rag/shared/alert-email 2>/dev/null \
+      && echo "   /rag/shared/alert-email supprimé" || true
   fi
 
   inventory
   say "✅ Projet détruit. Sauvegarde des vecteurs : $saved (à conserver pour « up »)"
   cat <<EOF
-   Dernier coût restant, hors projet : les clés KMS d'IAM Identity Center (~1,94 \$/mois). Pour les retirer :
+   S'il en reste (voir l'inventaire, section « Hors projet ») : les clés KMS d'IAM Identity Center (1 \$/mois
+   chacune). Pour les retirer :
      1) aws sso-admin list-instances --query 'Instances[0].InstanceArn' --output text
      2) aws sso-admin update-instance --instance-arn <arn> --encryption-configuration KeyType=AWS_OWNED_KMS_KEY
      3) vérifier qu'une nouvelle connexion SSO fonctionne (aws sso login --profile rag-dev)
@@ -188,15 +200,18 @@ up() {
   say "2. Couche shared (registre d'images, OIDC de la CI, limite de permissions)"
   tf infra/shared plan
 
-  say "3. Images désignées par les environnements (reconstruites depuis LEUR commit, comme deploy-dev)"
-  url="$(param /rag/shared/container-registry/repository-url)"
+  say "3. Images de l'agent désignées par les environnements (reconstruites depuis LEUR commit, ADR-0080)"
+  url="$(param /rag/shared/agent-registry/repository-url)"
   aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "${url%%/*}" >/dev/null
-  sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' infra/envs/*/app/terraform.tfvars | sort -u | while read -r tag; do
+  for tfvars in infra/envs/*/agent/terraform.tfvars; do
+    [[ -f "$tfvars" ]] && sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' "$tfvars"
+  done | sort -u | while read -r tag; do
     if aws ecr describe-images --region "$REGION" --repository-name "${url##*/}" --image-ids imageTag="$tag" >/dev/null 2>&1; then
       echo "   $tag déjà présente"; continue
     fi
     git worktree add -f "$WORK/$tag" "$tag" >/dev/null 2>&1
-    docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t "$url:$tag" --push "$WORK/$tag" >/dev/null
+    docker buildx build --platform linux/arm64 --provenance=false --sbom=false -f "$WORK/$tag/Dockerfile.runtime" \
+      -t "$url:$tag" --push "$WORK/$tag" >/dev/null
     git worktree remove --force "$WORK/$tag"
     echo "   $tag construite et envoyée"
   done
@@ -205,8 +220,7 @@ up() {
   VECTORS_BACKUP="$backup" scripts/env.sh up dev --yes
   scripts/env.sh up prod --yes
 
-  say "5. Couche account (budget, coupe-circuit des rôles qui appellent Bedrock, Transaction Search)"
-  tf infra/account plan
+  # La couche account (budget, coupe-circuit, Transaction Search) est réappliquée à la fin de chaque « env.sh up ».
 
   say "✅ Reconstruit. À faire :"
   echo "   - confirmer les e-mails « Subscription Confirmation » (alertes dev, prod, et budget du compte) ;"

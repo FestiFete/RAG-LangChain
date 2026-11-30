@@ -74,3 +74,20 @@ def test_answer_mentioning_refusal_later_is_kept(settings):
     graph = build_agent(FakeChatModel(reply=reply), local_tools(FakeStore({"35": [make_doc("35", 12, "1-4")]}), settings), settings)
     result = ask(graph, "Qui déclare la guerre ?", settings)
     assert not result.refused and result.answer == reply and result.documents
+
+
+def test_parallel_tool_calls_are_capped(settings):
+    """PERF-F9 : ToolNode exécute en parallèle les appels d'un même tour ; ask() les borne au plafond configuré."""
+    from langchain_core.messages import AIMessage
+
+    from rag_app.agent import ask
+
+    seen = {}
+
+    class Graph:
+        def invoke(self, state, config):
+            seen.update(config)
+            return {"messages": [*state["messages"], AIMessage(content="Réponse (page 16).")]}
+
+    ask(Graph(), "Que dit l'article 49 ?", settings)
+    assert seen["max_concurrency"] == settings.max_tool_concurrency == 2

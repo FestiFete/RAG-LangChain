@@ -33,3 +33,14 @@ variable "github_repository_ids" {
     repository = 1425609029
   }
 }
+
+variable "environments" {
+  description = "Environnements dont la CI gère les rôles, et dont le Runtime et les outils peuvent appeler Bedrock (mêmes environnements que la couche account)."
+  type        = list(string)
+  default     = ["dev", "prod"]
+
+  validation {
+    condition     = length(var.environments) > 0 && alltrue([for e in var.environments : contains(["dev", "prod"], e)])
+    error_message = "Au moins un environnement, parmi dev et prod."
+  }
+}
