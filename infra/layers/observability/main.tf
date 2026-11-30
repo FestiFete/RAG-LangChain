@@ -20,7 +20,17 @@ module "agent" {
   project   = var.project
   scope     = var.environment
   component = "agent"
-  keys      = ["log-group"]
+  keys      = ["log-group", "runtime-arn", "runtime-id", "endpoint-name", "memory-id"]
+}
+
+# La Gateway et son moteur Cedar : leurs métriques alimentent les alarmes AgentCore (C1c, ADR-0095).
+module "gateway" {
+  source = "../../modules/contract-read"
+
+  project   = var.project
+  scope     = var.environment
+  component = "gateway"
+  keys      = ["gateway-arn", "policy-engine-id"]
 }
 
 module "edge" {
@@ -31,6 +41,8 @@ module "edge" {
   component = "edge"
   keys      = ["distribution-id", "web-acl-name"]
 }
+
+data "aws_caller_identity" "current" {}
 
 # Créé une fois hors de Terraform (aws ssm put-parameter) : l'adresse n'apparaît pas dans le dépôt public.
 data "aws_ssm_parameter" "alert_email" {
@@ -54,6 +66,15 @@ module "observability" {
   distribution_id          = local.edge["distribution-id"]
   web_acl_name             = local.edge["web-acl-name"]
   daily_cost_threshold_usd = var.daily_cost_threshold_usd
+
+  agentcore = {
+    runtime_arn = module.agent.values["runtime-arn"]
+    # « rag_dev_agent-54r0ap7m2A » → « rag_dev_agent::live » : le nom du Runtime, sans son suffixe, et l'endpoint
+    runtime_metric_name = "${regex("^(.*)-[^-]+$", module.agent.values["runtime-id"])[0]}::${module.agent.values["endpoint-name"]}"
+    gateway_arn         = module.gateway.values["gateway-arn"]
+    memory_arn          = "arn:aws:bedrock-agentcore:${var.region}:${data.aws_caller_identity.current.account_id}:memory/${module.agent.values["memory-id"]}"
+    policy_engine_id    = module.gateway.values["policy-engine-id"]
+  }
 }
 
 # Le budget et le coupe-circuit portent sur TOUT le compte : ils sont dans la couche infra/account (ADR-0061),

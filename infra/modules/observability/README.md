@@ -43,11 +43,16 @@ No modules.
 | ---- | ---- |
 | [aws_cloudwatch_dashboard.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_dashboard) | resource |
 | [aws_cloudwatch_log_metric_filter.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_metric_filter) | resource |
+| [aws_cloudwatch_metric_alarm.agentcore_errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.agentcore_sessions](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.agentcore_throttles](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.cedar_denies](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.daily_cost](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.duration_p95](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.internal_errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.invocations](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.lambda_errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.memory_errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.throttles](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.upstream_unavailable](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_sns_topic.alerts](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic) | resource |
@@ -61,6 +66,7 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_agent_log_group_name"></a> [agent\_log\_group\_name](#input\_agent\_log\_group\_name) | Groupe de journaux JSON de l'agent s'il est séparé de la fonction (AgentCore Runtime, P8.8) : source des refus et des tokens. null : ceux de la fonction. | `string` | `null` | no |
+| <a name="input_agentcore"></a> [agentcore](#input\_agentcore) | Ressources AgentCore surveillées (C1c, ADR-0095). null : aucune alarme AgentCore (environnement sans agent). | <pre>object({<br/>    runtime_arn         = string<br/>    runtime_metric_name = string # dimension « Name » des métriques du Runtime : <nom du runtime>::<endpoint><br/>    gateway_arn         = string<br/>    memory_arn          = string<br/>    policy_engine_id    = string<br/>  })</pre> | `null` | no |
 | <a name="input_alert_email"></a> [alert\_email](#input\_alert\_email) | Adresse qui reçoit les alertes (l'abonnement doit être confirmé par le lien reçu). | `string` | n/a | yes |
 | <a name="input_daily_cost_threshold_usd"></a> [daily\_cost\_threshold\_usd](#input\_daily\_cost\_threshold\_usd) | Seuil de l'alarme de coût Bedrock estimé, en dollars par jour. | `number` | `1` | no |
 | <a name="input_distribution_id"></a> [distribution\_id](#input\_distribution\_id) | Distribution CloudFront (tableau de bord). | `string` | n/a | yes |
@@ -72,6 +78,7 @@ No modules.
 | <a name="input_price_input_per_million_usd"></a> [price\_input\_per\_million\_usd](#input\_price\_input\_per\_million\_usd) | Prix Bedrock du modèle de génération, par million de tokens d'entrée (Haiku 4.5, eu-west-3 : 1,10 $). | `number` | `1.1` | no |
 | <a name="input_price_output_per_million_usd"></a> [price\_output\_per\_million\_usd](#input\_price\_output\_per\_million\_usd) | Prix par million de tokens de sortie (Haiku 4.5, eu-west-3 : 5,50 $). | `number` | `5.5` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région de la fonction (les métriques CloudFront et WAF sont en us-east-1). | `string` | n/a | yes |
+| <a name="input_sessions_per_hour_threshold"></a> [sessions\_per\_hour\_threshold](#input\_sessions\_per\_hour\_threshold) | Sessions du Runtime par heure au-delà desquelles la dépense dérive (une microVM par session). | `number` | `100` | no |
 | <a name="input_web_acl_name"></a> [web\_acl\_name](#input\_web\_acl\_name) | Web ACL WAF (tableau de bord). | `string` | n/a | yes |
 
 ## Outputs

@@ -69,3 +69,21 @@ variable "hourly_invocations_threshold" {
   type        = number
   default     = 300
 }
+
+variable "agentcore" {
+  description = "Ressources AgentCore surveillées (C1c, ADR-0095). null : aucune alarme AgentCore (environnement sans agent)."
+  type = object({
+    runtime_arn         = string
+    runtime_metric_name = string # dimension « Name » des métriques du Runtime : <nom du runtime>::<endpoint>
+    gateway_arn         = string
+    memory_arn          = string
+    policy_engine_id    = string
+  })
+  default = null
+}
+
+variable "sessions_per_hour_threshold" {
+  description = "Sessions du Runtime par heure au-delà desquelles la dépense dérive (une microVM par session)."
+  type        = number
+  default     = 100
+}

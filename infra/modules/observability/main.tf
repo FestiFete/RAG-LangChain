@@ -229,6 +229,171 @@ resource "aws_cloudwatch_metric_alarm" "daily_cost" {
   depends_on = [aws_cloudwatch_log_metric_filter.this]
 }
 
+# --- Alarmes AgentCore (C1c, ADR-0095) : Runtime, Gateway, mémoire, Cedar -------------------------------------
+# Métriques publiées par AgentCore (espace AWS/Bedrock-AgentCore, gratuites). Une alarme par SIGNAL, qui additionne
+# les séries concernées par un calcul de métriques : moins d'alarmes facturées, et un e-mail par problème. FILL(…, 0) :
+# une série sans donnée (aucun appel) compte zéro au lieu d'effacer la somme.
+locals {
+  agentcore_alarms = var.agentcore == null ? 0 : 1
+  ac               = var.agentcore
+  agentcore_ns     = "AWS/Bedrock-AgentCore"
+  runtime_dims = local.ac == null ? {} : {
+    Name = local.ac.runtime_metric_name, Operation = "InvokeAgentRuntime", Resource = local.ac.runtime_arn
+  }
+  gateway_dims = local.ac == null ? {} : { Operation = "InvokeGateway", Protocol = "MCP", Resource = local.ac.gateway_arn }
+}
+
+# Erreurs côté AWS (5xx) du Runtime ou de la Gateway : le visiteur reçoit un 503 ou une réponse dégradée.
+resource "aws_cloudwatch_metric_alarm" "agentcore_errors" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-agentcore-system-errors"
+  alarm_description   = "Erreurs système d'AgentCore (Runtime ou Gateway) sur 5 min."
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  metric_query {
+    id          = "errors"
+    expression  = "FILL(runtime, 0) + FILL(gateway, 0)"
+    label       = "Erreurs système AgentCore"
+    return_data = true
+  }
+
+  metric_query {
+    id = "runtime"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "SystemErrors"
+      dimensions  = local.runtime_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+
+  metric_query {
+    id = "gateway"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "SystemErrors"
+      dimensions  = local.gateway_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+}
+
+# Erreurs système de la mémoire de conversation. AWS ne publie ces séries qu'à la première erreur, et la documentation
+# n'en donne pas les dimensions : une requête Metrics Insights filtre sur la seule dimension « Resource », quelles que
+# soient les autres (OR et IN n'y sont pas acceptés, d'où une alarme à part). Ses limitations remontent en 503 par
+# l'agent : l'alarme upstream_unavailable les voit déjà.
+resource "aws_cloudwatch_metric_alarm" "memory_errors" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-memory-system-errors"
+  alarm_description   = "Erreurs système de la mémoire de conversation (AgentCore Memory) sur 5 min."
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  metric_query {
+    id          = "errors"
+    expression  = "SELECT SUM(SystemErrors) FROM \"${local.agentcore_ns}\" WHERE Resource = '${local.ac.memory_arn}'"
+    period      = 300
+    label       = "Erreurs système de la mémoire"
+    return_data = true
+  }
+}
+
+# Limitations (quota de sessions ou d'appels) : les visiteurs reçoivent des 503 « réessayez ».
+resource "aws_cloudwatch_metric_alarm" "agentcore_throttles" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-agentcore-throttles"
+  alarm_description   = "Appels limités par AgentCore (Runtime ou Gateway) sur 5 min."
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  metric_query {
+    id          = "throttles"
+    expression  = "FILL(runtime, 0) + FILL(gateway, 0)"
+    label       = "Appels limités AgentCore"
+    return_data = true
+  }
+
+  metric_query {
+    id = "runtime"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "Throttles"
+      dimensions  = local.runtime_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+
+  metric_query {
+    id = "gateway"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "Throttles"
+      dimensions  = local.gateway_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+}
+
+# Un refus Cedar : l'agent a tenté un outil ou des arguments que la politique interdit (ADR-0076). En temps normal,
+# il n'appelle que ce qui est permis : un refus signale une injection de prompt réussie… ou un test.
+resource "aws_cloudwatch_metric_alarm" "cedar_denies" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-cedar-deny"
+  alarm_description   = "La politique Cedar de la Gateway a refusé un appel d'outil (injection de prompt possible) sur 5 min."
+  namespace           = local.agentcore_ns
+  metric_name         = "DenyDecisions"
+  dimensions          = { OperationName = "AuthorizeAction", PolicyEngine = local.ac.policy_engine_id }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
+# Une session = une microVM facturée (vCPU, et mémoire pendant 300 s d'inactivité) : trop de sessions, c'est la dépense
+# du Runtime qui dérive, avant que le budget ne le voie (la facturation arrive avec ~24 h de retard).
+resource "aws_cloudwatch_metric_alarm" "agentcore_sessions" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-agentcore-sessions-high"
+  alarm_description   = "Plus de ${var.sessions_per_hour_threshold} sessions du Runtime en une heure : la dépense du Runtime dérive."
+  namespace           = local.agentcore_ns
+  metric_name         = "Sessions"
+  dimensions          = local.runtime_dims
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = var.sessions_per_hour_threshold
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
 # --- Tableau de bord ---------------------------------------------------------------------------------------
 locals {
   fn = var.function_name
