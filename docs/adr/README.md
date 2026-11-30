@@ -93,3 +93,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0085](0085-agentcore-observability.md) | AgentCore Observability : traces ADOT, Transaction Search, contenu masqué en prod | Accepté (précise ADR-0070, ADR-0080, ADR-0082, ADR-0083, ADR-0061) | Migration AgentCore (P8.8) |
 | [ADR-0086](0086-agentcore-evaluations.md) | AgentCore Evaluations : juger l'agent sur ses traces | Accepté (précise ADR-0070, ADR-0058) | Migration AgentCore (P8.9) |
 | [ADR-0087](0087-securite-des-roles-et-des-conversations.md) | Sécurité AgentCore : Bedrock réservé aux rôles protégés, CI étendue, conversations hors de portée | Accepté (précise ADR-0060, ADR-0054, ADR-0075) | Migration AgentCore (P8.10) |
+| [ADR-0088](0088-couche-absente-image-et-coupe-circuit-sans-role.md) | Couche absente : aussi quand l'image ou les rôles à protéger manquent | Accepté (précise ADR-0071) | Reconstruction (A1) |

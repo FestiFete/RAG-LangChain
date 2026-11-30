@@ -37,7 +37,7 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
     from langchain_aws import ChatBedrockConverse
 
     return ChatBedrockConverse(
-        model_id=settings.llm_model,  # ex. un profil d'inférence UE : eu.anthropic.claude-haiku-5-5
+        model_id=settings.llm_model,  # ex. un profil d'inférence UE : eu.anthropic.claude-haiku-4-5-20251001-v1:0
         region_name=settings.aws_region,
         credentials_profile_name=settings.aws_profile,
         temperature=settings.temperature,

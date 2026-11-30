@@ -122,13 +122,16 @@ down() {
     tf "infra/envs/$env/data" destroy
   done
 
-  say "5. Couche shared (dépôt ECR et images : prevent_destroy, donc par l'API ; puis OIDC, rôles, limite)"
-  repo="$(param /rag/shared/container-registry/repository-name)"
-  if [[ -n "$repo" ]]; then
-    aws ecr delete-repository --region "$REGION" --repository-name "$repo" --force >/dev/null && echo "   $repo supprimé"
-    terraform -chdir=infra/shared init -input=false -no-color >/dev/null
-    terraform -chdir=infra/shared state rm module.registry >/dev/null 2>&1 || true
-  fi
+  say "5. Couche shared (dépôts ECR et images : prevent_destroy, donc par l'API ; puis OIDC, rôles, limite)"
+  terraform -chdir=infra/shared init -input=false -no-color >/dev/null
+  # Contrat SSM du dépôt → module Terraform qui le porte (Lambda, puis Runtime de l'agent depuis P8.5c).
+  for pair in container-registry:module.registry agent-registry:module.agent_registry; do
+    repo="$(param "/rag/shared/${pair%%:*}/repository-name")"
+    if [[ -n "$repo" ]]; then
+      aws ecr delete-repository --region "$REGION" --repository-name "$repo" --force >/dev/null && echo "   $repo supprimé"
+      terraform -chdir=infra/shared state rm "${pair#*:}" >/dev/null 2>&1 || true
+    fi
+  done
   tf infra/shared destroy
 
   say "6. Bucket d'état (en dernier : toutes les versions, puis le bucket)"

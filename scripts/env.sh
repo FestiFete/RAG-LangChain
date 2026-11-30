@@ -98,7 +98,7 @@ layer_status() {  # layer_status <env> <couche>
        fi ;;
     *) local errors missing
        errors="$(grep -c '^Error: ' "$WORK/s.txt" || true)"
-       missing="$(grep -c "^Error: reading SSM Parameter .*couldn't find resource" "$WORK/s.txt" || true)"
+       missing="$(grep -cE "^Error: reading (SSM Parameter .*|ECR Images: )couldn't find resource|^Au moins un rôle à protéger" "$WORK/s.txt" || true)"  # ADR-0088
        if [[ -z "$(terraform -chdir="$dir" state list 2>/dev/null)" && "$errors" -gt 0 && "$errors" -eq "$missing" ]]; then
          echo "   ⬜ $1/$2 : absente (couches dont elle dépend non déployées)"
        else

@@ -22,7 +22,7 @@ repos:
 
   # Terraform (dossier infra/) : format, validation, lint AWS, documentation des modules, sécurité
   - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.109.2
+    rev: v1.109.3
     hooks:
       - id: terraform_fmt
       - id: terraform_validate
@@ -67,15 +67,14 @@ repos:
       # que les paquets du système (P3.3). --strict : un paquet impossible à vérifier fait aussi échouer.
       - id: pip-audit
         name: pip-audit (dépendances de production, Lambda et Runtime)
-        # Deux images, deux ensembles (groupes « langfuse » et « runtime » incompatibles, ADR-0085) : deux analyses.
-        # Risque ACCEPTÉ (ADR-0085), une seule CVE : CVE-2026-114603 (opentelemetry-api 1.44.0, imposée par ADOT 0.21),
-        # un déni de service par l'en-tête tracestate ; aucun en-tête du visiteur n'atteint le conteneur du Runtime
-        # (le BFF n'envoie que le corps à InvokeAgentRuntime). À retirer dès qu'une version d'ADOT accepte la 1.45.1.
+        # Deux images, deux ensembles (groupes « langfuse » et « runtime », ADR-0085) : deux analyses.
+        # Plus aucune exception : ADOT 0.24 accepte opentelemetry-api 1.45.2, ce qui clôt le risque accepté
+        # CVE-2026-114603 (opentelemetry-api 1.44.0, imposée par ADOT 0.21).
         entry: >-
           bash -c 'set -o pipefail;
           for group in runtime langfuse; do
           uv export --frozen --no-default-groups --group "$group" --no-emit-project --no-hashes --format requirements-txt --quiet
-          | uvx pip-audit@2.10.1 --strict --no-deps --disable-pip --progress-spinner off --ignore-vuln CVE-2026-114603 -r /dev/stdin || exit 1;
+          | uvx pip-audit@2.10.1 --strict --no-deps --disable-pip --progress-spinner off -r /dev/stdin || exit 1;
           done'
         language: system
         files: ^(pyproject\.toml|uv\.lock)$
