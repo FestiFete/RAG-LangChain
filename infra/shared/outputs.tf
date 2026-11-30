@@ -1,11 +1,11 @@
 output "repository_url" {
-  description = "Adresse du dépôt : cible de `docker push`."
-  value       = module.registry.repository_url
+  description = "Adresse du dépôt de l'agent : cible de `docker push` (scripts/push-image.sh)."
+  value       = module.agent_registry.repository_url
 }
 
 output "contract_parameters" {
   description = "Paramètres SSM publiés pour les autres couches."
-  value       = module.registry_contract.parameter_names
+  value       = module.agent_registry_contract.parameter_names
 }
 
 output "ci_plan_role_arn" {

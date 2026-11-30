@@ -3,9 +3,9 @@
 import pytest
 from starlette.testclient import TestClient
 
-pytest.importorskip("bedrock_agentcore")  # groupe « runtime » : absent de l'image de la Lambda
+pytest.importorskip("bedrock_agentcore")  # groupe « runtime »
 
-from rag_app import handler  # noqa: E402
+from rag_app import service  # noqa: E402
 from rag_app.agent import build_agent, local_tools  # noqa: E402
 from rag_app.runtime import app  # noqa: E402
 
@@ -17,9 +17,8 @@ HEADERS = {"X-Amzn-Bedrock-AgentCore-Runtime-Request-Id": "req-1", "X-Amzn-Bedro
 @pytest.fixture
 def client(settings, monkeypatch):
     graph = build_agent(FakeChatModel(), local_tools(FakeStore({"49": [make_doc("49", 16, "1-4")]}), settings), settings)
-    monkeypatch.setattr(handler, "get_graph", lambda: graph)
-    monkeypatch.setattr(handler, "get_tracer", lambda: None)
-    monkeypatch.setattr(handler, "get_settings", lambda: settings)
+    monkeypatch.setattr(service, "get_graph", lambda: graph)
+    monkeypatch.setattr(service, "get_settings", lambda: settings)
     return TestClient(app)
 
 
@@ -46,7 +45,7 @@ def test_outage_is_503_with_retry_after_in_the_envelope(client, monkeypatch):
     def broken():
         raise ToolUnavailable("constitution___search_constitution : An internal error occurred.")
 
-    monkeypatch.setattr(handler, "get_graph", broken)
+    monkeypatch.setattr(service, "get_graph", broken)
     reply = client.post("/invocations", json={"question": "Qui vote les lois ?"}, headers=HEADERS)
     assert reply.status_code == 200
     assert reply.json()["status"] == 503 and reply.json()["retry_after"] == 30 and "error" in reply.json()

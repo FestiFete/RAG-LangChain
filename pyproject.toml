@@ -3,7 +3,7 @@ name = "rag-constitution"
 version = "0.1.0"
 description = "RAG pédagogique sur la Constitution de 1958 avec LangChain, Ollama et Chroma"
 requires-python = ">=3.13,<3.14"
-# Dépendances de PRODUCTION : uniquement ce que la Lambda importe (agent, Bedrock, S3 Vectors, configuration).
+# Dépendances de PRODUCTION : uniquement ce que l'agent importe (agent, Bedrock, S3 Vectors, configuration).
 # Tout le reste est dans des groupes, installés en local par défaut mais JAMAIS dans l'image (ADR-0045).
 dependencies = [
     "langchain-aws>=1.9.0",
@@ -19,22 +19,17 @@ local = [
     "langchain-ollama>=1.1.0",
     "pymupdf4llm>=1.28.2",
 ]
-# Scripts du laboratoire à la racine (V1 à V4, évaluations, comparaisons)
+# Scripts du laboratoire à la racine (V1 à V4, évaluations, comparaisons). LangFuse n'y sert plus qu'au
+# laboratoire (observability.py, experiment.py, upload_dataset.py) : retiré de la production (ADR-0089).
 lab = [
     "langchain-text-splitters>=1.1.3",
+    "langfuse>=5.0.1",
     "pypdf>=6.20.1",
     "python-dotenv>=1.2.4",
     "rank-bm25>=0.2.2",
 ]
 dev = [
     "pytest>=9.1.1",
-]
-# Traçage LangFuse sans contenu (ADR-0055) : l'image de l'ancienne Lambda et les scripts du laboratoire
-# (observability.py, experiment.py, upload_dataset.py). Incompatible avec le groupe « runtime » (OpenTelemetry
-# 1.45+ contre 1.44 exactement pour ADOT, ADR-0085) : jusqu'à P8.14, on le choisit explicitement, par exemple
-#   uv run --no-group runtime --group langfuse python experiment.py
-langfuse = [
-    "langfuse>=5.0.1",
 ]
 # Serveur AgentCore Runtime (/ping, /invocations) : dans l'image du Runtime seulement (Dockerfile.runtime, ADR-0079)
 runtime = [
@@ -45,8 +40,6 @@ runtime = [
 
 [tool.uv]
 default-groups = ["dev", "local", "lab", "runtime"]  # `uv sync` / `uv run` en local et en CI : tout ; les images : rien de tout ça
-# Deux environnements possibles : l'agent sur AgentCore (ADOT) OU l'ancienne Lambda (LangFuse), jamais les deux.
-conflicts = [[{ group = "runtime" }, { group = "langfuse" }]]
 
 # Le code de production est un paquet installable : src/rag_app/ (les scripts à la racine restent le laboratoire)
 [build-system]

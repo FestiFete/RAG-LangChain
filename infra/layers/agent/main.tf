@@ -114,7 +114,6 @@ module "runtime" {
     RAG_MAX_OUTPUT_TOKENS  = "800"
     RAG_MAX_QUESTION_CHARS = "500"
     RAG_MAX_GRAPH_STEPS    = "10"
-    RAG_LANGFUSE_ENABLED   = "false"
     RAG_MEMORY_ID          = aws_bedrockagentcore_memory.conversation.id
   })
 }
