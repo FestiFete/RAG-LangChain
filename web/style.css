@@ -125,3 +125,24 @@ footer summary { cursor: pointer; }
 
 /* Mémoire de la conversation (P8.7) : l'avertissement et le bouton qui l'efface */
 .conversation { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.8rem; color: var(--muted); font-size: 0.9rem; }
+
+/* Réponse : listes à puces et numérotées, sous-listes (rendu sûr, web/app.js) */
+.answer ul, .answer ol { margin: 0 0 0.7rem; padding-left: 1.4rem; }
+.answer li > ul { margin: 0.2rem 0 0; }
+
+/* Démarrage de l'assistant (~10 s au premier message) : annonce et indicateur d'attente */
+.hint { color: var(--muted); font-size: 0.9rem; margin: 0.6rem 0 0; }
+.status { display: flex; align-items: center; gap: 0.5rem; margin: 0.6rem 0 0; font-size: 0.95rem; }
+.status::before {
+  content: "";
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: none;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.status[hidden] { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .status::before { animation: none; border-color: var(--accent); } }

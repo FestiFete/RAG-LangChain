@@ -6,6 +6,10 @@ const MAX_CHARS = 500;
 const API_PATH = "/api/ask"; // même origine : CloudFront route /api/* vers le BFF, puis l'agent (P8.6c)
 const FORGET_PATH = "/api/forget"; // efface la conversation de la session (P8.7)
 const SESSION_KEY = "rag-session-id";
+// L'assistant de la session (une microVM AgentCore) s'arrête après 300 s sans message (idle_session_timeout_s) :
+// la question suivante le redémarre (~10 s). Marge de 30 s pour ne pas annoncer « rapide » à tort.
+const WARM_KEY = "rag-session-warm";
+const WARM_MS = 270_000;
 
 const form = document.getElementById("ask-form");
 const textarea = document.getElementById("question");
@@ -17,6 +21,7 @@ const sourcesBlock = document.getElementById("sources-block");
 const sourcesList = document.getElementById("sources");
 const errorBox = document.getElementById("error");
 const newConversation = document.getElementById("new-conversation");
+const statusLine = document.getElementById("status");
 
 // CloudFront signe la requête vers la Function URL (OAC) ; pour un POST, il exige l'empreinte SHA-256
 // du corps dans l'en-tête x-amz-content-sha256 : c'est le navigateur qui la calcule.
@@ -26,8 +31,8 @@ async function sha256Hex(text) {
 }
 
 // La réponse vient d'un modèle : elle n'est JAMAIS injectée comme HTML (une injection de prompt pourrait
-// y glisser un <script>). On crée des nœuds texte ; seuls **gras**, les paragraphes et les listes « - »
-// sont mis en forme.
+// y glisser un <script>). On crée des nœuds texte ; seuls **gras**, les paragraphes, les listes « - »,
+// les listes numérotées « 1. » et leurs sous-listes « - » indentées sont mis en forme.
 function appendInline(parent, text) {
   text.split(/(\*\*[^*]+\*\*)/).forEach((part) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
@@ -42,15 +47,25 @@ function appendInline(parent, text) {
 
 function renderAnswer(container, text) {
   container.replaceChildren();
-  let list = null; // liste en cours : les lignes « - » consécutives forment une seule liste
+  let list = null; // liste en cours (ul ou ol) : ses éléments peuvent être séparés par des lignes vides
+  let sublist = null; // sous-liste « - » indentée, sous le dernier élément de la liste en cours
   for (const line of text.split("\n")) {
-    const item = line.match(/^\s*[-•]\s+(.*)$/);
-    if (item) {
-      list ??= container.appendChild(document.createElement("ul"));
-      appendInline(list.appendChild(document.createElement("li")), item[1]);
-    } else {
-      list = null;
-      if (line.trim()) appendInline(container.appendChild(document.createElement("p")), line);
+    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
+    const bullet = line.match(/^(\s*)[-•]\s+(.*)$/);
+    if (bullet && bullet[1] && list) {
+      sublist ??= list.lastElementChild.appendChild(document.createElement("ul"));
+      appendInline(sublist.appendChild(document.createElement("li")), bullet[2]);
+    } else if (numbered || bullet) {
+      const tag = numbered ? "ol" : "ul";
+      if (list?.localName !== tag) {
+        list = container.appendChild(document.createElement(tag));
+        if (numbered) list.start = Number(numbered[1]); // une liste qui reprend après un paragraphe garde son numéro
+      }
+      sublist = null;
+      appendInline(list.appendChild(document.createElement("li")), numbered ? numbered[2] : bullet[2]);
+    } else if (line.trim()) {
+      list = sublist = null; // un paragraphe termine la liste
+      appendInline(container.appendChild(document.createElement("p")), line);
     }
   }
 }
@@ -94,6 +109,24 @@ function sessionId() {
     return id;
   } catch {
     return crypto.randomUUID(); // stockage indisponible (navigation privée stricte) : une session par question
+  }
+}
+
+// L'assistant de CETTE session a-t-il répondu il y a moins de WARM_MS ? Sinon, il démarre : on prévient le visiteur.
+function isWarm() {
+  try {
+    const warm = JSON.parse(sessionStorage.getItem(WARM_KEY) || "null");
+    return warm?.id === sessionId() && Date.now() < warm.until;
+  } catch {
+    return false;
+  }
+}
+
+function markWarm() {
+  try {
+    sessionStorage.setItem(WARM_KEY, JSON.stringify({ id: sessionId(), until: Date.now() + WARM_MS }));
+  } catch {
+    // stockage indisponible : chaque question est annoncée comme un démarrage, ce qui reste vrai
   }
 }
 
@@ -183,15 +216,21 @@ form.addEventListener("submit", async (event) => {
   }
   submit.disabled = true;
   submit.textContent = "Recherche…";
+  statusLine.textContent = isWarm()
+    ? "Recherche dans la Constitution…"
+    : "Démarrage de l'assistant : une dizaine de secondes pour ce premier message…";
+  statusLine.hidden = false;
   result.hidden = true;
   try {
     const data = await ask(question);
+    markWarm();
     renderAnswer(answerBox, data.answer);
     renderSources(data.sources || []);
     result.hidden = false;
   } catch (error) {
     showError(error instanceof TypeError ? "Connexion impossible. Vérifiez votre réseau." : error.message);
   } finally {
+    statusLine.hidden = true;
     submit.disabled = false;
     submit.textContent = "Demander";
   }
