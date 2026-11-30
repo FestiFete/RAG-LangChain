@@ -28,6 +28,7 @@
 
 | Name | Type |
 | ---- | ---- |
+| [aws_bedrock_inference_profile.embedding](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrock_inference_profile) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 
 ## Inputs

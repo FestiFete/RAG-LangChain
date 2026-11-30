@@ -59,9 +59,9 @@ variable "vector_index_arn" {
   type        = string
 }
 
-variable "embedding_inference_profile_arn" {
-  description = "Profil d'inférence du modèle d'embedding (eu.…)."
-  type        = string
+variable "embedding_inference_profile_arns" {
+  description = "Profils d'inférence du modèle d'embedding : le profil d'application étiqueté et le profil système eu.… qu'il enveloppe."
+  type        = list(string)
 }
 
 variable "embedding_foundation_model_arn" {

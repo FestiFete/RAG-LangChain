@@ -44,8 +44,23 @@ data "aws_ecr_image" "agent" {
   image_tag       = var.image_tag
 }
 
+# --- Profil d'inférence d'APPLICATION (C1b, ADR-0094) ----------------------------------------------------------
+# Il enveloppe le profil système eu.* (même modèle, mêmes régions européennes) et porte les étiquettes de la couche
+# (Project, Environment, Component) : sans lui, le coût de la génération n'aurait aucune étiquette, et échapperait au
+# moniteur d'anomalies du projet (ADR-0093).
+resource "aws_bedrock_inference_profile" "llm" {
+  name        = "${local.prefix}-llm"
+  description = "Génération de l'agent (${var.environment}), étiquetée pour la facturation"
+
+  model_source {
+    copy_from = local.system_profile_arn
+  }
+}
+
 locals {
-  inference_profile_arns = ["arn:aws:bedrock:${var.region}:${local.account_id}:inference-profile/${var.llm_model}"]
+  system_profile_arn = "arn:aws:bedrock:${var.region}:${local.account_id}:inference-profile/${var.llm_model}"
+  # Les deux profils : Bedrock contrôle le profil d'application, et peut-être aussi le profil système qu'il enveloppe.
+  inference_profile_arns = [aws_bedrock_inference_profile.llm.arn, local.system_profile_arn]
   # Région « eu-* » : l'IAM elle-même interdit qu'un appel soit servi hors d'Europe (ADR-0030).
   foundation_model_arns = ["arn:aws:bedrock:eu-*::foundation-model/${trimprefix(var.llm_model, "eu.")}"]
 }
@@ -109,7 +124,8 @@ module "runtime" {
   # Plus les réglages des traces (ADOT, P8.8, ADR-0085).
   environment_variables = merge(local.tracing, {
     RAG_MODEL_PROVIDER     = "bedrock"
-    RAG_LLM_MODEL          = var.llm_model
+    RAG_LLM_MODEL          = aws_bedrock_inference_profile.llm.arn # étiqueté (ADR-0094)
+    RAG_LLM_BASE_MODEL     = var.llm_model                         # le modèle qu'il enveloppe
     RAG_AWS_REGION         = var.region
     RAG_TOOLS_SOURCE       = "gateway"
     RAG_GATEWAY_URL        = module.gateway.values["gateway-url"]

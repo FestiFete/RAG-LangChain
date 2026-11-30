@@ -75,7 +75,7 @@ data "aws_iam_policy_document" "permissions" {
   statement {
     sid       = "EmbedViaInferenceProfile"
     actions   = ["bedrock:InvokeModel"]
-    resources = [var.embedding_inference_profile_arn]
+    resources = var.embedding_inference_profile_arns
   }
 
   # … qui route vers le modèle dans une région du profil : droit sur le modèle UNIQUEMENT par ce profil.
@@ -87,7 +87,7 @@ data "aws_iam_policy_document" "permissions" {
     condition {
       test     = "StringLike"
       variable = "bedrock:InferenceProfileArn"
-      values   = [var.embedding_inference_profile_arn]
+      values   = var.embedding_inference_profile_arns
     }
   }
 }

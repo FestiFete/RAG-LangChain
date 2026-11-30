@@ -38,7 +38,7 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_embedding_foundation_model_arn"></a> [embedding\_foundation\_model\_arn](#input\_embedding\_foundation\_model\_arn) | Modèle de fondation derrière le profil (ARN avec région eu-*). | `string` | n/a | yes |
-| <a name="input_embedding_inference_profile_arn"></a> [embedding\_inference\_profile\_arn](#input\_embedding\_inference\_profile\_arn) | Profil d'inférence du modèle d'embedding (eu.…). | `string` | n/a | yes |
+| <a name="input_embedding_inference_profile_arns"></a> [embedding\_inference\_profile\_arns](#input\_embedding\_inference\_profile\_arns) | Profils d'inférence du modèle d'embedding : le profil d'application étiqueté et le profil système eu.… qu'il enveloppe. | `list(string)` | n/a | yes |
 | <a name="input_environment_variables"></a> [environment\_variables](#input\_environment\_variables) | Configuration de la fonction (sans secret). | `map(string)` | `{}` | no |
 | <a name="input_function_name"></a> [function\_name](#input\_function\_name) | Nom de la fonction Lambda (aussi nom du rôle IAM et du groupe de journaux). | `string` | n/a | yes |
 | <a name="input_log_retention_days"></a> [log\_retention\_days](#input\_log\_retention\_days) | Conservation des journaux, en jours. | `number` | `14` | no |
