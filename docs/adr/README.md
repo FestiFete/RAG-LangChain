@@ -40,12 +40,12 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0032](0032-nom-de-domaine-adresse-cloudfront-par-defaut.md) | Nom de domaine : adresse CloudFront par défaut | Accepté | Production |
 | [ADR-0033](0033-version-deployee-agent-a-outils-sur-le-decoupage-par-article.md) | Version déployée : agent à outils sur le découpage par article | Accepté (à confirmer avec Bedrock) | Production |
 | [ADR-0034](0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md) | Abstraction du fournisseur de modèles (Ollama ou Bedrock) | Accepté | Production |
-| [ADR-0035](0035-serveur-mcp-aws-manage-en-lecture-seule-point-d-acces-ue.md) | Serveur MCP AWS managé, en lecture seule, point d'accès UE | Accepté | Production (P0) |
+| [ADR-0035](0035-serveur-mcp-aws-manage-en-lecture-seule-point-d-acces-ue.md) | Serveur MCP AWS managé, en lecture seule, point d'accès UE | Accepté, modifié par ADR-0091 | Production (P0) |
 | [ADR-0036](0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md) | Code de production dans un paquet `src/rag_app`, à côté du laboratoire | Accepté | Production (P1) |
 | [ADR-0037](0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md) | Embeddings de production : Cohere Embed v4 via profil `eu.` | Accepté (précise ADR-0022) | Production (P1.2) |
 | [ADR-0038](0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md) | Modèle de génération : Claude Haiku 4.5 via profil `eu.` | Accepté (précise ADR-0022, ADR-0033) | Production (P1.3) |
 | [ADR-0039](0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md) | Point d'entrée Lambda : gestionnaire simple, sans streaming | Accepté | Production (P1.4) |
-| [ADR-0040](0040-outillage-iac-pre-commit-tflint-checkov-gitleaks-et-mcp-terraform-hashicorp.md) | Outillage IaC : pre-commit, tflint, checkov, gitleaks et MCP Terraform de HashiCorp | Accepté | Production (P2.1) |
+| [ADR-0040](0040-outillage-iac-pre-commit-tflint-checkov-gitleaks-et-mcp-terraform-hashicorp.md) | Outillage IaC : pre-commit, tflint, checkov, gitleaks et MCP Terraform de HashiCorp | Accepté, modifié par ADR-0091 | Production (P2.1) |
 | [ADR-0041](0041-etat-terraform-bucket-s3-amorce-sse-s3-verrouillage-natif.md) | État Terraform : bucket S3 amorcé, SSE-S3, verrouillage natif | Accepté | Production (P2.2) |
 | [ADR-0042](0042-acces-s3-vectors-identifiants-deterministes-et-sur-echantillonnage.md) | Accès à S3 Vectors : identifiants déterministes et sur-échantillonnage | Accepté | Production (P2.4) |
 | [ADR-0043](0043-quota-lambda-retour-a-la-valeur-par-defaut-et-reservation-differee.md) | Quota Lambda : retour à la valeur par défaut par ticket, réservation différée | Accepté (précise ADR-0026) | Production (P3.1) |
@@ -96,3 +96,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0088](0088-couche-absente-image-et-coupe-circuit-sans-role.md) | Couche absente : aussi quand l'image ou les rôles à protéger manquent | Accepté (précise ADR-0071) | Reconstruction (A1) |
 | [ADR-0089](0089-retrait-de-l-ancienne-lambda-et-de-langfuse-en-production.md) | Retrait de l'ancienne Lambda d'agent et de LangFuse en production | Accepté (remplace ADR-0024 pour l'agent, ADR-0055) | Reconstruction (A2) |
 | [ADR-0090](0090-cycle-de-vie-agentcore-et-gains-rapides-de-l-audit.md) | Cycle de vie compatible AgentCore, et quatre gains rapides de l'audit | Accepté (précise ADR-0068, ADR-0069, ADR-0085, ADR-0087) | Reconstruction (A3) |
+| [ADR-0091](0091-serveurs-mcp-a-jour-et-documentation-langchain.md) | Serveurs MCP à jour (proxy AWS 2.0.0, Terraform 1.4.1) et documentation LangChain en MCP | Accepté (modifie ADR-0035, ADR-0040) | Reconstruction |

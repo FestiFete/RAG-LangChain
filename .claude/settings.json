@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "deny": ["mcp__langchain-docs__submit_feedback"]
+  }
+}
