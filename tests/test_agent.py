@@ -1,9 +1,8 @@
 import pytest
-
-from rag_app.agent import REFUSAL, ask, build_agent, first_tool_call, is_refusal, validate_question
-from rag_app.errors import BadRequest
-
 from conftest import FakeChatModel, FakeStore, make_doc
+
+from rag_app.agent import REFUSAL, ask, build_agent, first_tool_call, is_refusal, local_tools, validate_question
+from rag_app.errors import BadRequest
 
 
 @pytest.mark.parametrize("question, tool, args", [
@@ -29,7 +28,7 @@ def test_question_limits(settings):
 
 def test_agent_end_to_end_with_fakes(settings):
     store = FakeStore({"49": [make_doc("49", 16, "1-4", "[alinéa 3] Le Premier ministre peut…")]})
-    graph = build_agent(FakeChatModel(), store, settings)
+    graph = build_agent(FakeChatModel(), local_tools(store, settings), settings)
     result = ask(graph, "Que dit le 49.3 ?", settings)
     assert store.calls == [("get_article", "49")]          # premier appel imposé : le bon outil
     assert [d.metadata["article"] for d in result.documents] == ["49"]
@@ -43,7 +42,7 @@ def test_agent_end_to_end_with_fakes(settings):
 ])
 def test_refusal_is_normalized_and_has_no_sources(settings, reply):
     store = FakeStore({"67": [make_doc("67", 20, "1-3")]})
-    graph = build_agent(FakeChatModel(reply=reply), store, settings)
+    graph = build_agent(FakeChatModel(reply=reply), local_tools(store, settings), settings)
     result = ask(graph, "Quelle est la recette de la tarte tatin ?", settings)
     assert store.calls  # les outils ont bien été consultés…
     assert result.refused and result.answer == REFUSAL
@@ -53,7 +52,7 @@ def test_refusal_is_normalized_and_has_no_sources(settings, reply):
 def test_refusal_followed_by_sourced_correction_is_kept(settings):
     """Question piège (« pourquoi sept ans ? ») : la correction sourcée qui suit le refus est utile."""
     reply = REFUSAL + "\n\nLe Président est élu pour **cinq ans** (article 6), non sept ans."
-    graph = build_agent(FakeChatModel(reply=reply), FakeStore({"6": [make_doc("6", 3, "1-2")]}), settings)
+    graph = build_agent(FakeChatModel(reply=reply), local_tools(FakeStore({"6": [make_doc("6", 3, "1-2")]}), settings), settings)
     result = ask(graph, "Pourquoi le mandat du Président est-il de sept ans ?", settings)
     assert not result.refused and result.answer == reply and result.documents
 
@@ -71,6 +70,23 @@ def test_is_refusal(text, expected):
 
 def test_answer_mentioning_refusal_later_is_kept(settings):
     reply = "Le Parlement autorise la guerre (page 12). " + REFUSAL
-    graph = build_agent(FakeChatModel(reply=reply), FakeStore({"35": [make_doc("35", 12, "1-4")]}), settings)
+    graph = build_agent(FakeChatModel(reply=reply), local_tools(FakeStore({"35": [make_doc("35", 12, "1-4")]}), settings), settings)
     result = ask(graph, "Qui déclare la guerre ?", settings)
     assert not result.refused and result.answer == reply and result.documents
+
+
+def test_parallel_tool_calls_are_capped(settings):
+    """PERF-F9 : ToolNode exécute en parallèle les appels d'un même tour ; ask() les borne au plafond configuré."""
+    from langchain_core.messages import AIMessage
+
+    from rag_app.agent import ask
+
+    seen = {}
+
+    class Graph:
+        def invoke(self, state, config):
+            seen.update(config)
+            return {"messages": [*state["messages"], AIMessage(content="Réponse (page 16).")]}
+
+    ask(Graph(), "Que dit l'article 49 ?", settings)
+    assert seen["max_concurrency"] == settings.max_tool_concurrency == 2

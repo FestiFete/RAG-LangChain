@@ -16,14 +16,13 @@ import re
 import sys
 from typing import Literal, TypedDict
 
+from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
-
-from langchain_chroma import Chroma
 
 from config import AGENTIC_COLLECTION, CHROMA_DIR, K_AGENTIC, LLM_MODEL, MAX_REWRITES
 from grader import is_relevant
@@ -92,7 +91,7 @@ def lookup_article(state: AgenticState) -> dict:
         where={"$and": [{"article": number}, {"texte": "Constitution de 1958"}]},  # pas la Charte !
         include=["documents", "metadatas"],
     )
-    docs = [Document(page_content=t, metadata=m) for t, m in zip(found["documents"], found["metadatas"])]
+    docs = [Document(page_content=t, metadata=m) for t, m in zip(found["documents"], found["metadatas"], strict=True)]
     # un article long est découpé en plusieurs chunks : on les remet dans l'ordre des alinéas
     return {"documents": sorted(docs, key=lambda d: int(d.metadata["alineas"].split("-")[0]))}
 

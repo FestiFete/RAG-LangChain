@@ -1,5 +1,6 @@
 # Module « budget-guard » : budget mensuel du compte et COUPE-CIRCUIT budgétaire (ADR-0026 couche 6, ADR-0054).
-# Au-delà du seuil, AWS Budgets attache automatiquement une politique qui interdit Bedrock aux rôles protégés :
+# Au-delà du seuil, AWS Budgets attache automatiquement une politique qui interdit Bedrock (et l'appel du Runtime
+# AgentCore) aux rôles protégés :
 # la dépense s'arrête même si toutes les autres protections ont cédé.
 
 data "aws_caller_identity" "current" {}
@@ -22,14 +23,24 @@ data "aws_iam_policy_document" "deny_bedrock" {
       "bedrock:InvokeModelWithResponseStream",
       "bedrock:Converse",
       "bedrock:ConverseStream",
+      "bedrock:ApplyGuardrail", # le filtre de la question (BFF, C2, ADR-0096) : facturé à chaque appel
     ]
+    resources = ["*"]
+  }
+
+  # L'appelant du Runtime (le BFF) est coupé aussi (C1, ADR-0093) : sans lui, l'agent n'est plus invoqué, et le Runtime
+  # (vCPU, mémoire) ni la mémoire de conversation ne coûtent plus rien. Le visiteur reçoit un 503 propre du BFF.
+  statement {
+    sid       = "BudgetCircuitBreakerDenyAgentRuntime"
+    effect    = "Deny"
+    actions   = ["bedrock-agentcore:InvokeAgentRuntime"]
     resources = ["*"]
   }
 }
 
 resource "aws_iam_policy" "deny_bedrock" {
   name        = "${var.name}-deny-bedrock"
-  description = "Coupe-circuit budgétaire : interdit Bedrock (attachée par AWS Budgets au-delà du seuil)"
+  description = "Coupe-circuit budgétaire : interdit Bedrock (attachée par AWS Budgets au-delà du seuil)" # changer la description remplacerait la politique
   policy      = data.aws_iam_policy_document.deny_bedrock.json
 }
 

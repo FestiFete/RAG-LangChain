@@ -47,7 +47,7 @@ def tokenize(text: str) -> list[str]:
 
 
 _data = vector_store.get(include=["documents", "metadatas"])
-CHUNKS = [Document(page_content=t, metadata=m) for t, m in zip(_data["documents"], _data["metadatas"])]
+CHUNKS = [Document(page_content=t, metadata=m) for t, m in zip(_data["documents"], _data["metadatas"], strict=True)]
 bm25 = BM25Okapi([tokenize(chunk.page_content) for chunk in CHUNKS])
 
 

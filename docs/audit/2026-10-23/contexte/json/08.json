@@ -1,0 +1,559 @@
+{
+  "pillar": "terraform",
+  "title": "Terraform (structure et bonnes pratiques)",
+  "applicable": true,
+  "status": "ok",
+  "score": 87,
+  "maturity": 4,
+  "coverage": 0.95,
+  "confidence": "high",
+  "previous_score": 85,
+  "criteria": [
+    {
+      "id": "TF-01",
+      "statement": "Organisation standard des modules, modules composables",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf",
+        "infra/envs/dev/agent/main.tf:5-15",
+        "infra/layers/agent/main.tf:13-38"
+      ],
+      "notes": "Modèle module de couche (ADR-0063) : racines d'identité seule, couches et 14 modules au format standard avec README terraform-docs."
+    },
+    {
+      "id": "TF-02",
+      "statement": "État distant verrouillé, jamais commité, segmenté",
+      "verdict": "Met",
+      "weight": 2.0,
+      "evidence": [
+        "infra/envs/dev/agent/backend.tf:3-9",
+        "infra/bootstrap/main.tf:20-101",
+        ".gitignore:25-29",
+        "scripts/check_layer_identity.py:39-42"
+      ],
+      "notes": "use_lockfile + encrypt partout ; une clé par couche vérifiée. Contenu sensible de l'état traité en TF-05."
+    },
+    {
+      "id": "TF-03",
+      "statement": "Versions Terraform et fournisseurs contraintes ; verrous commités",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/envs/dev/agent/versions.tf:3-14",
+        "infra/modules/agent-runtime/versions.tf:3-14",
+        "infra/envs/dev/agent/.terraform.lock.hcl:30-36",
+        ".github/workflows/pull-request.yml:20"
+      ],
+      "notes": "time ~> 0.14 et archive ~> 2.8 ajoutés proprement ; lacune Dependabot pour account : TF-F15."
+    },
+    {
+      "id": "TF-04",
+      "statement": "Variables typées, décrites, validées ; défauts sains ; aucune inutilisée",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/app/variables.tf:7-15",
+        "infra/modules/agent-runtime/variables.tf:5-94",
+        "infra/modules/agent-runtime/variables.tf:103-107",
+        "infra/modules/agent-runtime/variables.tf:58-68"
+      ],
+      "notes": "235/235 typées et décrites ; environment corrigé ; log_retention_days, idle_session_timeout_s, max_lifetime_s, endpoint_version non validés."
+    },
+    {
+      "id": "TF-05",
+      "statement": "Sorties documentées ; secrets sensitive ; aucun secret dans l'état",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/observability/variables.tf:6-10",
+        "infra/account/main.tf:14-17"
+      ],
+      "notes": "129/129 sorties décrites ; mais SecureString LangFuse déchiffrés dans l'état d'account (TF-F10)."
+    },
+    {
+      "id": "TF-06",
+      "statement": "terraform fmt propre et validate réussi",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "terraform fmt -check -recursive infra (exit 0)",
+        "terraform validate (Success! sur les répertoires initialisés)",
+        "docs/audit/2026-10-23/contexte/tflint.txt"
+      ],
+      "notes": "infra/layers/edge validé via ses racines ; infra/envs/prod/observability : cache .terraform local périmé, pas un défaut de code."
+    },
+    {
+      "id": "TF-07",
+      "statement": "Pas d'ID de compte, de région ni d'ARN en dur",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/layers/agent/main.tf:5-10",
+        "infra/modules/agent-runtime/main.tf:12-16",
+        "infra/layers/agent/main.tf:48-50",
+        "infra/modules/agent-runtime/main.tf:18"
+      ],
+      "notes": "Compte et région lus par sources de données ; partition arn:aws en dur étendue aux modules AgentCore (TF-F7)."
+    },
+    {
+      "id": "TF-08",
+      "statement": "DRY via modules et for_each ; aucune ressource non gérée évitable",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/data/main.tf:5-10",
+        "infra/account/main.tf:308-325",
+        "infra/modules/agent-runtime/main.tf:219-223"
+      ],
+      "notes": "Racines minces ; ressources hors état inévitables et documentées (groupes AgentCore, aws/spans, paramètres SSM manuels)."
+    },
+    {
+      "id": "TF-09",
+      "statement": "count/for_each bien employés ; pas d'adressage fragile",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/layers/edge/outputs.tf:18",
+        "infra/layers/observability/main.tf:54",
+        "infra/layers/gateway/main.tf:117",
+        "infra/modules/container-registry/moved.tf:2-5"
+      ],
+      "notes": "Bascules 0/1 lues avec one()/try() ; moved vers [0] lors du passage à count."
+    },
+    {
+      "id": "TF-10",
+      "statement": "Dépendances explicites ; pas de bug d'ordre caché",
+      "verdict": "Partial",
+      "weight": 0.5,
+      "evidence": [
+        "infra/modules/agentcore-gateway/main.tf:85-92",
+        "infra/modules/agent-runtime/main.tf:179",
+        "infra/account/main.tf:14-25"
+      ],
+      "notes": "time_sleep et depends_on motivés ; dépendances d'ordre entre couches invisibles (TF-F11, TF-F6, TF-F13)."
+    },
+    {
+      "id": "TF-11",
+      "statement": "lifecycle/prevent_destroy délibérés sur ressources critiques",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/bootstrap/main.tf:20-22",
+        "infra/modules/vector-store/main.tf:30-32",
+        "infra/modules/container-registry/main.tf:24-26",
+        "infra/account/main.tf:179"
+      ],
+      "notes": "Index et dépôts ECR désormais protégés ; outillage de destruction à mettre à jour (TF-F14)."
+    },
+    {
+      "id": "TF-12",
+      "statement": "Étiquetage default_tags ; nommage cohérent",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/agent/providers.tf:4-12",
+        "infra/envs/dev/edge/providers.tf:16-29",
+        "infra/account/providers.tf:4-12"
+      ],
+      "notes": "default_tags avec Component dans chaque fournisseur."
+    },
+    {
+      "id": "TF-13",
+      "statement": "Rôles assumés au moindre privilège ; pas d'identifiants long terme",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/agent/providers.tf:1-2",
+        "infra/modules/github-oidc/main.tf:13-54",
+        "infra/modules/github-oidc/main.tf:56-139"
+      ],
+      "notes": "OIDC à sujet immuable ; largeur des droits renvoyée à Sécurité (02)."
+    },
+    {
+      "id": "TF-14",
+      "statement": "Contrôles CI de l'IaC",
+      "verdict": "Met",
+      "weight": 0.5,
+      "evidence": [
+        ".pre-commit-config.yaml:23-54",
+        ".github/workflows/pull-request.yml:54-57",
+        ".github/workflows/pull-request.yml:63-106"
+      ],
+      "notes": "pre-commit complet + 14 plans OIDC ; lacunes bootstrap et dérive en TF-F8."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Modèle module de couche appliqué partout : racines réduites à l'identité et aux valeurs",
+      "evidence": [
+        "infra/envs/dev/agent/main.tf:5-15",
+        "infra/envs/prod/app/terraform.tfvars:1-9"
+      ]
+    },
+    {
+      "text": "Identité des couches (clé d'état, environment, absence d'import) vérifiée en pre-commit et en CI",
+      "evidence": [
+        "scripts/check_layer_identity.py:35-64",
+        ".pre-commit-config.yaml:46-54"
+      ]
+    },
+    {
+      "text": "Migrations d'état sans recréation par blocs moved commentés",
+      "evidence": [
+        "infra/envs/dev/edge/moved.tf:4-22",
+        "infra/modules/container-registry/moved.tf:2-5"
+      ]
+    },
+    {
+      "text": "Cohérence différée d'IAM traitée par time_sleep à déclencheurs (rôle et politique) dont dépendent Gateway, cible et Runtime",
+      "evidence": [
+        "infra/modules/agentcore-gateway/main.tf:81-92",
+        "infra/modules/agent-runtime/main.tf:140-148"
+      ]
+    },
+    {
+      "text": "prevent_destroy sur l'état, l'index S3 Vectors et les dépôts ECR",
+      "evidence": [
+        "infra/bootstrap/main.tf:20-22",
+        "infra/modules/vector-store/main.tf:30-32",
+        "infra/modules/container-registry/main.tf:24-26"
+      ]
+    },
+    {
+      "text": "Bloc check pour un invariant inter-couches (coupe-circuit)",
+      "evidence": [
+        "infra/account/main.tf:27-36"
+      ]
+    },
+    {
+      "text": "Itération idiomatique : sélecteurs CloudTrail dynamiques, politiques Cedar par for_each + templatefile, schémas d'outils à source unique",
+      "evidence": [
+        "infra/account/main.tf:308-325",
+        "infra/layers/gateway/main.tf:116-133",
+        "infra/layers/gateway/main.tf:44"
+      ]
+    },
+    {
+      "text": "Entrées des modules AgentCore validées (empreinte sha256, nom, appelants, mode Cedar, délai BFF)",
+      "evidence": [
+        "infra/modules/agent-runtime/variables.tf:26-29",
+        "infra/modules/agent-runtime/variables.tf:91-94",
+        "infra/modules/bff/variables.tf:39-42"
+      ]
+    },
+    {
+      "text": "Fournisseurs time et archive contraints, verrous 3 plateformes",
+      "evidence": [
+        "infra/envs/dev/agent/versions.tf:10-13",
+        "infra/envs/dev/agent/.terraform.lock.hcl:30-36"
+      ]
+    },
+    {
+      "text": "Outils propres : fmt 0, validate OK, tflint vide, checkov 527/0 (108 exceptions motivées), terraform-docs à jour, 129/129 sorties et 235/235 variables décrites",
+      "evidence": [
+        "docs/audit/2026-10-23/contexte/checkov-summary.txt",
+        "docs/audit/2026-10-23/contexte/tflint.txt"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "TF-F10",
+      "title": "Secrets LangFuse déchiffrés et écrits dans l'état de la couche account",
+      "severity": "High",
+      "evidence": [
+        "infra/account/main.tf:14-17",
+        "infra/layers/app/main.tf:53-58",
+        "infra/bootstrap/main.tf:17",
+        "infra/modules/github-oidc/main.tf:64-79",
+        ".github/workflows/pull-request.yml:74",
+        "registry hashicorp/aws data-source aws_ssm_parameters_by_path (with_decryption défaut true)"
+      ],
+      "impact": "Les SecureString sous /rag (clés LangFuse) sont stockés en clair dans account/terraform.tfstate, lisible par le rôle de plan des PR (ReadOnlyAccess) ; l'hypothèse « aucun secret dans l'état » (SSE-S3, exception CKV_AWS_145) tombe.",
+      "recommendation": "with_decryption = false (ou lecture restreinte aux contrats), réappliquer account, faire tourner ou supprimer les clés LangFuse, purger les anciennes versions de l'état, ajouter un garde-fou automatique.",
+      "alternative": {
+        "summary": "Sortir les secrets de la hiérarchie des contrats (/rag-secrets/... ou Secrets Manager)",
+        "pros": [
+          "Séparation structurelle",
+          "Simplifie les refus SSM"
+        ],
+        "cons": [
+          "Renommage dans layers/app, scripts et limite pour un composant retiré à P8.14"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "security +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "security"
+      ]
+    },
+    {
+      "id": "TF-F11",
+      "title": "Rôles protégés par le coupe-circuit figés au dernier apply manuel de la couche account",
+      "severity": "Medium",
+      "evidence": [
+        "infra/account/main.tf:14-36",
+        "infra/modules/budget-guard/main.tf:130-135",
+        "infra/shared/main.tf:82-96",
+        "scripts/env.sh:11-12",
+        "scripts/everything.sh:205-206",
+        "infra/account/variables.tf:13-22"
+      ],
+      "impact": "Un nouveau rôle autorisé à Bedrock par la limite (motifs) peut dépenser avant d'être protégé, jusqu'à la réapplication manuelle d'account ; le check ne le voit pas et avertit en permanence tant que prod est vide.",
+      "recommendation": "Check renforcé (data aws_iam_roles sur les motifs, tous dans protected_roles), environments aligné sur les environnements déployés, plan d'account en fin d'env.sh up et dans la dérive planifiée.",
+      "alternative": {
+        "summary": "Politique de refus gérée attachée par chaque couche à son rôle à la création",
+        "pros": [
+          "Protection née avec le rôle"
+        ],
+        "cons": [
+          "Refonte de budget-guard ; APPLY_IAM_POLICY ne cible pas de motifs"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "cost-optimization +",
+          "security +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "cost-optimization",
+        "security"
+      ]
+    },
+    {
+      "id": "TF-F12",
+      "title": "Conservation des journaux du Runtime par terraform_data + local-exec : effet de bord hors du plan",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:219-241",
+        "infra/modules/agent-runtime/variables.tf:103-107"
+      ],
+      "impact": "Dépend de l'AWS CLI et des identifiants ambiants ; invisible au plan et à la dérive ; valeur invalide détectée seulement à l'apply ; groupes orphelins au destroy.",
+      "recommendation": "Valider log_retention_days, documenter la dépendance, supprimer les groupes dans env.sh down, vérifier la conservation dans la dérive planifiée.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "TF-F13",
+      "title": "Noms de rôles réservés d'une couche à l'autre, sans vérification croisée",
+      "severity": "Low",
+      "evidence": [
+        "infra/layers/gateway/main.tf:9-12",
+        "infra/layers/agent/main.tf:91",
+        "infra/layers/agent/main.tf:103",
+        "infra/layers/bff/main.tf:27-28",
+        "infra/account/main.tf:166-174",
+        "infra/shared/main.tf:9-13"
+      ],
+      "impact": "La convention <prefix>-runtime / <prefix>-bff est écrite dans 5 fichiers ; une divergence donne un Deny à l'invocation ou une piste CloudTrail qui enregistre le contenu du chemin normal.",
+      "recommendation": "Module naming partagé ou contrôle de cohérence dans check_layer_identity.py.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "TF-F14",
+      "title": "Destruction et reconstruction intégrales non mises à jour pour le dépôt ECR rag-agent",
+      "severity": "Low",
+      "evidence": [
+        "scripts/everything.sh:125-132",
+        "scripts/everything.sh:188-198",
+        "infra/shared/main.tf:28-33",
+        "infra/modules/container-registry/main.tf:24-26",
+        "infra/layers/agent/main.tf:42-45"
+      ],
+      "impact": "everything.sh down bute sur prevent_destroy de agent_registry après avoir détruit le reste ; up échoue au plan agent (image absente).",
+      "recommendation": "Traiter les deux dépôts et reconstruire l'image du Runtime (Dockerfile.runtime) ; à intégrer à P8.14.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "TF-F15",
+      "title": "Dependabot ignore la racine account et les couches",
+      "severity": "Low",
+      "evidence": [
+        ".github/dependabot.yml:44-46",
+        "infra/account/.terraform.lock.hcl:4-6"
+      ],
+      "impact": "account restera sur l'ancienne version du fournisseur à la prochaine montée, contrairement à la règle « même version partout ».",
+      "recommendation": "Ajouter /infra/account (et /infra/layers/* si leurs verrous sont gardés).",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "TF-F6",
+      "title": "Couplage implicite entre couches : délais, permission Lambda et choix de la fonction servie",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/frontend/main.tf:170",
+        "infra/modules/bff/variables.tf:34-43",
+        "infra/layers/observability/main.tf:46-58",
+        "infra/modules/frontend/main.tf:219-237",
+        "infra/envs/dev/edge/terraform.tfvars:5",
+        "infra/envs/dev/observability/terraform.tfvars:5"
+      ],
+      "impact": "Délai CloudFront figé à 30 s face à un BFF réglable jusqu'à 60 s ; alarme de latence au mauvais seuil ; api_component à garder identique dans deux couches.",
+      "recommendation": "Publier timeout (contrats bff/api) et api-component (contrat edge) et les consommer dans edge et observability.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "TF-F7",
+      "title": "Partition aws écrite en dur",
+      "severity": "Low",
+      "evidence": [
+        "infra/layers/agent/main.tf:48-50",
+        "infra/layers/gateway/main.tf:12",
+        "infra/modules/agent-runtime/main.tf:18",
+        "infra/modules/agentcore-gateway/main.tf:38",
+        "infra/shared/main.tf:22",
+        "infra/account/main.tf:106-107"
+      ],
+      "impact": "Convention incohérente avec github-oidc ; ARN reconstruits à la main.",
+      "recommendation": "data aws_partition dans les modules ; validations ^arn:aws[a-z-]*:.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "TF-F8",
+      "title": "Couverture CI incomplète : bootstrap jamais planifié, pas de détection de dérive",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/pull-request.yml:74"
+      ],
+      "impact": "Dérive invisible sur les 6 couches appliquées à la main et sur bootstrap ; effets de bord hors plan non contrôlés.",
+      "recommendation": "Ajouter bootstrap à la matrice et un plan hebdomadaire -detailed-exitcode sur toutes les couches.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "TF-F9",
+      "title": "Fichiers de verrouillage commités dans les modules et les couches",
+      "severity": "Info",
+      "evidence": [
+        "infra/layers/agent/.terraform.lock.hcl",
+        ".github/dependabot.yml:46"
+      ],
+      "impact": "Aucun effet sur le comportement ; 22 artefacts trompeurs, ceux des couches hors Dependabot.",
+      "recommendation": "Les ignorer dans .gitignore et retirer /infra/modules/* de Dependabot, ou documenter le choix.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "with_decryption = false sur les contrats d'account, rotation/suppression des clés LangFuse, purge des versions de l'état, garde-fou (TF-F10)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "Check d'account renforcé et plan d'account en fin d'env.sh up (TF-F11)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Plan hebdomadaire de dérive sur toutes les couches, bootstrap compris (TF-F8, TF-F12)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "everything.sh : dépôt rag-agent et image du Runtime (TF-F14)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Dependabot : /infra/account ; sort des verrous des modules et couches (TF-F15, TF-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Publier timeout et api-component dans les contrats et les consommer (TF-F6)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Module naming ou contrôle de cohérence des noms de rôles réservés (TF-F13)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Validations numériques et aws_partition (TF-04, TF-F7, TF-F12)",
+      "effort": "S"
+    }
+  ],
+  "differential": [
+    {
+      "id": "TF-F1",
+      "severity": "Medium",
+      "title": "Identité de l'environnement et clé d'état écrites en dur dans chaque couche dev",
+      "status": "Corrigé",
+      "evidence": "infra/envs/dev/app/variables.tf:7-15 ; infra/envs/dev/app/terraform.tfvars:2 ; scripts/check_layer_identity.py:30-64 ; .pre-commit-config.yaml:46-54"
+    },
+    {
+      "id": "TF-F2",
+      "severity": "Medium",
+      "title": "Bloc import conservé avec l'ARN dev en dur",
+      "status": "Corrigé",
+      "evidence": "infra/envs/dev/edge/imports.tf supprimé ; scripts/check_layer_identity.py:60-62"
+    },
+    {
+      "id": "TF-F3",
+      "severity": "Medium",
+      "title": "Racines épaisses : invariants et code standard à recopier pour prod",
+      "status": "Corrigé",
+      "evidence": "infra/envs/dev/app/main.tf:5-13 ; infra/layers/data/main.tf:8-17 ; reste RAG_MAX_* en double infra/layers/app/main.tf:96-98 et infra/layers/agent/main.tf:114-116 (retiré à P8.14)"
+    },
+    {
+      "id": "TF-F4",
+      "severity": "Low",
+      "title": "Ressources de portée compte dans une couche d'environnement",
+      "status": "Corrigé",
+      "evidence": "infra/account/main.tf:78-87 ; infra/layers/observability/main.tf:60-61 ; infra/shared/main.tf:157"
+    },
+    {
+      "id": "TF-F5",
+      "severity": "Low",
+      "title": "prevent_destroy limité au bucket d'état",
+      "status": "Corrigé",
+      "evidence": "infra/modules/vector-store/main.tf:30-32 ; infra/modules/container-registry/main.tf:24-26"
+    },
+    {
+      "id": "TF-F6",
+      "severity": "Low",
+      "title": "Couplage implicite entre couches : délais et permission Lambda",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/frontend/main.tf:170 ; infra/modules/bff/variables.tf:34-43 ; infra/layers/observability/main.tf:46-58 ; infra/modules/frontend/main.tf:219-237"
+    },
+    {
+      "id": "TF-F7",
+      "severity": "Low",
+      "title": "Partition aws écrite en dur",
+      "status": "Toujours ouvert",
+      "evidence": "infra/layers/agent/main.tf:48-50 ; infra/modules/agent-runtime/main.tf:18 ; infra/modules/agentcore-gateway/main.tf:38 ; infra/shared/main.tf:22"
+    },
+    {
+      "id": "TF-F8",
+      "severity": "Low",
+      "title": "Couverture CI incomplète : bootstrap jamais planifié, pas de détection de dérive",
+      "status": "Toujours ouvert",
+      "evidence": ".github/workflows/pull-request.yml:74 ; aucun schedule dans .github/workflows/"
+    },
+    {
+      "id": "TF-F9",
+      "severity": "Info",
+      "title": "Fichiers de verrouillage commités dans les modules",
+      "status": "Toujours ouvert",
+      "evidence": "22 verrous infra/modules/*/.terraform.lock.hcl et infra/layers/*/.terraform.lock.hcl ; .github/dependabot.yml:46"
+    }
+  ],
+  "notes": "Mode statique, live_aws OFF. Tout le code Terraform lu ; fmt et validate relancés ; checkov/tflint repris du contexte. Aucun plan : contenu des états (TF-F10) et existence actuelle des paramètres LangFuse non vérifiés directement (inventaire). Calcul : 13,5/15,5 = 87,1 → 87. Différentiel : 5 corrigés, 0 partiel, 4 ouverts, 0 sans objet ; 6 nouveaux (TF-F10 à TF-F15). Renvois Sécurité (02) : PowerUserAccess du rôle de déploiement ; refus SSM du rôle de plan contournable par GetParametersByPath sur /rag."
+}

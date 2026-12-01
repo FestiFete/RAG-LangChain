@@ -2,7 +2,7 @@
 
 | Statut | Date | Phase |
 |---|---|---|
-| Accepté | 2026-10-19 | Production (P2.1) |
+| Accepté, modifié par ADR-0091 (version du MCP Terraform) | 2026-10-19 | Production (P2.1) |
 
 ## Contexte
 

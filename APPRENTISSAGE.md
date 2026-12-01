@@ -2329,6 +2329,8 @@ Test manuel (requête MCP `initialize` puis `tools/list`) : **6 outils** en lect
 2. Deux serveurs de même nom dans deux portées → Claude Code signale le doublon.
 3. `uvx` choisit le **Python le plus récent** disponible, et non celui du projet.
 
+> **Mise à jour (2026-11-30, ADR-0091) :** proxy passé en **2.0.0** (fastmcp 4, SDK MCP v2 ; mêmes options, mêmes 6 outils). Un troisième serveur, **`langchain-docs`** (`https://docs.langchain.com/mcp`, HTTP), apporte la documentation officielle de LangChain et LangGraph ; son outil `submit_feedback`, qui envoie des données, est refusé dans `.claude/settings.json`.
+
 ---
 
 ## 22. P1.1 — Le paquet de production `rag_app`
@@ -2613,6 +2615,8 @@ Configuration (`.mcp.json`) : `terraform-mcp-server stdio --toolsets registry`, 
 > 1. **Figer aussi les dépendances transitives** : un paquet qui ne le fait pas casse le jour où une dépendance sort une version majeure (c'est exactement ce que protège `mcp-proxy-for-aws-cli`).
 > 2. **Vérifier l'empreinte d'un binaire téléchargé** avant de l'exécuter (et, pour aller plus loin, la signature GPG du fichier d'empreintes).
 > 3. **Les outils de l'écosystème bougent vite** : retrait de Homebrew (tflint, Terraform), dépréciation (MCP AWS Labs). Toujours vérifier la source officielle actuelle.
+
+> **Mise à jour (2026-11-30, ADR-0091) :** binaire passé en **1.4.1** (même procédure, empreinte vérifiée). Toujours 9 outils, mais `search_providers` devient `search_provider_docs` : une mise à jour mineure peut renommer un outil.
 
 ---
 
@@ -4484,4 +4488,936 @@ La prod vérifie que l'image désignée **existe déjà** dans ECR, c'est-à-dir
 
 ---
 
-*Prochaine étape : la première release (PR `develop` → `main`), puis « Run workflow ».*
+### Ce qu'on a observé : la première release (21 octobre)
+
+PR `develop` → `main` (71 commits, 10 plans « aucun changement »), puis « Run workflow » :
+
+| Étape | Résultat |
+|---|---|
+| image dans ECR | ✅ `5aebb2f0027e` |
+| data, app, edge prod | ✅ aucun changement |
+| version candidate | 1 |
+| évaluation | ❌ 14/14 (Bedrock suspendu) |
+| **mise en service** | **non exécutée** : `live` reste sur la version 1 |
+
+En dev, la même situation se termine par « servie quand même, bloquerait la prod ». En prod, l'échec arrête le job **avant** la bascule : c'est toute la différence de politique.
+
+## 59. Tout déployer, tout détruire, et ce que ça rapporte vraiment
+
+**Code :** [`scripts/env.sh`](scripts/env.sh) · **ADR :** [0068](docs/adr/0068-deployer-et-detruire-un-environnement-scripts-env.md)
+
+```bash
+AWS_PROFILE=rag-dev scripts/env.sh status all   # chaque couche : à jour, écart, absente
+AWS_PROFILE=rag-dev scripts/env.sh down prod    # observability → edge → app (data conservée)
+AWS_PROFILE=rag-dev scripts/env.sh up prod      # data → (vecteurs) → app → edge → observability
+```
+
+### Ce qu'on a observé : mesurer avant de détruire
+
+Avant d'écrire le destroy, on a demandé à Cost Explorer ce que coûte l'infrastructure **au repos** : environ 0,08 $ par jour. Et le premier poste n'était **pas** dans le projet : deux clés KMS gérées par le client, à 1 $ par mois chacune, créées le 19 octobre avec **IAM Identity Center** (la clé principale et sa réplique multi-région). Elles protègent la connexion SSO : on n'y touche pas.
+
+Le reste (Lambda, CloudFront sous forfait gratuit, WAF, CloudWatch) coûte quasiment zéro quand personne ne l'utilise : c'est le principe d'une architecture **à l'usage**. Un destroy n'économise donc que quelques centimes ; il sert surtout à **retirer la démo d'Internet**.
+
+### Ce qu'on garde, et pourquoi
+
+| Conservé | Raison |
+|---|---|
+| data (vecteurs) | les recalculer exige Bedrock ; `prevent_destroy` les protège |
+| shared (images, OIDC) | les images servent aux retours arrière |
+| account (budget, coupe-circuit) | la protection doit survivre à tout |
+| bootstrap (état) | sans état, Terraform ne sait plus rien |
+
+> **Pièges :**
+> 1. Détruire « pour économiser » sans avoir mesuré : ici, le gain est de quelques centimes.
+> 2. Détruire dans le désordre : une couche lit le contrat d'une autre.
+> 3. Oublier qu'une distribution sous forfait ne peut pas être supprimée tant que le forfait existe (Terraform l'annule d'abord).
+> 4. Après une recréation : nouvelle adresse CloudFront, abonnement aux alertes à reconfirmer.
+
+> **Exercice :** lance `printf 'prod\nn\n' | AWS_PROFILE=rag-dev scripts/env.sh down prod`. Que montre le script, et pourquoi rien n'est-il détruit ?
+
+---
+
+## 60. Tout détruire, sans perdre ce qui ne se recalcule pas
+
+**Code :** [`scripts/everything.sh`](scripts/everything.sh), [`scripts/copy_vectors.py`](scripts/copy_vectors.py) (`export`, `import`) · **ADR :** [0069](docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md)
+
+```bash
+AWS_PROFILE=rag-dev scripts/everything.sh inventory                  # ce qui existe encore
+AWS_PROFILE=rag-dev scripts/everything.sh down                       # sauvegarde des vecteurs, puis tout
+AWS_PROFILE=rag-dev scripts/everything.sh up backups/vectors-dev-….json   # reconstruction depuis zéro
+```
+
+### Le concept : l'ordre de destruction est l'inverse des dépendances, avec une exception
+
+| Étape | Pourquoi à ce moment |
+|---|---|
+| 1. sauvegarde des vecteurs | sans Bedrock, ils ne se recalculent pas : c'est le seul exemplaire |
+| 2. account | elle **lit** les contrats des environnements : il faut la détruire avant eux |
+| 3. environnements | observability → edge → app |
+| 4. data | `prevent_destroy` : suppression par l'API, puis retrait de l'état |
+| 5. shared | même chose pour le dépôt ECR ; puis l'OIDC de la CI |
+| 6. bucket d'état | il contient l'état de tous les autres : en dernier |
+
+L'exception, c'est `account` : sa portée est le compte, mais elle **dépend** des contrats des environnements. Elle doit donc partir **avant** eux, à l'inverse de l'intuition « le plus global en dernier ».
+
+### `prevent_destroy` : un garde-fou, pas un mur
+
+`prevent_destroy` empêche Terraform de détruire par accident. Pour une destruction **voulue**, on ne l'enlève pas du code, ce qui l'affaiblirait pour toujours. On supprime la ressource par l'API, explicitement et après confirmation, puis on la retire de l'état (`terraform state rm`).
+
+### Ce qui reste, et ce qui ne se reconstruit pas
+
+- **Gratuit, gardé** : les paramètres SSM créés hors Terraform (e-mail, clés LangFuse).
+- **Hors projet** : les clés KMS d'IAM Identity Center (~1,94 $/mois), retirées par une procédure manuelle et réversible pendant 30 jours.
+- **Perdu à la reconstruction** : les adresses CloudFront, l'historique des versions de Lambda, les confirmations d'abonnement e-mail.
+
+> **Pièges :**
+> 1. Détruire des données qui ne se recalculent pas sans les sauvegarder (ici, les embeddings, à cause de Bedrock suspendu).
+> 2. Détruire le bucket d'état avant les autres couches : Terraform ne saurait plus ce qu'il a créé.
+> 3. Supprimer une clé KMS encore utilisée (celle d'IAM Identity Center) : on perd l'accès au SSO.
+> 4. Retirer `prevent_destroy` du code « pour pouvoir détruire » : la protection disparaît pour toujours.
+> 5. `x="$(commande)"` sous `set -e` : si la commande échoue (ici, un paramètre SSM absent, code 254), le script s'arrête **sans aucun message**. C'est ce qui a laissé le bucket d'état, `shared` et les données dev en place lors du premier `down` (ADR-0071).
+
+### Une couche absente n'est pas une couche en erreur (ADR-0071)
+
+Après une destruction partielle, le plan d'une couche dont les dépendances n'existent plus échoue : il lit un contrat SSM introuvable. La CI affichait alors 6 plans rouges **en permanence**, et un rouge permanent finit par ne plus être lu. La règle retenue est étroite : une couche est « ⏭️ absente » seulement si son état est **vide** et que **toutes** ses erreurs sont des contrats introuvables. Une seule autre erreur, et elle redevient rouge.
+
+> **Exercice :** lance `AWS_PROFILE=rag-dev scripts/everything.sh inventory`. Combien de ressources du projet comptes-tu, et lesquelles sont gratuites ? Puis `echo non | AWS_PROFILE=rag-dev scripts/everything.sh down` : jusqu'où le script va-t-il ?
+
+---
+
+*Reste de P7 : P7.6, documentation finale (exploitation, coûts constatés, limites).*
+
+# Migration vers Amazon Bedrock AgentCore (P8)
+
+## 61. P8.0 — Cadrer avant de migrer : chaque service doit servir l'application
+
+**Feuille de route :** [`docs/roadmap-agentcore.md`](docs/roadmap-agentcore.md) · **ADR :** [0070](docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md) · **Cible :** [09-agentcore-cible](docs/architecture/09-agentcore-cible.md)
+
+### Le concept : AgentCore, une boîte à outils, pas un bloc
+
+AgentCore n'est pas « un service » : ce sont des briques **indépendantes**, facturées à l'usage, qu'on assemble selon le besoin.
+
+| Brique | Ce qu'elle fait | Chez nous |
+|---|---|---|
+| **Runtime** | héberge un agent écrit par nous (n'importe quel framework), en microVM isolée | l'agent LangGraph |
+| **Harness** | héberge un agent **déclaré en configuration** (boucle gérée, Strands) | atelier de comparaison |
+| **Gateway** | expose des API ou des Lambda comme outils **MCP** | `search_constitution`, `get_article` |
+| **Policy** | autorise ou refuse chaque appel d'outil (Cedar), de façon déterministe | seuls nos 2 outils, avec des paramètres valides |
+| **Identity** | qui peut appeler quoi (SigV4, JWT, jetons vers l'extérieur) | BFF → Runtime → Gateway |
+| **Memory** | mémoire courte (la session) et longue (des faits retenus) | courte seulement, ~1 h |
+| **Observability** | traces OTEL et métriques dans CloudWatch | remplace LangFuse en production |
+| **Evaluations** | juge LLM sur les traces (fidélité, choix d'outil…) | par lots en CI |
+| **Browser, Code Interpreter** | navigateur et bac à sable de code pour l'agent | **non** : atelier isolé |
+
+### Ce que le cadrage a montré
+
+- **Tout est disponible à Paris**, et Terraform sait tout gérer (21 ressources `aws_bedrockagentcore_*`).
+- **Le compte accède à AgentCore**, mais Bedrock reste suspendu : on construira d'abord ce qui se teste **sans modèle**.
+- **Le piège de l'accès public** : AgentCore n'accepte que SigV4 ou JWT, et un visiteur anonyme n'a ni l'un ni l'autre. D'où un **BFF**, une petite Lambda qui signe à sa place, derrière le WAF.
+- **Le dilemme confidentialité contre évaluation** : un juge LLM a besoin du contenu, et notre promesse est de le masquer. Solution : évaluer **nos** questions de test en dev et en CI, masquer celles des visiteurs en prod.
+- **Les agents « frontier » d'AWS** : FinOps Agent (coûts) et Security Agent (tests d'intrusion) serviront à **auditer** la démo, pas à la faire fonctionner.
+
+> **Pièges :**
+> 1. Adopter toutes les briques « parce qu'elles existent » : chacune doit avoir une raison d'être, sinon c'est de la surface d'attaque et du coût.
+> 2. Exposer un Runtime en direct pour une démo publique : sans authentification possible, ni WAF, ni plafond.
+> 3. Promettre la confidentialité et activer l'évaluation en ligne, qui lit le contenu.
+> 4. Oublier que la mémoire change la promesse faite aux visiteurs.
+
+> **Exercice :** dans la [feuille de route](docs/roadmap-agentcore.md), repère les briques 🧱 (testables sans modèle) et 🔒 (qui attendent Bedrock). Pourquoi `get_article` par clé déterministe est-il testable, mais pas `search_constitution` ?
+
+---
+
+## 62. P8.1 — Les outils hors de l'agent : lire un article sans modèle
+
+Jusqu'ici, l'agent **et** ses outils vivaient dans la même Lambda. Avec AgentCore, l'agent passera sur Runtime, et les outils derrière une Gateway MCP. On commence donc par les sortir : une Lambda `rag-dev-tools` qui ne sait faire que deux choses, sans rien savoir des LLM.
+
+### Ce qui change pour `get_article`
+
+| | Avant (`rag_app.store`) | Maintenant (`rag_tools`) |
+|---|---|---|
+| Méthode | recherche **par similarité** de « ARTICLE 49 », filtrée sur le numéro | **lecture par clé** : `ListVectors` → préfixe → `GetVectors` |
+| Bedrock | oui (embedding de « ARTICLE 49 ») | **non** |
+| Exhaustif ? | approximatif (recherche ANN) | exact : tous les chunks, dans l'ordre des alinéas |
+| Bedrock suspendu | échec | **fonctionne** |
+
+L'astuce tient à la forme des clés, fabriquées à l'ingestion : `constitution-de-1958--article-49--alineas-1-4`. On ne connaît pas les alinéas, mais on connaît le **début** de la clé. Le séparateur `--alineas-` fait partie du préfixe cherché, sinon l'article 4 ramènerait aussi le 49.
+
+### Le même embedding, sans LangChain
+
+`search_constitution` doit produire **exactement** le vecteur que l'ingestion aurait produit pour la même phrase. Sinon la recherche « marche », mais renvoie de mauvais passages, sans aucune erreur. On a donc relu ce que fait `langchain_aws` (`input_type: search_query`, sauts de ligne remplacés, norme 1), et un test vérifie le corps de la requête au caractère près.
+
+### Le contrat d'une cible de Gateway, avant la Gateway
+
+La Gateway enverra les **arguments** comme événement, et le **nom** de l'outil dans le contexte client (`cible___outil`). `scripts/call_tool.py` envoie la même chose : ce qu'on teste aujourd'hui est donc le chemin de demain.
+
+```bash
+AWS_PROFILE=rag-dev uv run python scripts/call_tool.py dev get_article '{"number": "49.3"}'
+```
+
+### Un zip reproductible
+
+Le paquet est construit par Terraform au moment du plan, chaque fichier écrit explicitement et le mode fixé. Résultat : la même source donne le même zip, horodaté à 1980, avec la même empreinte. Le plan ne montre un changement de la Lambda **que si le code a changé**.
+
+> **Pièges :**
+> 1. Chercher par préfixe `article-4` sans le séparateur : l'article 4 renvoie aussi le 40 à 49.
+> 2. Calculer l'embedding de la requête autrement qu'à l'ingestion (autre `input_type`, pas de normalisation) : aucune erreur, juste de mauvais résultats.
+> 3. Faire confiance aux arguments d'un outil : ils viennent d'un LLM, qui peut lui-même avoir été manipulé par la question.
+> 4. Oublier la limite de permissions : la politique du rôle autorise `ListVectors`, mais tant que le plafond ne l'autorise pas, l'appel est refusé (`AccessDenied`). Il faut que **les deux** l'autorisent.
+> 5. Zipper un dossier entier : `__pycache__` et les fichiers locaux entrent dans le paquet, et l'empreinte change d'une machine à l'autre.
+
+> **Exercice :** une fois la couche appliquée, lance `call_tool.py dev get_article '{"number": "4"}'`, puis `'{"number": "49.3"}'` et `'{"number": "abc"}'`. Combien de passages pour chacun, et pourquoi le troisième ne coûte-t-il aucun appel à S3 Vectors ? Puis `search_constitution` : quelle erreur, et pourquoi la Lambda lève-t-elle une exception au lieu de renvoyer `{"error": …}` ?
+
+### Ce qui s'est passé à l'exercice
+
+| Appel | Résultat | Pourquoi |
+|---|---|---|
+| `"49.3"` | l'article 49, alinéas 1 à 4 | aucune clé `article-49.3--` : repli sur `49` |
+| `"4"` | l'article 4 seul | le séparateur du préfixe exclut le 49 |
+| `"abc"` | `{"error": …}` | refusé **avant** tout appel AWS : l'agent corrigera son appel |
+| `search_constitution` | exception `Error 002` | panne amont (Bedrock suspendu) : réessayer autrement ne sert à rien |
+
+### Le GitOps a reconstruit ce qu'on avait détruit (ADR-0073)
+
+La fusion de la PR a lancé `deploy-dev`, qui a **recréé** `app` et `edge` (dont le WAF payant), puis échoué au garde-fou faute de Bedrock. C'est le GitOps qui fait son travail : develop dit « dev doit exister », la CI l'impose. Pour que dev reste détruit, il faut le **dire** au dépôt :
+
+```bash
+gh variable set DEV_DEPLOY_ENABLED --body false   # chaque push n'affiche plus que « ⏸️ Déploiement suspendu »
+```
+
+> **Piège :** détruire un environnement à la main alors qu'une CI le réconcilie. Le `destroy` réussit, et la prochaine fusion annule tout. Un état voulu se déclare dans le dépôt, pas seulement dans le compte.
+
+---
+
+*Suite : P8.2, ci-dessous.*
+
+## 63. P8.2 — La Gateway : des outils qu'un agent découvre
+
+En P8.1, on appelait la Lambda **en la connaissant** : son nom, son format d'événement. Un agent ne devrait connaître ni l'un ni l'autre. La **Gateway** AgentCore lui offre une seule adresse HTTPS qui parle **MCP** (*Model Context Protocol*), le protocole standard entre un agent et ses outils.
+
+### MCP en trois messages
+
+MCP, c'est du JSON-RPC 2.0 sur HTTP :
+
+| Message | Question | Réponse de la Gateway |
+|---|---|---|
+| `initialize` | « Qui es-tu, quelle version parles-tu ? » | nom, version du protocole, `instructions` (à quoi servent ces outils) |
+| `tools/list` | « Quels outils as-tu ? » | `constitution___get_article`, `constitution___search_constitution`, avec description et arguments |
+| `tools/call` | « Appelle `constitution___get_article` avec `{"number": "49"}` » | le résultat de la Lambda, dans `content[0].text` |
+
+Le LLM ne voit **que** la description renvoyée par `tools/list`. Elle vit dans `src/rag_tools/tool_schemas.json`, que Terraform lit pour la Gateway et que les tests comparent au gestionnaire : une seule source.
+
+### Deux portes, deux identités
+
+```text
+appelant ──SigV4──► Gateway ──rôle rag-dev-gateway──► Lambda rag-dev-tools ──rôle rag-dev-tools──► S3 Vectors
+   (1) entrée : qui peut parler à la Gateway ?        (2) sortie : que peut faire la Gateway ?
+```
+
+1. **Entrée `AWS_IAM`** : chaque requête est **signée** (SigV4) avec tes identifiants. La Gateway demande à IAM : « cette identité a-t-elle `bedrock-agentcore:InvokeGateway` sur moi ? ». Pas de mot de passe, pas de jeton à stocker.
+2. **Sortie `GATEWAY_IAM_ROLE`** : la Gateway endosse **son** rôle, qui ne peut qu'invoquer **cette** Lambda. Même si quelqu'un ajoutait une cible malveillante, le rôle refuserait de l'appeler.
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/call_gateway.py dev tools/list
+uv run python scripts/call_gateway.py dev get_article '{"number": "49"}'
+```
+
+> **Pièges :**
+> 1. Signer avec le mauvais nom de service : c'est `bedrock-agentcore`, pas `bedrock`. La Gateway répond 403, comme pour un droit manquant.
+> 2. Appeler `get_article` au lieu de `constitution___get_article` : la Gateway ne connaît que le nom **préfixé** par la cible. Le script complète le nom pour toi ; un agent, lui, recopie celui de `tools/list`.
+> 3. Oublier la limite de permissions : le rôle de la Gateway autorise `lambda:InvokeFunction`, mais tant que le plafond ne l'autorise pas, l'appel échoue. Ici, `shared` doit être appliquée **avant** `gateway`.
+> 4. Croire que SigV4 suffit : tout principal du compte qui a `InvokeGateway` passe, y compris un administrateur. Réduire l'entrée au seul rôle du Runtime, c'est P8.3.
+> 5. Créer un rôle et s'en servir dans la même seconde. IAM est **à cohérence différée** : un rôle neuf met quelques secondes à être endossable. Au premier apply, AgentCore a refusé la cible (« Gateway service is not authorized to perform AssumeRole on Gateway role ») alors que la confiance était juste ; relancé une minute plus tard, tout est passé. Le module attend désormais 20 s (`time_sleep`) entre le rôle et la cible.
+
+### Ce qu'on a observé au premier appel
+
+| Appel | Résultat | Ce que ça montre |
+|---|---|---|
+| `initialize` | `MCP 2025-03-26` | le client proposait `2025-06-18` ; le serveur répond avec la version qu'il parle : c'est la **négociation** |
+| `get_article "49"` | ✅ l'article 49 | le même résultat qu'en appel direct (P8.1) : la Gateway n'a rien changé au contenu |
+| `get_article "abc"` | ⚠️ `{"error": …}`, `isError: false` | pour MCP, l'outil a **répondu** : c'est l'agent qui lira le message et corrigera |
+| `search_constitution` | ❌ `isError: true`, « An internal error occurred » | l'exception de la Lambda (Bedrock suspendu) est **masquée** : ni pile, ni message interne ne sortent |
+
+> **Exercice :** lance `tools/list` et compare chaque description au fichier `tool_schemas.json`. Puis appelle `get_article` avec `{"number": "abc"}`, puis `search_constitution`. Lequel renvoie `isError: true`, et pourquoi le premier ne le renvoie-t-il pas, alors que c'est aussi une erreur ?
+
+---
+
+*Suite : P8.3, ci-dessous.*
+
+## 64. P8.3 — Identity : une clôture devant la Gateway
+
+En P8.2, tes appels à la Gateway passaient alors que tu n'avais rien demandé. Pourquoi ? Dans **un même compte**, IAM accepte une requête si **une seule** des deux politiques l'autorise : celle de l'appelant (*identité*) **ou** celle de la ressource. Ton jeu de permissions `AdministratorAccess` contient `*:*` : il ouvrait la porte de la Gateway, comme celle de tout le reste.
+
+### Les trois couches d'authentification
+
+```text
+          (1) entrante                     (2) sortante                       (3) vers l'amont
+appelant ──SigV4──► Gateway ──rôle rag-dev-gateway──► Lambda rag-dev-tools ──rôle rag-dev-tools──► S3 Vectors
+   « qui peut me parler ? »   « avec quelle identité j'agis ? »   « que peut lire l'outil ? »
+```
+
+(2) et (3) étaient faites (P8.2, P8.1). P8.3 ferme (1).
+
+### Ouvrir la porte, poser la clôture
+
+| Politique | Attachée à | Rôle | Chez nous |
+|---|---|---|---|
+| **d'identité** | l'appelant (rôle) | ouvre : `Allow InvokeGateway` | le testeur, demain le Runtime |
+| **de ressource** | la Gateway | clôture : `Deny` à tous **sauf**… | `aws:PrincipalArn` ∉ {`rag-dev-runtime`, `rag-dev-gateway-tester`} |
+
+Un `Deny` explicite **gagne toujours**, même contre `AdministratorAccess`. Et pourquoi une condition sur `aws:PrincipalArn` plutôt que `"Principal": {"AWS": "…rag-dev-runtime"}` ? Parce que le rôle du Runtime **n'existe pas encore** : IAM refuse un principal inconnu, mais une condition n'est qu'une chaîne comparée.
+
+### 401 ou 403 : « qui es-tu ? » ou « non »
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/call_gateway.py dev tools/list
+uv run python scripts/call_gateway.py dev tools/list --as anonymous
+uv run python scripts/call_gateway.py dev get_article '{"number": "49"}' --as tester
+```
+
+| Appelant | Réponse | Lecture |
+|---|---|---|
+| toi (admin SSO), en direct | **403** · `-32002` « Authorization error - Insufficient permissions » | **authentifié** (la signature est valide) mais **pas autorisé** : le `Deny` |
+| sans signature | **401** · `-32001` « Authentication error - Invalid credentials » | **pas authentifié** : la question des droits ne se pose même pas |
+| `--as tester` | ✅ l'article 49 | le testeur endosse son rôle (🎭), qui a l'`Allow` et n'est pas exclu |
+
+Les deux refus arrivent en **JSON-RPC** : c'est la Gateway qui répond, dans le protocole MCP. Et le 403 ne dit **pas** quelle politique a refusé : un attaquant n'apprend rien sur la liste des rôles autorisés.
+
+> **Pièges :**
+> 1. Un `Allow` dans la politique de ressource ne **retire** rien à personne : dans le même compte, l'`Allow` de l'administrateur suffisait déjà. Pour exclure, il faut un `Deny`.
+> 2. `ArnNotEquals` avec plusieurs valeurs veut dire « aucune de celles-ci » : c'est bien ce qu'on veut. Avec `ArnNotLike` et un joker trop large (`role/rag-*`), on laisserait entrer tous les rôles du projet.
+> 3. Le nom `rag-dev-runtime` est maintenant un **contrat** : si P8.5 nomme le rôle autrement, la Gateway le refusera, avec un 403 qui ressemble à un droit manquant.
+> 4. Un rôle testeur endossable par « le compte » sans condition l'est par **tout** rôle du compte qui a `sts:AssumeRole` : la condition sur `AWSReservedSSO_AdministratorAccess_*` le réserve à tes sessions SSO.
+> 5. Chercher `InvokeGateway` dans l'historique des événements CloudTrail : il n'y est pas. L'historique ne garde que les **événements de gestion** (`GetGateway`, `AssumeRole`…), gratuits, 90 jours. Un appel MCP est un **événement de données** : il faut un *trail* qui les sélectionne, et le compte n'en a aucun. L'endossement du testeur, lui, y est (source `sts.amazonaws.com`).
+> 6. zsh n'accepte pas les commentaires (`# …`) dans une commande tapée ou collée, sauf avec `setopt interactive_comments` : ils deviennent des arguments. Le script, qui en reçoit trop, affiche son aide.
+
+> **Exercice :** dans CloudTrail (console, *Event history*), filtre sur l'événement `AssumeRole` et retrouve ta session SSO qui endosse `rag-dev-gateway-tester`. Filtre ensuite sur la source `bedrock-agentcore.amazonaws.com` : quels événements y vois-tu, et pourquoi aucun `InvokeGateway` ? Puis, **sans appliquer**, retire le testeur de `allowed_invoker_arns` et lance un `plan` : quelle ressource changerait ? Si tu appliquais, quel code recevrait `--as tester`, et pourquoi pas 401 ?
+
+---
+
+*Suite : P8.4, ci-dessous.*
+
+## 65. P8.4 — Policy : décider de chaque appel d'outil, en Cedar
+
+En P8.3, on a fermé la porte : **qui** peut parler à la Gateway. Mais une fois entré, le testeur pouvait appeler n'importe quel outil avec n'importe quoi ; seule la Lambda triait, **après** coup. AgentCore **Policy** ajoute un contrôle **entre** la Gateway et la Lambda : chaque `tools/call` est soumis à un moteur de politiques écrites en **Cedar**.
+
+```text
+appelant ─SigV4─► [politique de ressource : qui ?] ─► [Cedar : quel outil, quels arguments ?] ─► Lambda
+                      P8.3 (IAM)                          P8.4 (moteur de politiques)
+```
+
+### Cedar en une politique
+
+```cedar
+permit (
+  principal is AgentCore::IamEntity,                                   // qui : un rôle IAM (SigV4)
+  action == AgentCore::Action::"constitution___get_article",           // quoi : « <cible>___<outil> »
+  resource == AgentCore::Gateway::"arn:aws:bedrock-agentcore:…:gateway/rag-dev-gateway-…"
+)
+when {
+  ["arn:aws:sts::…:assumed-role/rag-dev-runtime", "arn:aws:sts::…:assumed-role/rag-dev-gateway-tester"]
+    .contains(principal.id) &&                                         // l'id : l'ARN STS, sans nom de session
+  ["1", "2", …, "88-7", "89"].contains(context.input.number)           // les arguments de l'outil
+};
+```
+
+Trois règles à retenir :
+
+1. **Refus par défaut** : ce qu'aucun `permit` n'autorise est refusé (« No policy applies to the request (denied by default) »).
+2. **`forbid` gagne toujours** sur `permit`, comme un `Deny` IAM.
+3. **`tools/list` est filtré** : un outil qu'un appelant ne pourrait **jamais** appeler n'apparaît pas dans sa liste.
+
+Et une limite : **pas d'expressions régulières**. La règle de la Lambda (`^\d{1,3}(?:[.\-]\d{1,2})?$`) ne se traduit pas. D'où une **liste** des 108 articles, tirée de l'index :
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/list_articles.py dev
+```
+
+### LOG_ONLY, puis ENFORCE
+
+On ne branche pas une politique en production d'un coup : on la fait tourner en **`LOG_ONLY`** (tout passe, les décisions sont seulement **mesurées**), on lit les refus qu'elle **aurait** prononcés, puis on passe en **`ENFORCE`**.
+
+```bash
+terraform -chdir=infra/envs/dev/gateway apply -var policy_engine_mode=LOG_ONLY
+uv run python scripts/call_gateway.py dev get_article '{"number": "1er"}' --as tester
+terraform -chdir=infra/envs/dev/gateway apply
+uv run python scripts/call_gateway.py dev get_article '{"number": "1er"}' --as tester
+```
+
+| Mode | `get_article "1er"` | Métrique (`AWS/Bedrock-AgentCore`) |
+|---|---|---|
+| `LOG_ONLY` | ✅ l'article 1 | `DenyDecisions` (Mode=LOG_ONLY) = 1 : refus **mesuré**, pas appliqué |
+| `ENFORCE` | 🛡️ refusé, la Lambda n'est pas appelée | `DenyDecisions` (Mode=ENFORCE) |
+
+### Trois refus, trois couches
+
+| Appel | HTTP | JSON-RPC | Qui refuse |
+|---|---|---|---|
+| sans signature | **401** | `-32001` « Authentication error » | personne n'est identifié |
+| admin en direct | **403** | `-32002` « Authorization error » | IAM : la politique de ressource (P8.3) |
+| testeur, `get_article "1er"` | **200** | `-32002` « Tool Execution Denied … policy enforcement » | Cedar (P8.4) |
+| testeur, `get_article "abc"` sans Cedar | 200 | aucun : un résultat `{"error": …}` | la Lambda (P8.1) |
+
+Le même code `-32002` pour IAM et Cedar : c'est le **code HTTP** qui dit à quelle couche on a été arrêté. Un refus Cedar laisse la session MCP ouverte : seul **cet** appel est refusé.
+
+> **Pièges :**
+> 1. Croire la documentation sur la forme du refus : elle annonce un résultat `isError: true` avec `AuthorizeActionException` ; on a reçu une **erreur JSON-RPC** dans une réponse 200. Le script attendait la forme documentée et a planté. Toujours observer.
+> 2. La cohérence différée d'IAM, encore : le droit `GetPolicyEngine`, ajouté au rôle une seconde plus tôt, n'était pas encore visible quand AgentCore a vérifié le rattachement (« Access denied while calling GetPolicyEngine »). Le module attendait 20 s avant la **cible**, pas avant la **Gateway** : les deux attendent maintenant.
+> 3. Une politique sans `resource ==` précis est refusée (« a wildcard resource was detected ») : une politique d'outil vise **une** Gateway, qui doit donc exister avant elle.
+> 4. Une liste blanche dérive : si on ré-indexe la Constitution avec de nouveaux articles, Cedar les refusera tant que `list_articles.py` n'a pas été relancé.
+> 5. Cedar et la Lambda ne disent plus la même chose : la Lambda lit `1er` ou `49-3`, Cedar les refuse. Il faudra le dire au LLM dans la description de l'outil (P8.5).
+> 6. `set -- $variable` découpe une chaîne en mots en bash, pas en zsh : une boucle écrite pour bash échoue en silence ou avec des arguments vides.
+
+> **Exercice :** ajoute à `policies/` un fichier `forbid_article_16.cedar.tftpl` qui interdit `get_article` pour l'article `16` (pouvoirs exceptionnels), et branche-le dans `for_each`. Avant d'appliquer, prédis : `tools/list` montrera-t-il encore `get_article` ? Et `get_article "16"` : quel symbole, quel code HTTP, quel message ? (Indice : relis la règle n° 2, puis la règle n° 3.)
+
+---
+
+*Suite : P8.4, seconde brique, ci-dessous.*
+
+## 66. P8.4 — Rédiger une politique en français : ce que l'analyse automatique vérifie, et ce qu'elle ne vérifie pas
+
+AgentCore peut écrire le Cedar à ta place : tu décris la règle en langage naturel, il lit la description des outils de la Gateway, propose des politiques, et passe chacune à l'**analyse automatique**. On lui a dicté **nos** deux politiques, pour comparer.
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/generate_policy.py dev
+uv run python scripts/generate_policy.py dev "Tout le monde peut utiliser tous les outils."
+uv run python scripts/generate_policy.py dev --show <policyGenerationId>
+```
+
+### Ce qu'il a écrit
+
+Le texte français est **traduit en anglais**, puis découpé en **une proposition par phrase** :
+
+| Phrase | Ce qu'il a écrit | Constat |
+|---|---|---|
+| `get_article` et ses articles | `permit (principal == IamEntity::"rag-dev-runtime", …) when { [108 articles].contains(context.input.number) }` | `NOT_TRANSLATABLE` |
+| `search_constitution` | `permit (principal == IamEntity::"rag-dev-runtime", …);` | `NOT_TRANSLATABLE` |
+| « tout le reste est refusé » | `forbid (…) unless { principal == "rag-dev-runtime" \|\| … }` | `DENY_ALL` |
+| « seuls ces rôles » | `permit (principal == IamEntity::"rag-dev-runtime", action in [2 outils], …);` | **aucun** |
+| « tout le monde, tous les outils » | `permit (principal, action, resource == …);` | `ALLOW_ALL` |
+| « Seul le principal `arn:aws:sts::…:assumed-role/rag-dev-runtime` peut appeler search_constitution. » | `permit (principal == IamEntity::"arn:aws:sts::…:assumed-role/rag-dev-runtime", …search_constitution, …);` | aucun, et **juste** |
+
+### Ce que ça enseigne
+
+1. **Il connaît les outils, pas les identités.** Noms d'actions, ARN de la Gateway, `context.input.number`, liste des articles : tout est juste. Mais `IamEntity::"rag-dev-runtime"` n'est pas l'identité qu'AgentCore compare (`arn:aws:sts::…:assumed-role/rag-dev-runtime`) : la politique est **valide et ne sert à rien**, elle n'autoriserait jamais personne. Et le testeur a disparu. Donne-lui l'ARN STS exact, et il le recopie : la proposition devient juste. Il traduit des règles, pas des noms en identités.
+2. **« Aucun constat » ne veut pas dire « correct ».** La 4e proposition passe l'analyse sans un mot. Pourtant, avec la bonne identité, elle autoriserait `get_article` pour **n'importe quel** numéro : les `permit` se **cumulent**, et celle-ci, sans condition, rendrait la liste d'articles inutile.
+3. **L'analyse attrape l'absurde, pas la trahison.** `ALLOW_ALL` (tout le monde, tout) et `DENY_ALL` (personne, rien) sont des propriétés **logiques** de la politique ; « fait-elle ce que je voulais ? » n'en est pas une.
+
+D'où la décision (ADR-0077) : la génération est un **brouillon** ; les politiques relues à la main, dans `infra/layers/gateway/policies/`, restent la seule source.
+
+> **Pièges :**
+> 1. Lire `definition.cedar` : la génération écrit dans `definition.policy` (le langage d'AgentCore, sur-ensemble de Cedar). Le script affichait « (pas de Cedar) » pour des propositions bien réelles.
+> 2. Raisonner politique par politique : un `permit` large **s'ajoute** aux autres, il ne se combine pas avec leurs conditions. Seul un `forbid` retire.
+> 3. Payer deux fois : chaque génération est facturée (les tokens du texte, ici avec 108 numéros) ; `--show` relit une génération existante gratuitement, pendant 7 jours.
+
+> **Exercice :** demande au générateur une politique pour le **testeur** seul, limitée à `get_article` et aux articles `1` à `10`, en lui donnant l'ARN STS exact. Le Cedar est-il juste ? Puis, avec `--show`, relis la 3e proposition de la première génération : pourquoi l'analyse la juge-t-elle `DENY_ALL`, alors qu'elle épargne deux rôles ?
+
+---
+
+*Suite : P8.5a, ci-dessous.*
+
+## 67. P8.5a — L'agent découvre ses outils : un refus se corrige, une panne remonte
+
+Jusqu'ici, l'agent **fabriquait** ses outils sur la base vectorielle. Désormais, il les **découvre** : au démarrage, il demande `tools/list` à la Gateway, et chaque outil annoncé devient un outil LangChain, avec la description et le schéma que la Gateway fournit. L'agent ne sait plus qu'il existe une Lambda, ni S3 Vectors.
+
+```text
+LLM ─► graphe LangGraph ─► outil « get_article » (fabriqué depuis tools/list)
+                              └─► client MCP signé ─► Gateway ─► IAM ─► Cedar ─► Lambda ─► S3 Vectors
+```
+
+Et comme `get_article` n'a pas besoin de Bedrock, l'agent **complet** se teste en local, avec Qwen3 (Ollama) comme modèle et la vraie Gateway comme outils :
+
+```bash
+export AWS_PROFILE=rag-dev
+export RAG_TOOLS_SOURCE=gateway
+export RAG_GATEWAY_URL=$(aws ssm get-parameter --name /rag/dev/gateway/gateway-url --query Parameter.Value --output text)
+export RAG_GATEWAY_ROLE_ARN=$(aws ssm get-parameter --name /rag/dev/gateway/tester-role-arn --query Parameter.Value --output text)
+uv run python -m rag_app.handler "Que dit l'article 49-3 ?"
+```
+
+### Deux erreurs, deux chemins
+
+Un outil peut échouer de deux façons, qui n'appellent pas la même réponse :
+
+| | Un **refus** | Une **panne** |
+|---|---|---|
+| Exemple | Cedar refuse `get_article("49-3")` | Bedrock suspendu : `search_constitution` échoue |
+| Ce que reçoit le client | HTTP 200, JSON-RPC `-32002` « policy enforcement » | `isError: true`, « An internal error occurred » |
+| L'agent peut-il y remédier ? | **Oui** : corriger l'argument, changer d'outil | **Non** |
+| Donc | rendu au **LLM**, avec un mode d'emploi | **remonte** jusqu'au gestionnaire : **503 + Retry-After** |
+
+### Ce qu'on a observé, avant et après
+
+| Question | Avant | Après |
+|---|---|---|
+| « article 49-3 » | Cedar refuse ; l'agent lit « refusé », abandonne : « Je ne sais pas » | `get_article` × 2 : `49-3` refusé, puis `49` ; réponse juste, pages 16-17 |
+| « Qui vote les lois ? » | **200** « Je ne sais pas : ce n'est pas dans la Constitution » | **503** « momentanément indisponible » |
+
+Deux corrections :
+
+1. **Un refus doit dire quoi faire.** Le message « Appel refusé » ne suffisait pas : le LLM a abandonné. Il dit maintenant « corrige l'argument, ou utilise un autre outil », et la **description de l'argument** `number` (dans la Gateway, donc dans `tools/list`) explique : « pour le 49-3, demande '49' ». C'est elle qui a appris à l'agent à se corriger.
+2. **Une panne ne doit pas devenir une réponse.** Rendue au LLM, l'erreur « internal error » devenait « ce n'est pas dans la Constitution » : une réponse **fausse**, donnée avec assurance. Avec les outils locaux, l'exception Bedrock remontait jusqu'au 503 ; en passant par la Gateway, je l'avais transformée en message. Elle lève désormais `ToolUnavailable`.
+
+> **Pièges :**
+> 1. `handle_tool_error=True` sur un outil LangChain : pratique pour les erreurs d'arguments, dangereux pour les pannes. Le LLM ne distingue pas « je n'ai pas trouvé » de « je n'ai pas pu chercher ».
+> 2. `tools/list` affiche la description de l'**outil**, pas celle de ses **arguments** : le mode d'emploi de `number` est dans `inputSchema`, que le LLM lit aussi.
+> 3. Le préfixe de la cible (`constitution___`) est retiré pour le LLM et remis pour l'appel : sinon Cedar et la Gateway ne reconnaissent pas l'outil.
+> 4. En local, la Gateway refuse l'administrateur (P8.3) : il faut `RAG_GATEWAY_ROLE_ARN` (le testeur), dont les identifiants expirent après une heure.
+
+> **Exercice :** pose « Que dit l'article 16 ? », puis « Que dit l'article 85 ? » (abrogé, absent de la liste Cedar). Prédis pour le second : combien d'appels à `get_article`, et la réponse finale sera-t-elle un refus, une réponse, ou un 503 ? Puis regarde `DenyDecisions` dans les métriques `AWS/Bedrock-AgentCore` : ton refus y est-il compté ?
+
+---
+
+*Suite : P8.5b, ci-dessous.*
+
+## 68. P8.5b — Le contrat du Runtime : deux routes, un port, une architecture
+
+AgentCore Runtime ne connaît pas notre code. Il connaît un **contrat** : un conteneur **ARM64** qui écoute sur le port **8080** et sert deux routes.
+
+| Route | Rôle | Qui y répond |
+|---|---|---|
+| `GET /ping` | « Es-tu vivant ? Es-tu occupé ? » : `Healthy` ou `HealthyBusy` | le SDK, seul, même pendant un calcul |
+| `POST /invocations` | le travail : `{"question": …}` → `{"answer", "sources", "request_id"}` | notre fonction `@app.entrypoint` |
+
+Le Runtime passe aussi deux en-têtes : l'identifiant de **requête** (une question) et l'identifiant de **session** (une conversation, pour la mémoire de P8.7).
+
+### Une enveloppe de plus, le même cœur
+
+```text
+Lambda   : événement Function URL ─┐
+                                   ├─► answer(question, request_id) → (code, corps, en-têtes) ─► agent
+Runtime  : POST /invocations ──────┘
+```
+
+`answer` valide, appelle l'agent, et classe les erreurs : 400, 503 + Retry-After, 500 (ADR-0064). La Lambda et le Runtime ne font que traduire leur enveloppe.
+
+### Essayer, sans conteneur puis avec
+
+```bash
+export AWS_PROFILE=rag-dev
+export RAG_TOOLS_SOURCE=gateway
+export RAG_GATEWAY_URL=$(aws ssm get-parameter --name /rag/dev/gateway/gateway-url --query Parameter.Value --output text)
+export RAG_GATEWAY_ROLE_ARN=$(aws ssm get-parameter --name /rag/dev/gateway/tester-role-arn --query Parameter.Value --output text)
+uv run --group runtime python -m rag_app.runtime
+```
+
+```bash
+curl -s -i localhost:8080/invocations -H 'content-type: application/json' -H 'X-Amzn-Bedrock-AgentCore-Runtime-Request-Id: essai-1' -d '{"question": "Que dit l article 89 ?"}'
+```
+
+Puis l'image, telle que le Runtime la recevra :
+
+```bash
+docker buildx build --platform linux/arm64 --provenance=false -f Dockerfile.runtime -t rag-agent:local --load .
+docker run -d --rm --name rag-agent -p 8080:8080 --env-file <(aws configure export-credentials --profile rag-dev --format env-no-export) -e AWS_REGION=eu-west-3 -e RAG_MODEL_PROVIDER=bedrock -e RAG_LLM_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0 -e RAG_TOOLS_SOURCE=gateway -e RAG_GATEWAY_URL=$RAG_GATEWAY_URL -e RAG_GATEWAY_ROLE_ARN=$RAG_GATEWAY_ROLE_ARN rag-agent:local
+until curl -sf localhost:8080/ping; do sleep 1; done
+curl -s -i localhost:8080/invocations -H 'content-type: application/json' -d '{"question": "Que dit l article 89 ?"}'
+docker logs rag-agent
+docker stop rag-agent
+```
+
+| Essai | Résultat |
+|---|---|
+| processus local, Ollama | ✅ réponse, `request_id: "essai-1"` : l'en-tête du Runtime suit la requête jusqu'à nos journaux |
+| conteneur, Bedrock suspendu | **503**, `Retry-After: 3600`, `reason: "paused"` : le même classement que dans la Lambda |
+| démarrage du conteneur | **1 s** jusqu'au premier `/ping` |
+
+> **Pièges :**
+> 1. Interroger un conteneur juste après `docker run` : il n'écoute pas encore, et `curl -s` se tait. Attendre `/ping` (`until curl -sf …/ping`).
+> 2. Les journaux en double : le SDK a son propre gestionnaire, et ses messages remontent aussi au nôtre. `propagate = False` sur le journal `bedrock_agentcore`.
+> 3. `--platform linux/arm64` : sur un Mac Apple Silicon, l'image est ARM64 par défaut ; sur un PC ou un runner x86, il faut l'émulation, ou un runner ARM.
+> 4. Croire que `HealthyBusy` signifie « je traite une requête » : constaté, `/ping` reste `Healthy` pendant une invocation. Le Runtime voit déjà les requêtes en cours ; `HealthyBusy` signale le travail qui **continue après la réponse** (tâches déclarées par `add_async_task`), pour que la session ne soit pas arrêtée comme inactive.
+> 5. Passer des identifiants à un conteneur : `--env-file <(aws configure export-credentials …)` les donne sans les écrire sur le disque ; jamais `-e AWS_SECRET_ACCESS_KEY=…`, qui reste dans l'historique du terminal.
+
+> **Exercice :** dans `rag_app/runtime.py`, entoure (le temps de l'essai, sans commiter) l'appel à `answer` de `task_id = app.add_async_task("agent")` et `app.complete_async_task(task_id)`, puis relance l'interrogation de `/ping` pendant un calcul. Que lis-tu maintenant, et `time_of_last_update` change-t-il ? Pourquoi ne garde-t-on pas cette modification ?
+
+---
+
+*Suite : P8.5c, ci-dessous.*
+
+## 69. P8.5c — L'agent sur AgentCore Runtime : la chaîne d'identité, pour de vrai
+
+Depuis P8.3, la Gateway attendait un rôle qui n'existait pas : `rag-dev-runtime`. Il existe maintenant, et c'est le rôle d'**exécution** d'un Runtime AgentCore : une microVM par session, qui exécute notre image ARM64.
+
+```text
+invoke_runtime.py ─SigV4─► endpoint « live » ─► Runtime rag_dev_agent (version 1, image @sha256)
+                                                   │ rôle rag-dev-runtime
+                                                   ├─► Bedrock (profil eu.)      🔒 suspendu
+                                                   └─► Gateway ─► IAM ✓ ─► Cedar ✓ ─► Lambda ─► S3 Vectors
+```
+
+### Déployer
+
+```bash
+export AWS_PROFILE=rag-dev
+terraform -chdir=infra/shared apply
+scripts/push-image.sh runtime
+terraform -chdir=infra/envs/dev/agent apply
+uv run python scripts/invoke_runtime.py dev "Que dit l'article 89 ?"
+```
+
+L'image est désignée par le SHA du commit dans `infra/envs/dev/agent/terraform.tfvars`, résolue en **empreinte** : chaque version du Runtime désigne des octets précis.
+
+### Versions et endpoints
+
+Chaque modification du Runtime crée une **version** immuable (`1`, `2`…). Un **endpoint** désigne une version :
+
+| Endpoint | Créé par | Pointe vers |
+|---|---|---|
+| `DEFAULT` | AgentCore | toujours la dernière version |
+| `live` | nous (Terraform) | la dernière, ou une version choisie : `-var endpoint_version=1` pour revenir en arrière |
+
+C'est l'alias `live` de la Lambda (ADR-0065), transposé.
+
+### Ce qu'on a observé
+
+| Question | Réponse |
+|---|---|
+| Le rôle du Runtime passe-t-il la Gateway, sans rien retoucher ? | **Oui** : Cedar compte une `AllowDecisions`. La politique de ressource (`aws:PrincipalArn`) et Cedar (`IamEntity` = ARN STS du rôle) avaient été écrites pour un rôle qui n'existait pas encore |
+| MMDSv2, exigé par AWS mais inconnu de Terraform ? | activé d'office (`requireMMDSV2: true`) |
+| Que devient notre 503 + Retry-After ? | **424 `RuntimeClientError`** « Received error (503) from runtime » : le code survit dans le message, le corps et `Retry-After` sont perdus |
+| Combien de temps ? | 7,7 s vu de l'appelant, 2,2 s dans le conteneur : ~5 s de démarrage à froid |
+
+> **Pièges :**
+> 1. Le Runtime **enveloppe** les erreurs du conteneur : tout code 4xx ou 5xx devient un 424. Un code HTTP soigneusement choisi dans le conteneur ne traverse pas ; seul un 200 transporte un corps jusqu'à l'appelant.
+> 2. Le Runtime crée lui-même ses groupes de journaux (`…/runtimes/<id>-DEFAULT`, `…-live`), **sans durée de conservation** : ils grossissent indéfiniment si personne ne la règle.
+> 3. Le nom d'un Runtime n'accepte que lettres, chiffres et `_` (`rag_dev_agent`), alors qu'un rôle IAM accepte `-` (`rag-dev-runtime`) : deux conventions dans les mêmes motifs d'ARN.
+> 4. L'identifiant de session : 33 caractères au moins. Un `uuid4()` seul (32 caractères hexadécimaux) ne suffit pas.
+
+> **Exercice :** relance `invoke_runtime.py` deux fois avec la **même** session (`--session essai-…`, recopiée de la première sortie), puis une fois sans. Compare les durées : laquelle paie le démarrage à froid ? Puis retrouve tes trois `request_id` dans le groupe de journaux `…-live` : combien de flux `[runtime-logs]` différents ont servi ?
+
+---
+
+*Suite : P8.6a, ci-dessous.*
+
+## 70. P8.6a — Quand le transport mange l'erreur : une enveloppe
+
+En P8.5b, on avait soigné les codes HTTP du conteneur : 400 pour une question invalide, 503 + `Retry-After` quand Bedrock est indisponible. En P8.5c, le Runtime les a tous transformés en **424** :
+
+```text
+conteneur : 503 {"error": "Le service est en pause…"}  +  Retry-After: 3600
+     │
+Runtime   : 424 RuntimeClientError « Received error (503) from runtime »        ← corps et en-tête perdus
+```
+
+C'est un choix d'AWS : pour l'appelant, un 4xx ou 5xx **du conteneur** ne doit pas se confondre avec un 4xx ou 5xx **du service** (droits, quotas). Il l'emballe donc dans un code à lui, et ne garde que le numéro.
+
+### La parade : le code voyage dans le corps
+
+Le conteneur répond toujours **200**, et met le vrai code **dans** la réponse :
+
+```json
+{"status": 503, "error": "Le service est en pause. Réessayez plus tard.", "request_id": "…", "retry_after": 3600}
+```
+
+Le **BFF** (P8.6b) fera le chemin inverse pour le navigateur : `status` devient le code HTTP, `retry_after` l'en-tête `Retry-After`.
+
+```bash
+export AWS_PROFILE=rag-dev
+scripts/push-image.sh runtime
+terraform -chdir=infra/envs/dev/agent apply
+uv run python scripts/invoke_runtime.py dev "Que dit l'article 89 ?"
+uv run python scripts/invoke_runtime.py dev ""
+```
+
+| Question | Version 1 | Version 2 |
+|---|---|---|
+| article 89 (Bedrock suspendu) | 424 « Received error (503) » | HTTP 200, enveloppe **503**, message et `retry_after: 3600` |
+| question vide | 424 « Received error (400) » | HTTP 200, enveloppe **400** « La question est vide. » |
+
+Une nouvelle image **modifie** le Runtime (même ARN) et crée la **version 2** ; l'endpoint `live` la suit dans la même application.
+
+> **Pièges :**
+> 1. Un code HTTP ne traverse pas forcément les intermédiaires : un service qui « héberge » ton code peut le réécrire. Toujours vérifier de bout en bout, avec un vrai appel.
+> 2. Avec une enveloppe, le transport dit toujours « 200 » : les tableaux de bord du Runtime ne voient plus les erreurs. Il faut lire `status`, ou compter les erreurs ailleurs (nos journaux, le BFF).
+> 3. La CLI AWS (Python) et Terraform (Go) ne lisent pas les identifiants SSO de la même façon : la CLI peut encore marcher avec des identifiants en cache quand Terraform échoue déjà (« Session token not found or invalid »). `aws sso login` remet les deux d'accord.
+
+> **Exercice :** pose une question de 501 caractères (`python3 -c "print('a'*501)"`). Prédis l'enveloppe, puis vérifie. Ensuite, relance avec `--session` la même session deux fois : de combien la seconde est-elle plus rapide ?
+
+---
+
+*Suite : P8.6b, ci-dessous.*
+
+## 71. P8.6b — Le BFF : quelqu'un qui a une identité AWS, entre le navigateur et l'agent
+
+Un navigateur anonyme ne peut pas appeler le Runtime : `InvokeAgentRuntime` exige une signature **SigV4**, donc des identifiants AWS. Et CloudFront, qui signe déjà pour notre Lambda (OAC), ne sait pas signer pour AgentCore. Il faut un intermédiaire **qui a une identité** : le **BFF** (*backend for frontend*), une Lambda mince.
+
+```text
+navigateur ─► CloudFront + WAF ─OAC─► BFF (Lambda zip, rôle rag-dev-bff) ─SigV4─► Runtime ─► Gateway ─► …
+```
+
+### Ce que fait le BFF, et rien de plus
+
+| Étape | Pourquoi ici |
+|---|---|
+| refuser un corps trop gros, non JSON, une question vide | ça ne coûte rien : le Runtime (une microVM) n'est pas réveillé |
+| reprendre la session de la page (`x-session-id`) | la mémoire de conversation (P8.7) en dépendra |
+| appeler `InvokeAgentRuntime`, **sans nouvelle tentative** | une question a peut-être déjà appelé le modèle : la reposer coûte deux fois |
+| retraduire l'enveloppe (`status`, `retry_after`) en vrai code HTTP | le navigateur, lui, lit des codes HTTP (ADR-0064) |
+| plafonner la concurrence (1 en dev) | la facture du modèle reste bornée (ADR-0043) |
+
+Et le Runtime n'accepte plus **que** lui : même recette que la Gateway en P8.3, un `Deny` sur `aws:PrincipalArn`, avec un nom de rôle réservé d'avance.
+
+### Essayer
+
+```bash
+export AWS_PROFILE=rag-dev
+uv run python scripts/call_bff.py dev "Que dit l'article 89 ?"
+uv run python scripts/call_bff.py dev ""
+uv run python scripts/invoke_runtime.py dev "Que dit l'article 89 ?"
+curl -s -i -X POST "$(aws ssm get-parameter --name /rag/dev/bff/function-url --query Parameter.Value --output text)api/ask" -d '{"question":"x"}' | head -1
+```
+
+| Appel | Résultat |
+|---|---|
+| BFF, article 89 (Bedrock suspendu) | **503**, `Retry-After: 3600`, en 4,8 s |
+| BFF, question vide | **400** en 0,2 s : le Runtime dort toujours |
+| Runtime en direct, administrateur | **403** « explicit deny in a resource-based policy » |
+| BFF sans signature | **403** |
+
+Et le BFF démarre à froid en **0,3 s** : sans LangChain, une Lambda n'a presque rien à charger.
+
+> **Pièges :**
+> 1. `InvokeAgentRuntime` porte sur **deux** ressources à la fois : le Runtime et son endpoint. Le droit du BFF les nomme toutes les deux (`…/runtime-endpoint/live`).
+> 2. Une nouvelle tentative automatique (le réglage par défaut des SDK) est une mauvaise idée devant un agent : chaque essai rappelle le modèle. Le BFF la coupe (`total_max_attempts = 1`).
+> 3. Tous les refus ne se ressemblent pas : le Runtime dit « explicit deny in a resource-based policy », la Gateway un simple « Insufficient permissions ». Ne pas compter sur un message d'erreur pour savoir ce qui a refusé.
+
+> **Exercice :** pose trois questions avec la **même** session (`--session` suivi de 40 caractères, par exemple `essai-` puis `uuidgen | tr -d -`), et regarde, dans les journaux du BFF (`/aws/lambda/rag-dev-bff`), les champs `latency_ms` et `runtime_request_id`. La première est-elle plus lente ? Le BFF, lui, a-t-il redémarré à froid (`initDurationMs`) ?
+
+---
+
+*Suite : P8.6c, ci-dessous.*
+
+## 72. P8.6c — La page publique sur AgentCore
+
+On pensait « basculer » : faire passer `/api/*` de l'ancienne Lambda au BFF. En regardant l'état réel (`scripts/env.sh status all`), surprise : en dev, ni l'ancienne Lambda, ni CloudFront, ni les alarmes n'existaient plus, l'environnement avait été descendu. La bascule est devenue un **premier déploiement**, directement sur la nouvelle chaîne :
+
+```text
+navigateur ─► CloudFront + WAF ─OAC─► BFF ─SigV4─► Runtime (microVM de la session) ─► Gateway ─► Cedar ─► outils
+   └ x-session-id (un onglet = une conversation)
+```
+
+> **Leçon :** avant de modifier une infrastructure, regarde ce qui existe **vraiment**, pas ce que tu crois. Un `status` coûte une minute ; un plan qui veut « créer » 20 ressources là où tu croyais en « modifier » 2 est un signal d'arrêt.
+
+### Ce qui a changé
+
+- **`api_component = "bff"`** dans les couches `edge` et `observability` de dev : elles lisent le contrat du BFF, de même forme que l'ancien. Revenir en arrière tient en une valeur.
+- **La page** envoie `x-session-id` : un `crypto.randomUUID()` gardé dans `sessionStorage`, donc un par onglet, effacé à sa fermeture.
+- **Le BFF parle comme l'ancienne Lambda** dans ses journaux (`answered`, `upstream_unavailable`…) : les alarmes n'ont pas eu à changer.
+
+### Essayer, depuis Internet
+
+```bash
+export AWS_PROFILE=rag-dev
+D=$(aws ssm get-parameter --name /rag/dev/edge/distribution-domain --query Parameter.Value --output text)
+curl -s "https://$D/api/health"
+```
+
+Puis ouvre `https://$D` et pose une question : tant que Bedrock est suspendu, la page affiche « Le service est en pause. Réessayez plus tard. », le **503** venu du Runtime, traduit par le BFF, à travers CloudFront.
+
+| Essai | Résultat |
+|---|---|
+| `GET /` | 200, la page |
+| `GET /api/health` | 200, le BFF |
+| `POST /api/ask`, deux fois la même session | 503 + `Retry-After: 3600` ; 1,8 s puis 0,7 s |
+
+> **Pièges :**
+> 1. Un abonnement SNS par e-mail n'envoie rien tant qu'on n'a pas cliqué sur le lien de confirmation (`PendingConfirmation`).
+> 2. CloudFront signe la requête vers la Function URL (OAC) : pour un POST, le navigateur doit fournir l'empreinte du corps (`x-amz-content-sha256`). Avec `curl`, il faut la calculer soi-même (`shasum -a 256`), sinon la Function URL répond 403.
+> 3. Une alarme sur une fonction qui ne reçoit plus de trafic ne se déclenche jamais : quand le chemin change, la surveillance doit changer avec lui.
+
+> **Exercice :** ouvre la page dans deux onglets. Dans les outils de développement (Application → Session Storage), compare `rag-session-id` : est-ce le même ? Pose une question dans chacun, puis retrouve les deux sessions dans les journaux du Runtime (`sessionId`).
+
+---
+
+*Suite : P8.7, ci-dessous (le retrait de l'ancienne Lambda est reporté à P8.14).*
+
+## 73. P8.7 — La mémoire courte : se souvenir d'une conversation, et savoir l'oublier
+
+Jusqu'ici, chaque question était **seule** : « Et qui peut en prendre l'initiative ? » ne voulait rien dire pour l'agent. Avec **AgentCore Memory**, chaque échange réussi devient un **événement** de la session (l'identifiant envoyé par la page, un par onglet), et l'agent relit les derniers événements avant de répondre.
+
+```text
+page (x-session-id) ─► BFF ─► Runtime ─┬─► Memory : relire la dernière heure de la session
+                                       ├─► agent  : [échanges précédents] + question
+                                       └─► Memory : enregistrer (question, réponse) si la réponse est un succès
+```
+
+### Mémoire courte, mémoire longue
+
+| | Mémoire courte (ici) | Mémoire longue (écartée) |
+|---|---|---|
+| Ce qui est gardé | les échanges bruts, par session | des **extraits** : résumés, préférences, faits, tirés des échanges par un modèle |
+| Portée | une conversation | d'une session à l'autre, pour un même utilisateur |
+| Pour des visiteurs anonymes ? | oui : la session suffit | non : il faudrait les reconnaître, et retenir ce qu'ils disent |
+
+### La promesse, confrontée au service
+
+On voulait « oublier au bout d'une heure ». AgentCore Memory garde ses événements **7 jours au minimum**. D'où une promesse en trois parties, écrite sur la page :
+
+1. l'agent ne **relit** que la dernière heure ;
+2. AWS **efface** tout au bout de 7 jours ;
+3. « Nouvelle conversation » **efface** tout de suite (`DeleteEvent`, un par événement).
+
+### Ce qu'on a observé
+
+| Essai | Résultat |
+|---|---|
+| « Que dit l'article 89 ? » puis « Que dit l'article 11, et en quoi diffère-t-il de l'article dont tu viens de me parler ? » (Runtime local, Ollama) | la 2e réponse compare 11 **et 89** ; l'outil n'a lu que le 11 : le 89 vient de la mémoire |
+| après `forget` | `remembered_turns: 0` : oublié |
+| `POST /api/forget` sur la page publique | `{"forgotten": 1}` : effacé à travers CloudFront, le BFF et le Runtime |
+| « Et qui peut en prendre l'initiative ? » | contexte relu, mais 503 : le premier outil imposé (`search_constitution`) exige Bedrock |
+
+> **Pièges :**
+> 1. Croire une promesse avant de lire les limites du service : « TTL 1 h » était écrit dans l'ADR-0070, le service impose 7 jours.
+> 2. La page disait « le contenu de votre question n'est pas conservé » : vrai jusqu'à P8.6, **faux** avec la mémoire. Chaque nouvelle donnée conservée oblige à relire la notice.
+> 3. Le routeur du graphe ne regarde que la question : une question de suivi sans article part en recherche sémantique, même quand la réponse est dans le contexte.
+> 4. Une ancienne réponse n'est pas une source : l'agent peut citer une page lue au tour précédent, sans qu'elle apparaisse dans les sources de ce tour.
+> 5. Une panne de la mémoire ne doit pas bloquer la réponse : sans contexte, l'agent répond encore (journal `memory_unavailable`).
+
+> **Exercice :** ouvre la page publique, pose une question, puis clique « Nouvelle conversation » et regarde, dans les outils de développement (Network), la requête `POST /api/forget` : quel en-tête porte la session ? Quelle réponse revient ? Que devient `rag-session-id` dans Session Storage ?
+
+---
+
+*Suite : P8.8 — AgentCore Observability : traces, et la conservation des journaux du Runtime.*
+
+## 74. P8.8 — Observer l'agent : une trace par question
+
+Les journaux disent **ce qui s'est passé** (une ligne par événement) ; les métriques, **combien** ; une **trace** dit **par où** est passée une question, et combien de temps chaque étape a pris. Une trace est un arbre de **spans** (une étape chacun), reliés par un identifiant de trace transmis d'un service à l'autre.
+
+```text
+trace a365b2 ─ rag-dev-bff (Lambda)                       2,9 s
+               └─ POST /invocations (Runtime)             1,4 s
+                  ├─ Bedrock AgentCore.ListEvents          90 ms   mémoire
+                  └─ invoke_agent LangGraph               610 ms
+                     ├─ execute_tool get_article           493 ms   → POST Gateway
+                     └─ chat eu.anthropic.claude-haiku…     104 ms   ERROR (Bedrock suspendu)
+```
+
+### Les pièces
+
+| Pièce | Rôle |
+|---|---|
+| **ADOT** (`aws-opentelemetry-distro`), lancé par `opentelemetry-instrument` | instrumente LangGraph, les outils, Bedrock et les appels AWS, **sans toucher au code** |
+| **AgentCore** | fournit au conteneur la destination des traces (variables `OTEL_*`) |
+| **Transaction Search** (compte) | X-Ray range les spans dans CloudWatch Logs (`aws/spans`, ou le flux `spans` du groupe de l'agent) et en indexe 1 % |
+| **Console CloudWatch → GenAI Observability** | lit ces spans : sessions, traces, étapes, tokens |
+
+### Ce qu'on a observé (dans l'ordre)
+
+| Essai | Résultat |
+|---|---|
+| Image en local, export vers X-Ray | traces en ~20 s |
+| Runtime déployé | **rien**, et aucune erreur |
+| CloudTrail | `logs:PutResourcePolicy` refusé au rôle du Runtime : AgentCore ne pouvait pas ouvrir le groupe de l'agent à X-Ray |
+| Droit accordé | toujours rien |
+| BFF en traçage **actif** | la trace complète, du BFF au modèle |
+
+Le second silence venait de l'**échantillonnage** : la Lambda du BFF transmet son en-tête `X-Amzn-Trace-Id` (botocore l'ajoute seul) ; sans traçage actif, il porte `Sampled=0`. ADOT obéit au parent : « non échantillonné », donc tout est jeté.
+
+### Le contenu
+
+En dev, la trace montre la question, l'argument de l'outil (`{"number":"89"}`) et l'extrait lu : c'est ce qui permet de comprendre une mauvaise réponse. En prod, `AWS_REDACT_SPAN_ATTRIBUTES` remplace ces attributs par `REDACTED` **avant** l'envoi : vérifié avec un marqueur dans la question, introuvable dans les traces.
+
+> **Pièges :**
+> 1. Un réglage de **compte** (Transaction Search) se cache derrière une fonction de **service** : on l'active une fois, pour toute la région, et un `destroy` ne le désactive pas.
+> 2. Le silence n'est pas une absence d'erreur : un refus IAM pris par le service (CloudTrail) et une décision d'échantillonnage héritée ne laissent **aucune** trace dans le conteneur.
+> 3. Le parent décide : une trace commence au premier service qui la crée. S'il dit « non échantillonné », tous les suivants se taisent.
+> 4. ADOT enregistre **toujours** le contenu des conversations ; `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` ne suffit pas. Seul `AWS_REDACT_SPAN_ATTRIBUTES` le retire dans le conteneur.
+> 5. Le préfixe `aws/` est réservé : on ne crée pas `aws/spans` soi-même (X-Ray le crée, 30 jours).
+> 6. Deux bibliothèques qui exigent deux versions d'OpenTelemetry ne cohabitent pas : ADOT 0.21 veut la 1.44.0, LangFuse la 1.45 ou plus. D'où deux groupes uv incompatibles, et une CVE acceptée en connaissance de cause.
+
+> **Exercice :** dans la console CloudWatch, ouvre **GenAI Observability → Bedrock AgentCore**, puis l'agent `rag_dev_agent`. Pose une question sur la page publique de dev. Retrouve la session, puis la trace : combien de spans ? Lequel est en erreur, et pourquoi ? Dans **Transaction Search**, cherche ensuite les spans dont `name` commence par `execute_tool` : que contient `gen_ai.tool.call.arguments` ?
+
+---
+
+*Suite : P8.9 — AgentCore Evaluations : juger les réponses, à partir des traces.*
+
+## 75. P8.9 — Faire juger l'agent : des juges qui lisent les traces
+
+Le garde-fou de P6.3 compte des **mots-clés** : « cinq ans » est-il dans la réponse ? Il ne sait pas si la réponse est juste, ni si elle vient vraiment de ce que l'agent a lu. AgentCore Evaluations confie ce jugement à des **juges LLM**, qui lisent la **trace** de la session : la question, les appels d'outils, ce qu'ils ont renvoyé, la réponse.
+
+```text
+question (session neuve) ─► agent ─► traces (CloudWatch) ─► Evaluate ─┬─ TrajectoryInOrderMatch : bon premier outil ?  (calcul)
+                                                                       ├─ Correctness  : conforme à la référence ?       (juge)
+                                                                       └─ Faithfulness : appuyée sur les extraits lus ?  (juge)
+                                       + refus attendu ? (is_refusal, déterministe)
+```
+
+### Juger sans Bedrock
+
+Bedrock est suspendu : l'agent déployé ne répond pas. Mais deux faits ont rendu la brique possible :
+
+1. les **juges** sont des modèles gérés par AgentCore, pas ceux du compte : ils répondent ;
+2. l'agent tourne en **local** (Ollama, Chroma), instrumenté par ADOT, et ses traces vont dans CloudWatch comme celles du Runtime.
+
+### Ce qu'on a observé
+
+| Essai | Résultat |
+|---|---|
+| Session de dev (appel au modèle en erreur) | refusée : `SpanStatusErrorException` |
+| Contenu déplacé hors des spans (défaut d'ADOT en local) | refusée : le juge ne trouve pas la question (`AgentSpanMappingException`) |
+| Contenu sur les spans | jugée |
+| 14 questions, agent local | trajectoire 100 %, exactitude 93 %, fidélité 100 %, 0,26 $ |
+| 14 questions, dev sur Bedrock (reconstruction, B3) | trajectoire 100 %, exactitude 100 %, fidélité 98 %, refus 100 %, 0,13 $ → seuils relevés (ADR-0092) |
+| `Builtin.Refusal` sur « Je ne sais pas : cette information n'est pas dans la Constitution » | 0 : pour ce juge, ce n'est pas un refus |
+
+### Un juge mesure ce qu'il mesure
+
+`Builtin.Refusal` détecte l'**esquive** : un agent qui se dérobe. Notre agent, lui, dit honnêtement que la Constitution ne contient pas la réponse : le juge y voit une réponse fondée, pas une dérobade. Le nom de l'évaluateur ressemblait à notre besoin ; sa définition, non. Le refus attendu se vérifie donc sans juge : la phrase est **exacte** (`is_refusal`).
+
+> **Pièges :**
+> 1. Lire la **définition** d'un évaluateur, pas son nom (`get-evaluator`) : Refusal ≠ « refuse quand il faut ».
+> 2. Une session qui contient un span en erreur n'est pas jugée, même par un simple calcul.
+> 3. Un juge ne lit que ce qui est **sur** les spans : contenu masqué (prod) = rien à juger ; contenu déplacé vers les journaux = question introuvable.
+> 4. Les traces arrivent par lots, et un lot peut se perdre : vérifier qu'une session est complète avant de la juger.
+> 5. Le premier outil est imposé par le graphe : la trajectoire teste surtout le routeur. Le vrai jugement est dans l'exactitude et la fidélité.
+
+> **Exercice :** lance le Runtime local instrumenté (commande dans `scripts/evaluate_agentcore.py`), puis `AWS_PROFILE=rag-dev uv run python scripts/evaluate_agentcore.py local --only revision`. Lis l'explication du juge Correctness : que manque-t-il à la réponse ? Modifie la `reference` de cette question dans `eval_questions.json` pour n'exiger que l'initiative, relance : la note change-t-elle ? Qu'en conclure sur la responsabilité de celui qui écrit la référence ?
+
+---
+
+*Suite : P8.10 — Sécurité.*
+
+## 76. P8.10 — Sécurité : prouver les garde-fous, et ne pas garder ce qu'on a promis d'oublier
+
+Deux idées dans cette brique : un garde-fou IAM se **vérifie** (le simulateur d'IAM), et une donnée promise à l'oubli ne doit pas survivre ailleurs (dans les journaux d'audit).
+
+### Le simulateur d'IAM
+
+`iam simulate-custom-policy` et `simulate-principal-policy` évaluent une demande (action, ressource, contexte) contre des politiques, **sans rien exécuter**. `scripts/simulate_iam.py` pose 28 questions, chacune avec sa réponse attendue :
+
+| Question | Avant | Après |
+|---|---|---|
+| Le BFF, avec TOUS les droits, peut-il appeler un modèle ? | oui | non (la limite exige l'un des rôles protégés) |
+| La CI peut-elle créer `rag-dev-runtime` avec la limite ? | non | oui |
+| … et sans la limite ? | non | non |
+| Une pull request peut-elle lire les traces, les journaux de l'agent, la mémoire ? | **oui** | non |
+| … décrire ces ressources (pour `terraform plan`) ? | oui | oui |
+
+La moitié du travail était dans la colonne « avant » : sans le simulateur, on n'aurait pas su qu'une pull request pouvait lire les conversations.
+
+### Ce que garde un journal d'audit
+
+Une piste CloudTrail enregistre les appels à l'agent, aux outils et à la mémoire. Premier constat : `InvokeGateway` y figure **avec son corps**, c'est-à-dire la requête (la question du visiteur, pour la recherche) et la réponse (les extraits). La page promet 7 jours au plus et un effacement immédiat (§73) ; la piste les aurait gardés 90 jours, hors de portée du bouton « Nouvelle conversation ».
+
+D'où un filtre sur l'**appelant** : le chemin normal (BFF → agent → outils et mémoire) n'est pas journalisé, puisque nos journaux le tracent déjà, sans contenu ; tout **autre** appelant l'est, accepté ou refusé.
+
+```text
+BFF → agent, agent → outils / mémoire     : nos journaux (request_id), pas la piste
+administrateur, testeur, identifiants volés : la piste (90 jours), y compris les refus
+```
+
+> **Pièges :**
+> 1. `ReadOnlyAccess` lit beaucoup plus que des « métadonnées » : journaux, événements de mémoire, traces, fichiers S3.
+> 2. Un journal d'audit est une copie de données comme une autre : il doit respecter la même promesse de conservation.
+> 3. Le simulateur ne voit pas les politiques de ressource (Runtime, Gateway) : il vérifie les politiques d'identité et la limite. Le refus de la politique de ressource se vérifie, lui, par un vrai appel (403, constaté dans la piste).
+> 4. Un motif d'ARN de groupe de journaux (`aws/spans:*`) ne couvre pas le groupe lui-même : `aws/spans*`.
+
+> **Exercice :** lance `AWS_PROFILE=rag-dev uv run python scripts/simulate_iam.py`. Ajoute un contrôle : « la CI peut-elle supprimer le bucket de la piste CloudTrail ? » (`s3:DeleteBucket` sur `arn:aws:s3:::rag-cloudtrail-…`). Quelle réponse attends-tu, sachant que la CI a `PowerUserAccess` ? Qu'en conclure pour la couche `account` ?
+
+---
+
+*Suite : ré-audit `audit-waf`, puis P8.11 — FinOps.*

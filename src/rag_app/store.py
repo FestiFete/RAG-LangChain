@@ -66,7 +66,7 @@ class ChromaArticleStore:
                 include=["documents", "metadatas"],
             )
             if found["documents"]:
-                docs = [Document(page_content=t, metadata=m) for t, m in zip(found["documents"], found["metadatas"])]
+                docs = [Document(page_content=t, metadata=m) for t, m in zip(found["documents"], found["metadatas"], strict=True)]
                 return sort_by_alinea(docs)
         return []
 

@@ -47,15 +47,23 @@ resource "aws_sns_topic_subscription" "email" {
 }
 
 # --- Métriques métier : chaque ligne « answered » des journaux JSON alimente des métriques -----------------
+# Deux sources depuis AgentCore (P8.8, ADR-0085) : la fonction publique compte les issues vues du visiteur (questions,
+# 500, 503) ; l'agent, lui seul, sait s'il a refusé et combien de tokens il a consommés. Sans agent séparé (ancienne
+# Lambda), tout vient du même groupe.
 locals {
+  agent_log_group_name = coalesce(var.agent_log_group_name, var.log_group_name)
   log_metrics = {
-    Questions      = { pattern = "{ $.message = \"answered\" }", value = "1" }
-    Refusals       = { pattern = "{ $.message = \"answered\" && $.refused IS TRUE }", value = "1" }
-    InternalErrors = { pattern = "{ $.message = \"internal_error\" }", value = "1" }
+    Questions      = { pattern = "{ $.message = \"answered\" }", value = "1", log_group = var.log_group_name }
+    Refusals       = { pattern = "{ $.message = \"answered\" && $.refused IS TRUE }", value = "1", log_group = local.agent_log_group_name }
+    InternalErrors = { pattern = "{ $.message = \"internal_error\" }", value = "1", log_group = var.log_group_name }
     # 503 : service amont limité, lent ou en pause (ADR-0064), distinct d'un défaut du code.
-    UpstreamUnavailable = { pattern = "{ $.message = \"upstream_unavailable\" }", value = "1" }
-    InputTokens         = { pattern = "{ $.message = \"answered\" }", value = "$.input_tokens" }
-    OutputTokens        = { pattern = "{ $.message = \"answered\" }", value = "$.output_tokens" }
+    UpstreamUnavailable = { pattern = "{ $.message = \"upstream_unavailable\" }", value = "1", log_group = var.log_group_name }
+    InputTokens         = { pattern = "{ $.message = \"answered\" }", value = "$.input_tokens", log_group = local.agent_log_group_name }
+    OutputTokens        = { pattern = "{ $.message = \"answered\" }", value = "$.output_tokens", log_group = local.agent_log_group_name }
+    # Filtre d'attaques de prompt du BFF (C2, ADR-0096) : questions détectées (mode detect) ou bloquées (mode block),
+    # et pannes du filtre (la question passe alors sans contrôle).
+    PromptAttacks        = { pattern = "{ ($.message = \"answered\" || $.message = \"bad_request\") && ($.guardrail = \"detected\" || $.guardrail = \"blocked\") }", value = "1", log_group = var.log_group_name }
+    GuardrailUnavailable = { pattern = "{ $.message = \"guardrail_unavailable\" }", value = "1", log_group = var.log_group_name }
   }
 }
 
@@ -63,7 +71,7 @@ resource "aws_cloudwatch_log_metric_filter" "this" {
   for_each = local.log_metrics
 
   name           = "${var.name}-${each.key}"
-  log_group_name = var.log_group_name
+  log_group_name = each.value.log_group
   pattern        = each.value.pattern
 
   metric_transformation {
@@ -126,6 +134,43 @@ resource "aws_cloudwatch_metric_alarm" "upstream_unavailable" {
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  depends_on = [aws_cloudwatch_log_metric_filter.this]
+}
+
+# Le filtre d'attaques de prompt est en panne (C2, ADR-0096) : les questions passent sans contrôle.
+resource "aws_cloudwatch_metric_alarm" "guardrail_unavailable" {
+  alarm_name          = "${var.name}-guardrail-unavailable"
+  alarm_description   = "Le filtre d'attaques de prompt ne répond pas : les questions passent sans contrôle. Voir les journaux « guardrail_unavailable » (champ guardrail_error)."
+  namespace           = local.namespace
+  metric_name         = "GuardrailUnavailable"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  depends_on = [aws_cloudwatch_log_metric_filter.this]
+}
+
+# Une rafale d'attaques détectées : quelqu'un sonde l'agent. Le seuil dépasse un passage du jeu adversarial
+# (une quinzaine de détections), qui ne doit pas alerter à chaque déploiement.
+resource "aws_cloudwatch_metric_alarm" "prompt_attacks" {
+  alarm_name          = "${var.name}-prompt-attacks"
+  alarm_description   = "Plus de ${var.prompt_attacks_per_hour_threshold} questions détectées comme attaques de prompt en 1 h : voir les journaux du BFF (champ guardrail)."
+  namespace           = local.namespace
+  metric_name         = "PromptAttacks"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = var.prompt_attacks_per_hour_threshold
+  comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
@@ -225,9 +270,176 @@ resource "aws_cloudwatch_metric_alarm" "daily_cost" {
   depends_on = [aws_cloudwatch_log_metric_filter.this]
 }
 
+# --- Alarmes AgentCore (C1c, ADR-0095) : Runtime, Gateway, mémoire, Cedar -------------------------------------
+# Métriques publiées par AgentCore (espace AWS/Bedrock-AgentCore, gratuites). Une alarme par SIGNAL, qui additionne
+# les séries concernées par un calcul de métriques : moins d'alarmes facturées, et un e-mail par problème. FILL(…, 0) :
+# une série sans donnée (aucun appel) compte zéro au lieu d'effacer la somme.
+locals {
+  agentcore_alarms = var.agentcore == null ? 0 : 1
+  ac               = var.agentcore
+  agentcore_ns     = "AWS/Bedrock-AgentCore"
+  runtime_dims = local.ac == null ? {} : {
+    Name = local.ac.runtime_metric_name, Operation = "InvokeAgentRuntime", Resource = local.ac.runtime_arn
+  }
+  gateway_dims = local.ac == null ? {} : { Operation = "InvokeGateway", Protocol = "MCP", Resource = local.ac.gateway_arn }
+}
+
+# Erreurs côté AWS (5xx) du Runtime ou de la Gateway : le visiteur reçoit un 503 ou une réponse dégradée.
+resource "aws_cloudwatch_metric_alarm" "agentcore_errors" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-agentcore-system-errors"
+  alarm_description   = "Erreurs système d'AgentCore (Runtime ou Gateway) sur 5 min."
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  metric_query {
+    id          = "errors"
+    expression  = "FILL(runtime, 0) + FILL(gateway, 0)"
+    label       = "Erreurs système AgentCore"
+    return_data = true
+  }
+
+  metric_query {
+    id = "runtime"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "SystemErrors"
+      dimensions  = local.runtime_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+
+  metric_query {
+    id = "gateway"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "SystemErrors"
+      dimensions  = local.gateway_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+}
+
+# Erreurs système de la mémoire de conversation. AWS ne publie ces séries qu'à la première erreur, et la documentation
+# n'en donne pas les dimensions : une requête Metrics Insights filtre sur la seule dimension « Resource », quelles que
+# soient les autres (OR et IN n'y sont pas acceptés, d'où une alarme à part). Ses limitations remontent en 503 par
+# l'agent : l'alarme upstream_unavailable les voit déjà.
+resource "aws_cloudwatch_metric_alarm" "memory_errors" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-memory-system-errors"
+  alarm_description   = "Erreurs système de la mémoire de conversation (AgentCore Memory) sur 5 min."
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  metric_query {
+    id          = "errors"
+    expression  = "SELECT SUM(SystemErrors) FROM \"${local.agentcore_ns}\" WHERE Resource = '${local.ac.memory_arn}'"
+    period      = 300
+    label       = "Erreurs système de la mémoire"
+    return_data = true
+  }
+}
+
+# Limitations (quota de sessions ou d'appels) : les visiteurs reçoivent des 503 « réessayez ».
+resource "aws_cloudwatch_metric_alarm" "agentcore_throttles" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-agentcore-throttles"
+  alarm_description   = "Appels limités par AgentCore (Runtime ou Gateway) sur 5 min."
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  metric_query {
+    id          = "throttles"
+    expression  = "FILL(runtime, 0) + FILL(gateway, 0)"
+    label       = "Appels limités AgentCore"
+    return_data = true
+  }
+
+  metric_query {
+    id = "runtime"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "Throttles"
+      dimensions  = local.runtime_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+
+  metric_query {
+    id = "gateway"
+    metric {
+      namespace   = local.agentcore_ns
+      metric_name = "Throttles"
+      dimensions  = local.gateway_dims
+      stat        = "Sum"
+      period      = 300
+    }
+  }
+}
+
+# Un refus Cedar : l'agent a tenté un outil ou des arguments que la politique interdit (ADR-0076). En temps normal,
+# il n'appelle que ce qui est permis : un refus signale une injection de prompt réussie… ou un test.
+resource "aws_cloudwatch_metric_alarm" "cedar_denies" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-cedar-deny"
+  alarm_description   = "La politique Cedar de la Gateway a refusé un appel d'outil (injection de prompt possible) sur 5 min."
+  namespace           = local.agentcore_ns
+  metric_name         = "DenyDecisions"
+  dimensions          = { OperationName = "AuthorizeAction", PolicyEngine = local.ac.policy_engine_id }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
+# Une session = une microVM facturée (vCPU, et mémoire pendant 300 s d'inactivité) : trop de sessions, c'est la dépense
+# du Runtime qui dérive, avant que le budget ne le voie (la facturation arrive avec ~24 h de retard).
+resource "aws_cloudwatch_metric_alarm" "agentcore_sessions" {
+  count = local.agentcore_alarms
+
+  alarm_name          = "${var.name}-agentcore-sessions-high"
+  alarm_description   = "Plus de ${var.sessions_per_hour_threshold} sessions du Runtime en une heure : la dépense du Runtime dérive."
+  namespace           = local.agentcore_ns
+  metric_name         = "Sessions"
+  dimensions          = local.runtime_dims
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = var.sessions_per_hour_threshold
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+}
+
 # --- Tableau de bord ---------------------------------------------------------------------------------------
 locals {
   fn = var.function_name
+  # La fonction publique et, s'il est séparé, l'agent : une erreur de l'un ou de l'autre apparaît dans la même table.
+  log_sources = join(" | ", [for group in distinct([var.log_group_name, local.agent_log_group_name]) : "SOURCE '${group}'"])
 }
 
 resource "aws_cloudwatch_dashboard" "this" {
@@ -303,7 +515,7 @@ resource "aws_cloudwatch_dashboard" "this" {
           title  = "Dernières erreurs (journaux JSON)"
           region = var.region
           view   = "table"
-          query  = "SOURCE '${var.log_group_name}' | fields @timestamp, level, message, errorType, errorMessage, request_id | filter level = 'ERROR' | sort @timestamp desc | limit 20"
+          query  = "${local.log_sources} | fields @timestamp, level, message, errorType, errorMessage, request_id | filter level = 'ERROR' | sort @timestamp desc | limit 20"
         }
       },
     ]

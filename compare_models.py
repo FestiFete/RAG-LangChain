@@ -77,7 +77,7 @@ if __name__ == "__main__":
 
 
     print("\n--- Fidélité (juge qwen3:8b, sans la question ; refus = fidèle) ---")
-    for name, rows in report.items():
+    for rows in report.values():
         for r in rows:
             if "faithful" in r:
                 continue

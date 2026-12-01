@@ -1,10 +1,17 @@
-# Promotion en prod (P7.5b, ADR-0067). DÉCLENCHEMENT MANUEL seulement (« Run workflow » sur main) : sur un dépôt
-# privé en offre gratuite, GitHub n'offre ni relecteurs d'environnement ni protection de branche ; le clic EST
-# l'approbation. Fusionner une release (PR develop → main) ne déploie donc rien tout seul.
-# La prod ne construit JAMAIS d'image : elle déploie celle que désigne infra/envs/prod/app/terraform.tfvars,
-# déjà construite et évaluée en dev (étiquettes immuables). Un seul job, dans l'environnement GitHub « prod »
-# (branche main seulement) : déploiement, évaluation de la version candidate, puis bascule de l'alias live
-# SEULEMENT si le garde-fou est vert (ADR-0065). Sinon, la version servie ne change pas.
+# Promotion en prod sur AgentCore (C4, ADR-0099, reprend ADR-0067). DÉCLENCHEMENT MANUEL seulement (« Run workflow »
+# sur main) : le clic EST l'approbation. Fusionner une release (PR develop → main) ne déploie donc rien tout seul.
+#
+#   release (dev) ─► couches prod (« live » figé) ─► bascule ─► contrôle par le BFF de prod ─► retour arrière si rouge
+#
+# - La prod ne construit JAMAIS d'image : elle déploie celle que désigne infra/envs/prod/agent/terraform.tfvars, qui
+#   doit être CELLE QUE LA DEV SERT (même empreinte), donc déjà évaluée avant sa bascule en dev (ADR-0098).
+# - AgentCore Evaluations (Q12) juge cette image EN DEV : ses juges lisent le contenu des traces, masqué en prod
+#   (ADR-0085, ADR-0086).
+# - En prod, le BFF est le seul appelant du Runtime (ADR-0098) : pas d'évaluation du candidat avant la bascule. Le
+#   contrôle se fait après, par le BFF de prod (garde-fou de référence et jeu adversarial) ; s'il est rouge, « live »
+#   revient à la version précédente et le job échoue.
+# - account, shared et bootstrap restent manuels (ADR-0097) : après le PREMIER déploiement de la prod, appliquer
+#   account pour que le coupe-circuit protège aussi les rôles de prod (le récapitulatif le rappelle).
 name: deploy-prod
 
 on:
@@ -22,28 +29,52 @@ env:
   AWS_REGION: eu-west-3
   AWS_ACCOUNT_ID: "069295248429"
   TERRAFORM_VERSION: 1.16.6
-  RAG_ENV: prod # call_api.py et evaluate.py visent la prod
 
 jobs:
   release:
-    name: Release prod (approbation, déploiement, évaluation, bascule si vert)
+    name: Release prod (vérification en dev, déploiement, bascule, contrôle)
     if: github.ref == 'refs/heads/main' # l'environnement prod le refuserait de toute façon (branche main seulement)
     runs-on: ubuntu-24.04
     environment: prod
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-rag-ci-deploy
           aws-region: ${{ env.AWS_REGION }}
-      - name: L'image désignée existe (construite et évaluée en dev)
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.0"
+      - name: Dépendances Python (versions exactes de uv.lock)
+        run: uv sync --frozen
+
+      # --- 1. L'image de la release est celle que la dev sert, déjà évaluée ------------------------------------
+      - name: L'image désignée est celle que la dev sert
+        id: image
         run: |
-          tag="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' infra/envs/prod/app/terraform.tfvars)"
-          url="$(aws ssm get-parameter --name /rag/shared/container-registry/repository-url --query Parameter.Value --output text)"
-          aws ecr describe-images --repository-name "${url##*/}" --image-ids imageTag="$tag" >/dev/null \
+          tag="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' infra/envs/prod/agent/terraform.tfvars)"
+          [[ -n "$tag" ]] || { echo "::error::image_tag introuvable dans infra/envs/prod/agent/terraform.tfvars"; exit 1; }
+          url="$(aws ssm get-parameter --name /rag/shared/agent-registry/repository-url --query Parameter.Value --output text)"
+          digest="$(aws ecr describe-images --repository-name "${url##*/}" --image-ids imageTag="$tag" \
+            --query 'imageDetails[0].imageDigest' --output text 2>/dev/null)" \
             || { echo "::error::Image $tag absente d'ECR : la prod ne construit pas d'image, elle promeut celle de dev"; exit 1; }
-          echo "Image $tag présente dans ECR."
+          id="$(aws ssm get-parameter --name /rag/dev/agent/runtime-id --query Parameter.Value --output text)"
+          live="$(aws bedrock-agentcore-control get-agent-runtime-endpoint --agent-runtime-id "$id" --endpoint-name live --query liveVersion --output text)"
+          served="$(aws bedrock-agentcore-control get-agent-runtime --agent-runtime-id "$id" --agent-runtime-version "$live" \
+            --query 'agentRuntimeArtifact.containerConfiguration.containerUri' --output text)"
+          if [[ "$served" != *"@$digest" ]]; then
+            echo "::error::La dev sert $served, pas l'image $tag ($digest) : déployer et évaluer cette image en dev d'abord"
+            exit 1
+          fi
+          echo "Image $tag ($digest) : celle que « live » sert en dev (version $live)."
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - name: AgentCore Evaluations sur la dev (même image)
+        run: |
+          set -o pipefail
+          uv run python scripts/evaluate_agentcore.py dev --gate | tee agentcore.txt
+
+      # --- 2. Couches prod, « live » figé sur la version servie ------------------------------------------------
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
@@ -52,41 +83,97 @@ jobs:
         run: |
           mkdir -p "$HOME/.terraform.d/plugin-cache"
           echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >>"$GITHUB_ENV"
+      - name: Version servie par « live » en prod
+        id: live
+        run: |
+          id="$(aws ssm get-parameter --name /rag/prod/agent/runtime-id --query Parameter.Value --output text 2>/dev/null || true)"
+          version=""
+          if [[ -n "$id" ]]; then
+            version="$(aws bedrock-agentcore-control get-agent-runtime-endpoint --agent-runtime-id "$id" \
+              --endpoint-name live --query liveVersion --output text 2>/dev/null || true)"
+            [[ "$version" =~ ^[0-9]+$ ]] || version=""
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "« live » sert la version ${version:-(aucune : premier déploiement)} en prod."
       - name: data
         run: scripts/apply-layer.sh envs/prod/data
-      - name: app
-        run: scripts/apply-layer.sh envs/prod/app
+      # Index vide (premier déploiement, environnement recréé) : copie des vecteurs depuis la dev, SANS Bedrock
+      # (ADR-0066, ADR-0069), comme scripts/env.sh. Même modèle et même dimension, vérifiés par copy_vectors.py.
+      # Jamais de copie sur un index déjà rempli : la prod ne suit pas les essais faits en dev.
+      - name: Vecteurs de la prod (copie depuis la dev si l'index est vide)
+        run: |
+          bucket="$(aws ssm get-parameter --name /rag/prod/vector-store/bucket-name --query Parameter.Value --output text)"
+          index="$(aws ssm get-parameter --name /rag/prod/vector-store/index-name --query Parameter.Value --output text)"
+          first="$(aws s3vectors list-vectors --vector-bucket-name "$bucket" --index-name "$index" \
+            --max-results 1 --query 'vectors[0].key' --output text 2>/dev/null || true)"
+          if [[ -z "$first" || "$first" == None ]]; then
+            echo "Index prod vide : copie des vecteurs depuis la dev."
+            uv run python scripts/copy_vectors.py dev prod
+          else
+            echo "Index prod déjà rempli : rien à copier."
+          fi
+      - name: tools
+        run: scripts/apply-layer.sh envs/prod/tools
+      - name: gateway
+        run: scripts/apply-layer.sh envs/prod/gateway
+      - name: agent (« live » figé)
+        env:
+          TF_VAR_endpoint_version: ${{ steps.live.outputs.version }}
+        run: |
+          [[ -n "$TF_VAR_endpoint_version" ]] || unset TF_VAR_endpoint_version # premier déploiement : la dernière
+          scripts/apply-layer.sh envs/prod/agent
+      - name: bff
+        run: scripts/apply-layer.sh envs/prod/bff
       - name: edge
         id: edge
         run: scripts/apply-layer.sh envs/prod/edge
       - name: Invalidation du cache de la page
         if: steps.edge.outputs.changed == 'true'
         run: scripts/invalidate-web.sh prod
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          version: "0.13.0"
-      - name: Dépendances Python (versions exactes de uv.lock)
-        run: uv sync --frozen
-      - name: Version candidate
-        id: candidate
-        run: echo "version=$(scripts/lambda-release.sh candidate prod)" >>"$GITHUB_OUTPUT"
-      - name: Évaluation de la version candidate (avant bascule)
-        id: gate
+      - name: observability
+        run: scripts/apply-layer.sh envs/prod/observability
+
+      # --- 3. Bascule, contrôle par le BFF de prod, retour arrière si rouge ------------------------------------
+      - name: Bascule de « live » sur la dernière version
+        run: scripts/apply-layer.sh envs/prod/agent
+      - name: Contrôle de la prod (garde-fou de référence et jeu adversarial, par le BFF)
+        id: check
+        continue-on-error: true
         env:
-          VERSION: ${{ steps.candidate.outputs.version }}
+          RAG_ENV: prod
         run: |
           set -o pipefail
-          uv run python evaluate.py lambda --gate --qualifier "$VERSION" | tee evaluation.txt
-      # Prod : bascule SEULEMENT si le garde-fou est vert. Une étape en échec arrête le job : l'alias ne bouge pas.
-      - name: Mise en service (alias live)
+          uv run python evaluate.py deployed --gate | tee reference.txt
+          uv run python scripts/evaluate_adversarial.py dev --gate | tee adversarial.txt
+      - name: Retour arrière de « live »
+        if: steps.check.outcome == 'failure' && steps.live.outputs.version != ''
         env:
-          VERSION: ${{ steps.candidate.outputs.version }}
-        run: scripts/lambda-release.sh promote prod "$VERSION"
+          TF_VAR_endpoint_version: ${{ steps.live.outputs.version }}
+        run: scripts/apply-layer.sh envs/prod/agent
       - name: Récapitulatif
         if: always()
+        env:
+          CHECK: ${{ steps.check.outcome }}
+          PREVIOUS: ${{ steps.live.outputs.version }}
+          TAG: ${{ steps.image.outputs.tag }}
         run: |
-          [[ -f evaluation.txt ]] || exit 0
-          { echo '### Évaluation de la version candidate (prod)'; echo '```'; sed -n '/^RÉSULTATS/,$p' evaluation.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
-          if [[ "${{ steps.gate.outcome }}" != "success" ]]; then
-            echo "**Garde-fou en échec : la version servie en prod n'a pas changé.**" >>"$GITHUB_STEP_SUMMARY"
-          fi
+          {
+            echo "### Release prod, image \`${TAG:-?}\`"
+            echo '```'
+            [[ -f agentcore.txt ]] && sed -n '/^RÉSULTATS/,$p' agentcore.txt
+            [[ -f reference.txt ]] && sed -n '/^RÉSULTATS/,$p' reference.txt
+            [[ -f adversarial.txt ]] && grep -E '^(❌|Jeu adversarial)' adversarial.txt
+            echo '```'
+            if [[ "$CHECK" == failure ]]; then
+              echo "**Contrôle en échec : « live » est revenu à la version ${PREVIOUS:-(aucune, premier déploiement : à corriger à la main)}.**"
+            fi
+            if [[ -z "$PREVIOUS" ]]; then
+              echo
+              echo "Premier déploiement de la prod : appliquer **account** (manuel, ADR-0097) pour que le coupe-circuit protège les rôles de prod."
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Verdict
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "::error::Contrôle de la prod en échec : « live » est revenu à la version précédente"
+          exit 1

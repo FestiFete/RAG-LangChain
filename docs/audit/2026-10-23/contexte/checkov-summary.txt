@@ -1,0 +1,109 @@
+checkov (terraform, infra/) : passed=527 failed=0 skipped=108
+SKIP CKV_AWS_26 /account/main.tf:42 | Budgets ne peut publier vers un sujet chiffré qu'avec une clé KMS dédiée (~1 $/mois) ; messages sans donnée sensible (montants, seuils).
+SKIP CKV_AWS_252 /account/main.tf:292 | Pas de notification SNS à chaque fichier : personne ne la lirait.
+SKIP CKV_AWS_35 /account/main.tf:292 | SSE-S3 plutôt que KMS (clé dédiée ~1 $/mois) ; fichiers signés (validation).
+SKIP CKV_AWS_338 /modules/bff/main.tf:28 | Conservation courte voulue (minimisation des données, coût).
+SKIP CKV_AWS_158 /modules/bff/main.tf:28 | Chiffrement par défaut de CloudWatch Logs ; aucun contenu journalisé (longueur de la question, codes, durées) ; clé KMS dédiée ~1 $/mois.
+SKIP CKV_AWS_117 /modules/bff/main.tf:91 | Aucune ressource privée à joindre ; un VPC imposerait NAT ou points de terminaison (coût) sans gain.
+SKIP CKV_AWS_116 /modules/bff/main.tf:91 | Invocation synchrone (Function URL) : une file de lettres mortes ne sert qu'aux invocations asynchrones.
+SKIP CKV_AWS_173 /modules/bff/main.tf:91 | Variables d'environnement sans secret (ARN du Runtime, nom d'endpoint, délai).
+SKIP CKV_AWS_272 /modules/bff/main.tf:91 | Paquet construit par Terraform depuis le dépôt (revu en PR) ; la signature de code exigerait un profil Signer, sans gain pour un seul mainte
+SKIP CKV_AWS_86 /modules/frontend/main.tf:145 | Journaux d'accès CloudFront non activés à ce stade (coût, données personnelles : IP) ; métriques CloudWatch en P5.
+SKIP CKV_AWS_174 /modules/frontend/main.tf:145 | Certificat par défaut *.cloudfront.net : la version TLS minimale n'est pas réglable sans domaine propre (ADR-0032).
+SKIP CKV_AWS_310 /modules/frontend/main.tf:145 | Pas de bascule d'origine : une seule région, démo sans engagement de disponibilité.
+SKIP CKV_AWS_374 /modules/frontend/main.tf:145 | Pas de restriction géographique : démo publique.
+SKIP CKV_AWS_86 /modules/frontend/main.tf:145 | Journaux d'accès CloudFront non activés à ce stade (coût, données personnelles : IP) ; métriques CloudWatch en P5.
+SKIP CKV_AWS_174 /modules/frontend/main.tf:145 | Certificat par défaut *.cloudfront.net : la version TLS minimale n'est pas réglable sans domaine propre (ADR-0032).
+SKIP CKV_AWS_310 /modules/frontend/main.tf:145 | Pas de bascule d'origine : une seule région, démo sans engagement de disponibilité.
+SKIP CKV_AWS_374 /modules/frontend/main.tf:145 | Pas de restriction géographique : démo publique.
+SKIP CKV_AWS_26 /modules/observability/main.tf:13 | Les alarmes CloudWatch ne peuvent pas publier vers un sujet chiffré par la clé gérée aws/sns ; une clé dédiée coûte ~1 $/mois pour des messa
+SKIP CKV_AWS_26 /modules/observability/main.tf:13 | Les alarmes CloudWatch ne peuvent pas publier vers un sujet chiffré par la clé gérée aws/sns ; une clé dédiée coûte ~1 $/mois pour des messa
+SKIP CKV_AWS_338 /modules/rag-api/main.tf:9 | Conservation courte voulue (minimisation des données, coût) ; les métriques et alarmes (P5) gardent l'historique utile.
+SKIP CKV_AWS_158 /modules/rag-api/main.tf:9 | Chiffrement par défaut de CloudWatch Logs ; aucune donnée personnelle journalisée (longueur de la question, pas son contenu) ; clé KMS dédié
+SKIP CKV_AWS_50 /modules/rag-api/main.tf:97 | Traces applicatives par LangFuse (P5) ; X-Ray sans instrumentation du SDK n'apporterait que la durée globale.
+SKIP CKV_AWS_117 /modules/rag-api/main.tf:97 | Aucune ressource privée à joindre ; un VPC imposerait NAT ou points de terminaison (coût) sans gain.
+SKIP CKV_AWS_116 /modules/rag-api/main.tf:97 | Invocation synchrone (Function URL) : une file de lettres mortes ne sert qu'aux invocations asynchrones.
+SKIP CKV_AWS_173 /modules/rag-api/main.tf:97 | Variables d'environnement sans secret (identifiants de modèles, noms de ressources) ; les secrets iront dans SSM SecureString (P5).
+SKIP CKV_AWS_272 /modules/rag-api/main.tf:97 | La signature de code ne s'applique pas aux images de conteneur ; intégrité garantie par l'empreinte sha256.
+SKIP CKV_AWS_338 /modules/rag-api/main.tf:9 | Conservation courte voulue (minimisation des données, coût) ; les métriques et alarmes (P5) gardent l'historique utile.
+SKIP CKV_AWS_158 /modules/rag-api/main.tf:9 | Chiffrement par défaut de CloudWatch Logs ; aucune donnée personnelle journalisée (longueur de la question, pas son contenu) ; clé KMS dédié
+SKIP CKV_AWS_50 /modules/rag-api/main.tf:97 | Traces applicatives par LangFuse (P5) ; X-Ray sans instrumentation du SDK n'apporterait que la durée globale.
+SKIP CKV_AWS_117 /modules/rag-api/main.tf:97 | Aucune ressource privée à joindre ; un VPC imposerait NAT ou points de terminaison (coût) sans gain.
+SKIP CKV_AWS_116 /modules/rag-api/main.tf:97 | Invocation synchrone (Function URL) : une file de lettres mortes ne sert qu'aux invocations asynchrones.
+SKIP CKV_AWS_173 /modules/rag-api/main.tf:97 | Variables d'environnement sans secret (identifiants de modèles, noms de ressources) ; les secrets iront dans SSM SecureString (P5).
+SKIP CKV_AWS_272 /modules/rag-api/main.tf:97 | La signature de code ne s'applique pas aux images de conteneur ; intégrité garantie par l'empreinte sha256.
+SKIP CKV_AWS_338 /modules/rag-tools/main.tf:25 | Conservation courte voulue (minimisation des données, coût).
+SKIP CKV_AWS_158 /modules/rag-tools/main.tf:25 | Chiffrement par défaut de CloudWatch Logs ; aucun contenu journalisé (outil, nombre d'extraits, durée) ; clé KMS dédiée ~1 $/mois.
+SKIP CKV_AWS_50 /modules/rag-tools/main.tf:102 | Traces par AgentCore Observability (P8.8) au niveau de la Gateway ; X-Ray sans instrumentation n'apporterait que la durée globale.
+SKIP CKV_AWS_117 /modules/rag-tools/main.tf:102 | Aucune ressource privée à joindre ; un VPC imposerait NAT ou points de terminaison (coût) sans gain.
+SKIP CKV_AWS_116 /modules/rag-tools/main.tf:102 | Invocation synchrone (Gateway AgentCore) : une file de lettres mortes ne sert qu'aux invocations asynchrones.
+SKIP CKV_AWS_173 /modules/rag-tools/main.tf:102 | Variables d'environnement sans secret (noms de ressources, identifiant de modèle).
+SKIP CKV_AWS_272 /modules/rag-tools/main.tf:102 | Paquet construit par Terraform depuis le dépôt (revu en PR) ; la signature de code exigerait un profil Signer et une étape de signature, san
+SKIP CKV2_AWS_31 /modules/web-acl/main.tf:5 | Pas de journalisation des requêtes (coût, adresses IP = données personnelles) ; métriques et échantillons actifs ; réexaminé à l'audit (P7).
+SKIP CKV2_AWS_42 /modules/frontend/main.tf:145 | Certificat par défaut *.cloudfront.net : pas de domaine propre pour la démo (ADR-0032).
+SKIP CKV2_AWS_42 /modules/frontend/main.tf:145 | Certificat par défaut *.cloudfront.net : pas de domaine propre pour la démo (ADR-0032).
+SKIP CKV2_AWS_62 /account/main.tf:177 | Aucun traitement à déclencher au dépôt d'un fichier.
+SKIP CKV2_AWS_62 /bootstrap/main.tf:11 | Aucun traitement à déclencher à l'écriture de l'état ; pas de notification d'événements.
+SKIP CKV2_AWS_62 /modules/frontend/main.tf:34 | Aucun traitement à déclencher au dépôt d'un fichier ; pas de notification d'événements.
+SKIP CKV2_AWS_10 /account/main.tf:292 | Pas d'envoi vers CloudWatch Logs : ingestion payante pour des événements déjà dans S3.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_34 /modules/contract-publish/main.tf:9 | Contrat inter-couches : noms et ARN sans secret, lisibles par le rôle de plan (sans kms:Decrypt) ; les secrets sont en SecureString.
+SKIP CKV2_AWS_61 /modules/frontend/main.tf:34 | Pas de cycle de vie : quelques fichiers remplacés à chaque déploiement, sans version ancienne.
+SKIP CKV2_AWS_47 /modules/frontend/main.tf:145 | Faux positif : la règle Log4j (AWSManagedRulesKnownBadInputsRuleSet) est dans modules/web-acl, reliée par la variable web_acl_arn que checko
+SKIP CKV_AWS_18 /account/main.tf:177 | Les journaux d'accès d'un bucket de journaux d'audit écriraient dans un autre bucket, sans lecteur.
+SKIP CKV_AWS_18 /bootstrap/main.tf:11 | Pas de journaux d'accès S3 : bucket mono-utilisateur, CloudTrail trace déjà les appels d'API.
+SKIP CKV_AWS_18 /modules/frontend/main.tf:34 | Pas de journaux d'accès S3 : seul CloudFront lit le bucket.
+SKIP CKV_AWS_144 /account/main.tf:177 | Pas de réplication inter-régions : démo, une seule région.
+SKIP CKV_AWS_144 /bootstrap/main.tf:11 | Pas de réplication inter-régions : le versionnage suffit pour une démo.
+SKIP CKV_AWS_144 /modules/frontend/main.tf:34 | Pas de réplication inter-régions : le contenu se reconstruit depuis Git.
+SKIP CKV_AWS_21 /account/main.tf:177 | Pas de versionnage : la validation des fichiers de la piste (empreintes signées) détecte toute modification.
+SKIP CKV_AWS_21 /modules/frontend/main.tf:34 | Pas de versionnage : Git (web/) est la source de vérité, le contenu se reconstruit.
+SKIP CKV_AWS_145 /account/main.tf:177 | SSE-S3 plutôt que KMS : une clé dédiée coûte ~1 $/mois ; les fichiers sont signés (validation).
+SKIP CKV_AWS_145 /bootstrap/main.tf:11 | SSE-S3 plutôt que KMS : l'état ne contient aucun secret (règle du projet), ~1 $/mois évité.
+SKIP CKV_AWS_145 /modules/frontend/main.tf:34 | SSE-S3 plutôt que KMS : page publique ; SSE-KMS imposerait une politique de clé pour CloudFront.

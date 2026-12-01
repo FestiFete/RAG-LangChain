@@ -37,13 +37,25 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
     from langchain_aws import ChatBedrockConverse
 
     return ChatBedrockConverse(
-        model_id=settings.llm_model,  # ex. un profil d'inférence UE : eu.anthropic.claude-haiku-5-5
+        model_id=settings.llm_model,  # ex. un profil d'inférence UE : eu.anthropic.claude-haiku-4-5-20251001-v1:0
+        **application_profile(settings),
         region_name=settings.aws_region,
         credentials_profile_name=settings.aws_profile,
         temperature=settings.temperature,
         max_tokens=settings.max_output_tokens,
         config=aws_client_config(settings),
     )
+
+
+def application_profile(settings: Settings) -> dict:
+    """Un ARN (profil d'inférence d'application, ADR-0094) ne dit pas quel modèle il sert : on le dit à LangChain."""
+    if not settings.llm_model.startswith("arn:"):
+        return {}
+    if not settings.llm_base_model:
+        raise ValueError("RAG_LLM_MODEL est un ARN : RAG_LLM_BASE_MODEL doit nommer le modèle qu'il enveloppe.")
+    from langchain_aws.chat_models.bedrock_converse import parse_model_provider
+
+    return {"base_model_id": settings.llm_base_model, "provider": parse_model_provider(settings.llm_base_model)}
 
 
 def build_embeddings(settings: Settings) -> Embeddings:

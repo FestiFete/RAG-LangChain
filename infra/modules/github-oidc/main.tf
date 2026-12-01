@@ -85,6 +85,59 @@ resource "aws_iam_role_policy" "plan_deny_secrets" {
   policy = data.aws_iam_policy_document.plan_deny_secrets[0].json
 }
 
+# ReadOnlyAccess lit aussi les CONVERSATIONS des visiteurs : traces avec contenu (dev), journaux de l'agent, mémoire
+# (P8.10, ADR-0087, constaté par le simulateur). Une pull request n'en a pas besoin pour planifier : refusé.
+# Décrire les ressources (groupes, mémoire) reste permis : c'est ce que lit Terraform.
+data "aws_iam_policy_document" "plan_deny_content" {
+  count = length(var.content_log_group_patterns) > 0 ? 1 : 0
+
+  statement {
+    sid    = "DenyReadingConversationLogs"
+    effect = "Deny"
+    actions = [
+      "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery", "logs:StartLiveTail", "logs:GetLogRecord",
+      "logs:Unmask",
+    ]
+    resources = [for p in var.content_log_group_patterns : "arn:${local.partition}:logs:*:${local.account_id}:log-group:${p}"]
+  }
+
+  statement {
+    sid    = "DenyReadingConversationMemory"
+    effect = "Deny"
+    actions = [
+      "bedrock-agentcore:ListEvents", "bedrock-agentcore:GetEvent", "bedrock-agentcore:ListMemoryRecords",
+      "bedrock-agentcore:GetMemoryRecord", "bedrock-agentcore:RetrieveMemoryRecords",
+    ]
+    resources = ["arn:${local.partition}:bedrock-agentcore:*:${local.account_id}:memory/*"]
+  }
+
+  # Les fichiers de la piste CloudTrail : un événement de données d'AgentCore porte le corps des requêtes.
+  dynamic "statement" {
+    for_each = length(var.content_bucket_patterns) > 0 ? [1] : []
+    content {
+      sid       = "DenyReadingAuditTrail"
+      effect    = "Deny"
+      actions   = ["s3:GetObject", "s3:GetObjectVersion"]
+      resources = [for b in var.content_bucket_patterns : "arn:${local.partition}:s3:::${b}/*"]
+    }
+  }
+
+  # Les traces X-Ray : leurs segments portent les attributs des spans, donc le contenu en dev.
+  statement {
+    sid       = "DenyReadingTraces"
+    effect    = "Deny"
+    actions   = ["xray:BatchGetTraces", "xray:GetTraceGraph"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "plan_deny_content" {
+  count  = length(var.content_log_group_patterns) > 0 ? 1 : 0
+  name   = "deny-conversation-content"
+  role   = aws_iam_role.plan.id
+  policy = data.aws_iam_policy_document.plan_deny_content[0].json
+}
+
 # ReadOnlyAccess ne couvre pas les services récents : Terraform ne pourrait pas rafraîchir leurs ressources.
 # S3 Vectors : métadonnées seulement (ni GetVectors, ni QueryVectors, ni ListVectors : pas de contenu).
 data "aws_iam_policy_document" "plan_read_recent_services" {
@@ -148,7 +201,9 @@ data "aws_iam_policy_document" "deploy_iam" {
   statement {
     sid = "ReadAndTagProjectRoles"
     actions = [
-      "iam:GetRole", "iam:UpdateRole", "iam:UpdateAssumeRolePolicy", "iam:TagRole", "iam:UntagRole",
+      # Pas d'UpdateAssumeRolePolicy (SEC-F12, ADR-0090) : les confiances sont fixes (principaux de service) ; les
+      # réécrire ouvrirait une porte dérobée durable. Une confiance à changer passe par l'administrateur.
+      "iam:GetRole", "iam:UpdateRole", "iam:TagRole", "iam:UntagRole",
       "iam:ListRoleTags", "iam:GetRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
       "iam:ListInstanceProfilesForRole",
     ]

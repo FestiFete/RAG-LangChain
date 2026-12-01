@@ -1,15 +1,24 @@
-# Déploiement en dev (P6.3, ADR-0058) : à chaque push sur develop, c'est-à-dire à chaque fusion d'une PR.
-# GitOps : infra/envs/dev/app/terraform.tfvars désigne l'image (image_tag = SHA d'un commit). La CI construit
-# l'image de CE commit si elle manque, applique les couches data → app → edge, invalide le cache de la page si
-# edge a changé, puis évalue la Lambda déployée (garde-fou qualité, bloquant pour la prod).
-# Rôle github-rag-ci-deploy, endossable seulement depuis l'environnement GitHub « dev », lui-même réservé à
-# la branche develop (ADR-0056). La couche observability reste manuelle (test du coupe-circuit en cours).
+# Déploiement en dev sur AgentCore (C3, ADR-0098, reprend ADR-0058 et ADR-0065) : à chaque push sur develop, c'est-à-dire
+# à chaque fusion d'une PR.
+#
+#   image ─► couches (data → tools → gateway → agent* → bff → edge → observability) ─► évaluation du CANDIDAT ─► bascule
+#
+#   * agent est appliqué avec « live » FIGÉ sur la version servie : la nouvelle version du Runtime n'est joignable
+#     que par l'endpoint DEFAULT. La CI l'évalue directement (son rôle de déploiement est appelant du Runtime en dev
+#     seulement) : garde-fou de référence et jeu adversarial. « live » ne bascule que si les deux sont verts ; sinon
+#     les visiteurs gardent la version précédente, et le job échoue.
+#
+# GitOps : infra/envs/dev/agent/terraform.tfvars désigne l'image (image_tag = SHA d'un commit). account, shared et
+# bootstrap restent manuels (CLAUDE.md, ADR-0097). Rôle github-rag-ci-deploy, endossable seulement depuis
+# l'environnement GitHub « dev », lui-même réservé à la branche develop (ADR-0056).
+# Interrupteur (ADR-0073) : la variable de dépôt DEV_DEPLOY_ENABLED=false suspend le déploiement au push.
+# Un lancement manuel passe toujours.
 name: deploy-dev
 
 on:
   push:
     branches: [develop]
-    paths-ignore: ["**/*.md", "docs/**"] # un commit de documentation seule ne redéploie rien
+    paths-ignore: ["**/*.md", "docs/**", "redteam/**", "lessons/**"] # documentation seule : rien à redéployer
   workflow_dispatch: # relancer à la main (ex. après le rétablissement de Bedrock)
 
 concurrency:
@@ -24,11 +33,31 @@ env:
   AWS_REGION: eu-west-3
   AWS_ACCOUNT_ID: "069295248429"
   TERRAFORM_VERSION: 1.16.6
+  AGENT_TFVARS: infra/envs/dev/agent/terraform.tfvars
 
 jobs:
+  # Interrupteur coupé : rien n'est construit ni déployé, et le récapitulatif dit pourquoi.
+  paused:
+    name: Déploiement suspendu
+    if: github.event_name == 'push' && vars.DEV_DEPLOY_ENABLED == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Expliquer la suspension
+        run: |
+          # shellcheck disable=SC2016  # accents graves voulus : code Markdown dans le récapitulatif
+          {
+            echo '### ⏸️ Déploiement en dev suspendu'
+            echo
+            echo 'La variable de dépôt `DEV_DEPLOY_ENABLED` vaut `false` : ce push ne déploie rien (ADR-0073).'
+            echo 'Pour reprendre : `gh variable set DEV_DEPLOY_ENABLED --body true`, puis relancer deploy-dev à la main.'
+          } >>"$GITHUB_STEP_SUMMARY"
+
   image:
-    name: Image (ARM64)
-    runs-on: ubuntu-24.04-arm # même architecture que la Lambda : construction native, sans émulation
+    name: Image de l'agent (ARM64)
+    # Absente, la variable laisse le GitOps actif : il faut la couper volontairement.
+    if: github.event_name != 'push' || vars.DEV_DEPLOY_ENABLED != 'false'
+    runs-on: ubuntu-24.04-arm # même architecture que le Runtime : construction native, sans émulation
     environment: dev
     timeout-minutes: 20
     steps:
@@ -37,22 +66,22 @@ jobs:
           fetch-depth: 0 # tout l'historique : le commit désigné n'est pas forcément HEAD
       # Deux images peuvent être nécessaires :
       # - celle que terraform.tfvars DÉSIGNE (à déployer), reconstruite si elle manque ;
-      # - celle du commit poussé, si ce push modifie les fichiers de l'image : elle sera désignée par une PR
-      #   suivante (image_tag), dont le plan peut alors la lire dans ECR.
+      # - celle du commit poussé, si ce push modifie les fichiers de l'image : une PR suivante la désignera
+      #   (image_tag), et son plan pourra alors la lire dans ECR.
       - name: Images à garantir dans ECR
         id: tags
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
         run: |
-          deployed="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' infra/envs/dev/app/terraform.tfvars)"
-          [[ -n "$deployed" ]] || { echo "::error::image_tag introuvable dans terraform.tfvars"; exit 1; }
+          deployed="$(sed -nE 's/^image_tag *= *"([0-9a-f]{12})".*/\1/p' "$AGENT_TFVARS")"
+          [[ -n "$deployed" ]] || { echo "::error::image_tag introuvable dans $AGENT_TFVARS"; exit 1; }
           tags="$deployed"
-          if [[ "$EVENT" == push ]] && ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- Dockerfile .dockerignore pyproject.toml uv.lock src/rag_app; then
+          if [[ "$EVENT" == push ]] && ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- Dockerfile.runtime .dockerignore pyproject.toml uv.lock src/rag_app; then
             head="$(git rev-parse --short=12 "$GITHUB_SHA")"
             tags="$tags $head"
             # shellcheck disable=SC2016  # accents graves voulus : code Markdown dans le récapitulatif
-            printf '### Nouvelle image `%s`\n\nPour la déployer : `image_tag = "%s"` dans `infra/envs/dev/app/terraform.tfvars` (PR).\n' "$head" "$head" >>"$GITHUB_STEP_SUMMARY"
+            printf '### Nouvelle image `%s`\n\nPour la déployer : `image_tag = "%s"` dans `%s` (PR).\n' "$head" "$head" "$AGENT_TFVARS" >>"$GITHUB_STEP_SUMMARY"
           fi
           echo "tags=$tags" >>"$GITHUB_OUTPUT"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -63,7 +92,7 @@ jobs:
         env:
           TAGS: ${{ steps.tags.outputs.tags }}
         run: |
-          url="$(aws ssm get-parameter --name /rag/shared/container-registry/repository-url --query Parameter.Value --output text)"
+          url="$(aws ssm get-parameter --name /rag/shared/agent-registry/repository-url --query Parameter.Value --output text)"
           logged_in=false
           for tag in $TAGS; do
             if aws ecr describe-images --repository-name "${url##*/}" --image-ids imageTag="$tag" >/dev/null 2>&1; then
@@ -75,15 +104,18 @@ jobs:
               logged_in=true
             fi
             git worktree add "$RUNNER_TEMP/$tag" "$tag" # les fichiers de CE commit
-            docker buildx build --platform linux/arm64 --provenance=false --sbom=false -t "$url:$tag" --push "$RUNNER_TEMP/$tag"
+            docker buildx build --platform linux/arm64 --provenance=false --sbom=false \
+              -f "$RUNNER_TEMP/$tag/Dockerfile.runtime" -t "$url:$tag" --push "$RUNNER_TEMP/$tag"
           done
 
   deploy:
-    name: Terraform (data → app → edge)
+    name: Couches dev (« live » figé)
     needs: image
     runs-on: ubuntu-24.04
     environment: dev
-    timeout-minutes: 20
+    timeout-minutes: 30
+    outputs:
+      live_version: ${{ steps.live.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -98,27 +130,55 @@ jobs:
         run: |
           mkdir -p "$HOME/.terraform.d/plugin-cache"
           echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >>"$GITHUB_ENV"
-      # Ordre imposé par les contrats SSM : chaque couche lit ceux des couches précédentes (ADR-0027).
+      # La version que « live » sert AVANT ce déploiement. Vide si l'agent n'existe pas encore : alors « live »
+      # prend directement la dernière version (premier déploiement, rien à protéger).
+      - name: Version servie par « live »
+        id: live
+        run: |
+          id="$(aws ssm get-parameter --name /rag/dev/agent/runtime-id --query Parameter.Value --output text 2>/dev/null || true)"
+          version=""
+          if [[ -n "$id" ]]; then
+            version="$(aws bedrock-agentcore-control get-agent-runtime-endpoint --agent-runtime-id "$id" \
+              --endpoint-name live --query liveVersion --output text 2>/dev/null || true)"
+            [[ "$version" =~ ^[0-9]+$ ]] || version=""
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "« live » sert la version ${version:-(aucune)}."
+      # Ordre imposé par les contrats SSM : chaque couche lit ceux des couches précédentes (ADR-0027, ADR-0068).
       - name: data
         run: scripts/apply-layer.sh envs/dev/data
-      - name: app
-        run: scripts/apply-layer.sh envs/dev/app
+      - name: tools
+        run: scripts/apply-layer.sh envs/dev/tools
+      - name: gateway
+        run: scripts/apply-layer.sh envs/dev/gateway
+      - name: agent (« live » figé sur la version servie)
+        env:
+          TF_VAR_endpoint_version: ${{ steps.live.outputs.version }}
+        run: |
+          [[ -n "$TF_VAR_endpoint_version" ]] || unset TF_VAR_endpoint_version # vide : null, la dernière version
+          scripts/apply-layer.sh envs/dev/agent
+      - name: bff
+        run: scripts/apply-layer.sh envs/dev/bff
       - name: edge
         id: edge
         run: scripts/apply-layer.sh envs/dev/edge
       - name: Invalidation du cache de la page
         if: steps.edge.outputs.changed == 'true'
         run: scripts/invalidate-web.sh dev
+      - name: observability
+        run: scripts/apply-layer.sh envs/dev/observability
 
   evaluate:
-    name: Évaluation puis mise en service (alias live)
+    name: Évaluation du candidat (endpoint DEFAULT)
     needs: deploy
     runs-on: ubuntu-24.04
     environment: dev
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      RAG_EVAL_QUALIFIER: DEFAULT # la dernière version du Runtime, directement, sans BFF (ADR-0098)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.0"
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -127,32 +187,55 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
       - name: Dépendances Python (versions exactes de uv.lock)
         run: uv sync --frozen
-      # Version candidate publiée, évaluée par son numéro AVANT d'être servie (ADR-0065).
-      - name: Version candidate
-        id: candidate
-        run: echo "version=$(scripts/lambda-release.sh candidate dev)" >>"$GITHUB_OUTPUT"
-      - name: Évaluation de la version candidate (avant bascule)
-        id: gate
-        continue-on-error: true # en dev, on sert quand même la version (ADR-0065) ; l'échec est signalé à la fin
-        env:
-          VERSION: ${{ steps.candidate.outputs.version }}
+      # Les deux portes tournent même si la première échoue : le récapitulatif montre tout ce qui ne va pas.
+      - name: Garde-fou de référence (14 questions)
+        id: reference
+        continue-on-error: true
         run: |
           set -o pipefail
-          uv run python evaluate.py lambda --gate --qualifier "$VERSION" | tee evaluation.txt
-      # Dev : l'alias suit toujours la nouvelle version. Prod (P7.5) : seulement si le garde-fou est vert.
-      - name: Mise en service (alias live)
-        env:
-          VERSION: ${{ steps.candidate.outputs.version }}
-        run: scripts/lambda-release.sh promote dev "$VERSION"
+          uv run python evaluate.py deployed --gate | tee reference.txt
+      - name: Jeu adversarial (attaques et témoins)
+        id: adversarial
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          uv run python scripts/evaluate_adversarial.py dev --gate | tee adversarial.txt
       - name: Récapitulatif
         if: always()
         run: |
-          [[ -f evaluation.txt ]] || exit 0
-          { echo '### Évaluation de la version candidate'; echo '```'; sed -n '/^RÉSULTATS/,$p' evaluation.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
-      - name: Garde-fou qualité
-        if: steps.gate.outcome == 'failure'
+          {
+            echo '### Évaluation du candidat (endpoint DEFAULT)'
+            echo '```'
+            [[ -f reference.txt ]] && sed -n '/^RÉSULTATS/,$p' reference.txt
+            [[ -f adversarial.txt ]] && grep -E '^(❌|Jeu adversarial)' adversarial.txt
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Verdict
         env:
-          VERSION: ${{ steps.candidate.outputs.version }}
+          REFERENCE: ${{ steps.reference.outcome }}
+          ADVERSARIAL: ${{ steps.adversarial.outcome }}
         run: |
-          echo "::error::Garde-fou qualité en échec pour la version $VERSION (servie en dev quand même, bloquerait la prod)"
-          exit 1
+          if [[ "$REFERENCE" != success || "$ADVERSARIAL" != success ]]; then
+            echo "::error::Candidat refusé (référence : $REFERENCE, adversarial : $ADVERSARIAL) : « live » garde la version précédente"
+            exit 1
+          fi
+
+  promote:
+    name: Bascule de « live » sur le candidat
+    needs: evaluate # seulement si l'évaluation est verte
+    runs-on: ubuntu-24.04
+    environment: dev
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/github-rag-ci-deploy
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      # Sans endpoint_version, « live » suit la dernière version : celle qu'on vient d'évaluer.
+      - name: agent (« live » sur la dernière version)
+        run: scripts/apply-layer.sh envs/dev/agent

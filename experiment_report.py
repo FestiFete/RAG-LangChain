@@ -8,7 +8,7 @@ Usage :
 """
 
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from observability import get_client
 
@@ -30,7 +30,7 @@ def latest_experiments(api, since: datetime) -> dict:
 if __name__ == "__main__":
     show_unfaithful = "--infideles" in sys.argv
     api = get_client().api
-    since = datetime.now(timezone.utc) - timedelta(days=7)
+    since = datetime.now(UTC) - timedelta(days=7)
     experiments = latest_experiments(api, since)
 
     table = {}  # question_id → version → {score: valeur}

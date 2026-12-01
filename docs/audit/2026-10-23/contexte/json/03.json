@@ -1,0 +1,593 @@
+{
+  "pillar": "reliability",
+  "title": "Reliability",
+  "applicable": true,
+  "status": "ok",
+  "score": 69,
+  "maturity": 3,
+  "coverage": 0.9,
+  "confidence": "medium",
+  "previous_score": 65,
+  "criteria": [
+    {
+      "id": "REL-01",
+      "statement": "Aucun point unique de défaillance critique (multi-AZ / redondance quand c'est justifié)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:151-175",
+        "infra/layers/agent/main.tf:48-50",
+        "https://docs.aws.amazon.com/lambda/latest/dg/security-resilience.html"
+      ],
+      "notes": "Services régionaux gérés (Runtime, Lambda BFF, S3 Vectors, Memory), profils Bedrock eu. ; une seule région, choix accepté (ADR-0021)."
+    },
+    {
+      "id": "REL-02",
+      "statement": "RTO/RPO définis et stratégie de sauvegarde qui les tient",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "scripts/env.sh:153-159",
+        "scripts/everything.sh:95-102",
+        "scripts/copy_vectors.py:1-17"
+      ],
+      "notes": "Stratégie codée, mais aucun RTO/RPO écrit (REL-F5)."
+    },
+    {
+      "id": "REL-03",
+      "statement": "Sauvegardes existantes, chiffrées, restauration testée ou testable",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/bootstrap/main.tf:21",
+        "docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md:52",
+        "scripts/everything.sh:95-102"
+      ],
+      "notes": "État versionné et protégé ; vecteurs exportés et réimportés à l'identique ; sauvegarde locale, ponctuelle, à un seul endroit (REL-F12) ; reconstruction complète cassée (REL-F10)."
+    },
+    {
+      "id": "REL-04",
+      "statement": "Idempotence des opérations rejouées ou « au moins une fois »",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_app/ingest.py:38-61",
+        "scripts/copy_vectors.py:7-8",
+        "src/rag_bff/handler.py:45-51",
+        "src/rag_app/memory.py:63-69"
+      ],
+      "notes": "Écart mineur : remember sans clé d'idempotence (REL-F2)."
+    },
+    {
+      "id": "REL-05",
+      "statement": "Nouvelles tentatives avec backoff et gigue ; délais sur tous les appels distants",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/providers.py:13-23",
+        "src/rag_app/memory.py:81",
+        "src/rag_tools/handler.py:36",
+        "src/rag_app/gateway.py:57",
+        "src/rag_bff/handler.py:50-51",
+        "infra/modules/frontend/main.tf:170",
+        "tests/test_errors.py:45"
+      ],
+      "notes": "Corrigé depuis le 2026-10-21 (ADR-0064) ; reste la somme non bornée (REL-F2)."
+    },
+    {
+      "id": "REL-06",
+      "statement": "File de lettres mortes / isolement des échecs en traitement asynchrone",
+      "verdict": "N/A",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/bff/main.tf:132",
+        "infra/modules/rag-tools/main.tf:102"
+      ],
+      "notes": "Aucun traitement asynchrone : BFF par Function URL, Gateway synchrone."
+    },
+    {
+      "id": "REL-07",
+      "statement": "Dégradation gracieuse et disjoncteur en cas de panne d'une dépendance",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/runtime.py:68-80",
+        "src/rag_app/tracing.py:51-76",
+        "src/rag_app/gateway.py:120-121",
+        "src/rag_tools/tools.py:122-131"
+      ],
+      "notes": "Mémoire, traçage, outils dégradables ; pas de disjoncteur ni de réponse sans LLM (REL-F1)."
+    },
+    {
+      "id": "REL-08",
+      "statement": "Contrôles de santé qui pilotent la reprise ou le remplacement automatique",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/runtime.py:3",
+        "infra/modules/observability/main.tf:88-190",
+        "src/rag_bff/handler.py:119-120"
+      ],
+      "notes": "/ping géré par le SDK, plateformes gérées, alarmes SNS ; /api/health superficiel, ni sonde ni alarme 5xx (REL-F9)."
+    },
+    {
+      "id": "REL-09",
+      "statement": "Quotas et limites de service compris ; limitations gérées",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/bff/terraform.tfvars:6",
+        "infra/modules/observability/main.tf:141-150",
+        "src/rag_app/errors.py:61-62",
+        "src/rag_bff/handler.py:139-143"
+      ],
+      "notes": "Quotas Bedrock et AgentCore non recensés (REL-F6)."
+    },
+    {
+      "id": "REL-10",
+      "statement": "Gestion sûre des changements (canari / bleu-vert, migrations réversibles)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:182-189",
+        "infra/modules/bff/main.tf:93",
+        "infra/modules/vector-store/main.tf:30-32",
+        "docs/adr/0081-enveloppe-des-reponses-du-runtime.md:25"
+      ],
+      "notes": "Versions immuables et endpoint live ; bascule automatique sans évaluation, retour arrière par -var non persistant (REL-F4)."
+    },
+    {
+      "id": "REL-11",
+      "statement": "État géré durablement (aucun état critique sur le calcul éphémère)",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0084-memoire-courte-de-la-conversation.md:37",
+        "infra/layers/agent/main.tf:79-83",
+        "src/rag_app/handler.py:42-55"
+      ],
+      "notes": "Conversation dans AgentCore Memory, pas dans la microVM."
+    },
+    {
+      "id": "REL-12",
+      "statement": "Modes de défaillance testés (injection de fautes / chaos quand c'est pertinent)",
+      "verdict": "Partial",
+      "weight": 0.5,
+      "evidence": [
+        "tests/test_runtime.py:43",
+        "tests/test_runtime.py:80",
+        "tests/test_bff.py:81-87",
+        "tests/test_gateway.py:89",
+        "docs/adr/0083-la-facade-publique-sur-agentcore.md:26"
+      ],
+      "notes": "Tests unitaires des pannes et panne réelle de Bedrock observée ; ni délai ni limitation injectés, reconstruction jamais exercée."
+    },
+    {
+      "id": "REL-13",
+      "statement": "Rayon d'impact d'une panne de dépendance contenu",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:194-212",
+        "infra/envs/dev/bff/terraform.tfvars:6",
+        "docs/adr/0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md:37"
+      ],
+      "notes": "Entrées réservées, une microVM par session ; budget, coupe-circuit et quotas communs au compte (REL-F7)."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Classement complet des erreurs amont (limitation, indisponibilité, pause, délai, panne d'outil → 503 + Retry-After ; reste → 500 sans fuite), observé de bout en bout pendant la suspension de Bedrock",
+      "evidence": [
+        "src/rag_app/errors.py:39-72",
+        "src/rag_bff/handler.py:137-153",
+        "docs/adr/0083-la-facade-publique-sur-agentcore.md:26"
+      ]
+    },
+    {
+      "text": "Délais explicites et bornés, mode standard (backoff avec gigue) sur tous les appels distants ; BFF sans nouvelle tentative, délai inférieur à celui de la Lambda et de CloudFront",
+      "evidence": [
+        "src/rag_app/providers.py:13-23",
+        "src/rag_tools/handler.py:36",
+        "src/rag_bff/handler.py:45-53",
+        "infra/modules/bff/main.tf:113"
+      ]
+    },
+    {
+      "text": "get_article lit l'index par clé, sans Bedrock",
+      "evidence": [
+        "src/rag_tools/tools.py:106-131"
+      ]
+    },
+    {
+      "text": "Index protégé par prevent_destroy et restaurable sans Bedrock (copie en miroir idempotente)",
+      "evidence": [
+        "infra/modules/vector-store/main.tf:27-32",
+        "scripts/copy_vectors.py:1-17",
+        "docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md:52"
+      ]
+    },
+    {
+      "text": "Mémoire de conversation dégradable : une panne de Memory n'empêche jamais la réponse ; testé",
+      "evidence": [
+        "src/rag_app/runtime.py:47-84",
+        "tests/test_runtime.py:80"
+      ]
+    },
+    {
+      "text": "Enveloppe des réponses du Runtime : code, message et Retry-After arrivent intacts jusqu'au navigateur",
+      "evidence": [
+        "src/rag_app/runtime.py:81-84",
+        "src/rag_bff/handler.py:155-173",
+        "docs/adr/0081-enveloppe-des-reponses-du-runtime.md:13-14"
+      ]
+    },
+    {
+      "text": "Artefacts immuables : image du Runtime par empreinte, versions du Runtime et du BFF, endpoint et alias live",
+      "evidence": [
+        "infra/modules/agent-runtime/variables.tf:22-30",
+        "infra/modules/bff/main.tf:91-93",
+        "infra/modules/agent-runtime/main.tf:182-189"
+      ]
+    },
+    {
+      "text": "Traçage LangFuse hors du chemin critique (flush protégé, délai de 2 s, désactivé sur le Runtime)",
+      "evidence": [
+        "src/rag_app/tracing.py:51-57",
+        "src/rag_app/config.py:73",
+        "infra/layers/agent/main.tf:117"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "REL-F4",
+      "title": "L'endpoint live et l'alias du BFF suivent la dernière version à chaque application ; pas d'évaluation avant la mise en service ; retour arrière par -var non persistant",
+      "severity": "Medium",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:182-189",
+        "infra/envs/dev/agent/variables.tf:28-32",
+        "infra/envs/dev/agent/terraform.tfvars:1-8",
+        "docs/adr/0081-enveloppe-des-reponses-du-runtime.md:25",
+        "infra/modules/bff/main.tf:140-148"
+      ],
+      "impact": "Une nouvelle image est servie à 100 % dès l'apply, sans évaluation ; un retour arrière par -var est défait par la prochaine application ordinaire, qui remet la version défectueuse en service.",
+      "recommendation": "Inscrire endpoint_version dans terraform.tfvars ; évaluer par DEFAULT ou par un endpoint candidate avant d'avancer live ; ignore_changes avec promotion scriptée pour l'alias du BFF, ou suppression du commentaire trompeur.",
+      "alternative": {
+        "summary": "Deux endpoints : candidate (suit la dernière version) et live (ne bouge que par tfvars).",
+        "pros": [
+          "Bleu/vert explicite",
+          "Retour arrière versionné dans Git"
+        ],
+        "cons": [
+          "Une variable de plus",
+          "Une PR par bascule"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "operational-excellence +",
+          "cost neutre"
+        ]
+      },
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "REL-F10",
+      "title": "everything.sh n'a pas suivi la migration : la destruction intégrale s'arrête sur le dépôt rag-agent et la reconstruction ne refait pas l'image de l'agent",
+      "severity": "Medium",
+      "evidence": [
+        "infra/shared/main.tf:28",
+        "infra/modules/container-registry/main.tf:25",
+        "scripts/everything.sh:125-132",
+        "scripts/everything.sh:188-199",
+        "infra/envs/dev/agent/terraform.tfvars:5",
+        "infra/layers/agent/main.tf:42-45",
+        "scripts/env.sh:127-130",
+        "docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md:54"
+      ],
+      "impact": "down s'arrête après avoir détruit account, les environnements, les vecteurs (sauvegardés) et rag-api : projet à moitié détruit. up échoue à la couche agent faute d'image rag-agent : la procédure de reprise est fausse pour l'architecture servie.",
+      "recommendation": "Traiter les deux dépôts de shared dans down ; reconstruire l'image du Runtime (Dockerfile.runtime, agent-registry) dans up ; vérifier l'image de l'agent dans env.sh up ; exercer up une fois.",
+      "alternative": {
+        "summary": "Table unique dépôts/Dockerfiles partagée avec push-image.sh.",
+        "pros": [
+          "Les prochaines images ne recréent pas l'écart"
+        ],
+        "cons": [
+          "Un peu de refactorisation shell"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "operational-excellence +",
+          "maintainability +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "operational-excellence",
+        "maintainability"
+      ]
+    },
+    {
+      "id": "REL-F1",
+      "title": "Pas de disjoncteur ni de réponse dégradée sans LLM, alors que le texte d'un article est disponible sans Bedrock",
+      "severity": "Low",
+      "evidence": [
+        "docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md:41-43",
+        "src/rag_app/agent.py:61-65",
+        "src/rag_tools/tools.py:122-131",
+        "src/rag_app/handler.py:170-176"
+      ],
+      "impact": "Service entièrement indisponible pendant une panne de Bedrock, même pour un article dont le texte a été lu sans Bedrock ; chaque requête refait la chaîne complète.",
+      "recommendation": "Réponse 200 dégradée (texte exact de l'article, degraded: true) quand le modèle est en pause ou indisponible et que get_article a trouvé des passages ; revoir le disjoncteur à P8.14.",
+      "alternative": {
+        "summary": "Réponses précalculées pour les questions d'exemple, servies en statique sur un 503.",
+        "pros": [
+          "Coût nul",
+          "Démo montrable"
+        ],
+        "cons": [
+          "Contenu figé"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "cost +",
+          "sustainability +"
+        ]
+      },
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "REL-F2",
+      "title": "Durée totale de l'agent non bornée par l'échéance du BFF : travail orphelin et mémoire écrite après un 503",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_bff/handler.py:50",
+        "src/rag_app/config.py:38-40",
+        "src/rag_app/gateway.py:148-149",
+        "infra/layers/agent/main.tf:116",
+        "docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md:51",
+        "src/rag_app/runtime.py:76-80",
+        "src/rag_app/memory.py:55-61",
+        "web/app.js:73-78"
+      ],
+      "impact": "Après 25 s, le visiteur reçoit un 503, mais le Runtime continue (modèle facturé) puis enregistre l'échange ; une question reposée apparaît deux fois dans le contexte relu.",
+      "recommendation": "Transmettre une échéance au Runtime, la vérifier entre les étapes, ne pas enregistrer un échange hors délai ; AbortController et messages 502/504 dans la page.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "performance-efficiency"
+      ]
+    },
+    {
+      "id": "REL-F5",
+      "title": "RTO/RPO toujours non définis ; procédures écrites mais jamais exercées de bout en bout",
+      "severity": "Low",
+      "evidence": [
+        "scripts/env.sh:1-16",
+        "scripts/everything.sh:1-16",
+        "docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md:54",
+        "docs/roadmap-agentcore.md:119"
+      ],
+      "impact": "Ordre de reconstruction codé, mais ni durée de reprise ni perte acceptée connues ; procédure fausse pour AgentCore (REL-F10).",
+      "recommendation": "ADR RTO/RPO modeste ; reconstruction de dev mesurée après correction de REL-F10.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "REL-F6",
+      "title": "Quotas Bedrock et AgentCore non recensés ; la limitation n'a pas d'alarme propre",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/errors.py:61-62",
+        "src/rag_bff/handler.py:139-143",
+        "infra/modules/observability/main.tf:60",
+        "infra/modules/observability/main.tf:123-131",
+        "https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-runtime.html"
+      ],
+      "impact": "Alarme UpstreamUnavailable toutes causes confondues ; quotas de compte d'AgentCore (sessions, débit) et de Bedrock non lus, partagés dev/prod.",
+      "recommendation": "Tableau des quotas dans un ADR ; filtre et alarme reason = throttled.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "scalability"
+      ]
+    },
+    {
+      "id": "REL-F7",
+      "title": "Rayon d'impact à l'échelle du compte : dev et prod partagent budget, coupe-circuit et quotas",
+      "severity": "Low",
+      "evidence": [
+        "docs/adr/0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md:37",
+        "docs/adr/0028-environnements-dev-et-prod-dans-un-compte-compte-parametre.md:25"
+      ],
+      "impact": "Inchangé, risque accepté ; se matérialisera au retour de la prod (P8.14).",
+      "recommendation": "Plafonds et coupe-circuit séparés par environnement à P8.14 ; à terme, un compte par environnement.",
+      "alternative": {
+        "summary": "AWS Organizations : compte dev et compte prod.",
+        "pros": [
+          "Isolation réelle des quotas et du coupe-circuit"
+        ],
+        "cons": [
+          "Identity Center et rôles OIDC par compte"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "security +",
+          "cost neutre"
+        ]
+      },
+      "cross_ref_pillars": [
+        "security",
+        "architecture"
+      ]
+    },
+    {
+      "id": "REL-F9",
+      "title": "Contrôle de santé superficiel ; ni sonde synthétique ni alarme 5xx sur CloudFront",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_bff/handler.py:119-120",
+        "infra/modules/observability/main.tf:289-292"
+      ],
+      "impact": "Une panne de la façade (OAC, WAF, distribution) ou de la Function URL ne déclenche aucune alerte.",
+      "recommendation": "Alarme 5xxErrorRate CloudFront (us-east-1) et sonde quotidienne gratuite (cron GitHub Actions).",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "REL-F11",
+      "title": "Les modes dégradés ne sont ni comptés ni alarmés : mémoire indisponible invisible",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/runtime.py:53",
+        "src/rag_app/runtime.py:74",
+        "src/rag_app/runtime.py:80",
+        "infra/modules/observability/main.tf:56-62"
+      ],
+      "impact": "Une panne durable de Memory ferait perdre les questions de suivi sans aucune alerte.",
+      "recommendation": "Filtre de métrique et alarme MemoryUnavailable sur le groupe de journaux de l'agent ; remembered_turns au tableau de bord.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "REL-F12",
+      "title": "Sauvegarde des vecteurs ponctuelle, à un seul endroit (poste local), sans rythme défini",
+      "severity": "Low",
+      "evidence": [
+        "scripts/everything.sh:95-102",
+        ".gitignore:36",
+        "docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md:57",
+        "infra/modules/vector-store/main.tf:30-32"
+      ],
+      "impact": "L'index de dev et un poste de travail sont les seuls exemplaires des embeddings, non recalculables tant que Bedrock est suspendu.",
+      "recommendation": "Copie de la sauvegarde dans un second emplacement versionné et chiffré ; export après chaque ingestion ; RPO noté dans l'ADR de REL-F5.",
+      "alternative": {
+        "summary": "Second index du même bucket, alimenté par copy_vectors.py et protégé par prevent_destroy.",
+        "pros": [
+          "Restauration immédiate"
+        ],
+        "cons": [
+          "Un index de plus"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "cost neutre"
+        ]
+      },
+      "cross_ref_pillars": []
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "endpoint_version dans terraform.tfvars, évaluation avant d'avancer live, alias du BFF clarifié (REL-F4)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "Adapter everything.sh/env.sh au dépôt et à l'image de l'agent (REL-F10)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Second emplacement versionné et chiffré pour la sauvegarde des vecteurs (REL-F12)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Réponse dégradée sans LLM pour get_article (REL-F1)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Échéance transmise au Runtime, pas d'écriture en mémoire hors délai, AbortController et 502/504 dans la page (REL-F2)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Alarmes MemoryUnavailable et 5xxErrorRate CloudFront, sonde quotidienne (REL-F11, REL-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "ADR RTO/RPO et reconstruction de dev mesurée (REL-F5)",
+      "effort": "M"
+    },
+    {
+      "priority": "P3",
+      "text": "Quotas Bedrock/AgentCore recensés, alarme de limitation, budgets séparés par environnement (REL-F6, REL-F7)",
+      "effort": "M"
+    }
+  ],
+  "differential": [
+    {
+      "id": "REL-F1",
+      "severity": "Low",
+      "title": "Aucune dégradation gracieuse ni disjoncteur face à l'indisponibilité du fournisseur de modèles (était Medium)",
+      "status": "Partiellement corrigé",
+      "evidence": "src/rag_app/errors.py:55-72 ; src/rag_tools/tools.py:106-131 ; docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md:41-43"
+    },
+    {
+      "id": "REL-F2",
+      "severity": "Low",
+      "title": "Délais et nouvelles tentatives laissés aux valeurs par défaut (était Medium)",
+      "status": "Partiellement corrigé",
+      "evidence": "src/rag_app/providers.py:13-23 ; src/rag_bff/handler.py:45-53 ; docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md:51"
+    },
+    {
+      "id": "REL-F3",
+      "severity": "Medium",
+      "title": "Remplacement destructif de l'index S3 Vectors par le pipeline",
+      "status": "Corrigé",
+      "evidence": "infra/modules/vector-store/main.tf:27-32 ; scripts/copy_vectors.py:1-17"
+    },
+    {
+      "id": "REL-F4",
+      "severity": "Medium",
+      "title": "Déploiement en place, sans versions ni alias ; garde-fou après la mise en service",
+      "status": "Partiellement corrigé",
+      "evidence": "infra/modules/agent-runtime/main.tf:182-189 ; docs/adr/0081-enveloppe-des-reponses-du-runtime.md:25 ; infra/envs/dev/agent/variables.tf:28-32"
+    },
+    {
+      "id": "REL-F5",
+      "severity": "Low",
+      "title": "RTO/RPO non définis ; reprise ni écrite ni exercée",
+      "status": "Partiellement corrigé",
+      "evidence": "scripts/env.sh:1-16 ; scripts/everything.sh:1-16 ; docs/adr/0069-destruction-integrale-et-reconstruction-depuis-zero.md:54"
+    },
+    {
+      "id": "REL-F6",
+      "severity": "Low",
+      "title": "Quotas Bedrock non analysés ; limitations ni distinguées ni alarmées",
+      "status": "Partiellement corrigé",
+      "evidence": "src/rag_app/errors.py:61-62 ; infra/modules/observability/main.tf:123-131"
+    },
+    {
+      "id": "REL-F7",
+      "severity": "Low",
+      "title": "Rayon d'impact à l'échelle du compte",
+      "status": "Toujours ouvert",
+      "evidence": "docs/adr/0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md:37"
+    },
+    {
+      "id": "REL-F8",
+      "severity": "Low",
+      "title": "Envoi synchrone des traces LangFuse non protégé",
+      "status": "Corrigé",
+      "evidence": "src/rag_app/tracing.py:51-57 ; src/rag_app/config.py:73 ; infra/layers/agent/main.tf:117"
+    },
+    {
+      "id": "REL-F9",
+      "severity": "Low",
+      "title": "Contrôle de santé superficiel ; ni sonde ni alarme 5xx CloudFront",
+      "status": "Toujours ouvert",
+      "evidence": "src/rag_bff/handler.py:119-120 ; infra/modules/observability/main.tf:289-292"
+    }
+  ],
+  "notes": "Mode statique, live_aws OFF ; MCP de documentation AWS indisponible (URL reprises de l'audit précédent, aucune URL AgentCore inventée). Calcul : 9,0/13,0 = 69. Différentiel : 2 corrigés (REL-F3, REL-F8), 5 partiellement corrigés (REL-F1, F2, F4, F5, F6), 2 toujours ouverts (REL-F7, F9), 0 sans objet ; nouveaux : REL-F10 à REL-F12. Ancienne Lambda (retrait P8.14) non évaluée comme chemin servi. Non retenus faute de preuve : session MCP jamais réinitialisée (gateway.py:66-73), URLError DNS non classée (errors.py:67-71)."
+}

@@ -29,7 +29,7 @@ module "registry" {
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.74.0 |
 
 ## Modules
 
@@ -49,7 +49,7 @@ No modules.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_force_delete"></a> [force\_delete](#input\_force\_delete) | Autoriser la suppression du dépôt même s'il contient des images (à réserver aux essais). | `bool` | `false` | no |
-| <a name="input_lambda_source_arn_patterns"></a> [lambda\_source\_arn\_patterns](#input\_lambda\_source\_arn\_patterns) | Motifs d'ARN des fonctions Lambda autorisées à télécharger les images (ex. arn:aws:lambda:eu-west-3:123456789012:function:rag-*). | `list(string)` | n/a | yes |
+| <a name="input_lambda_source_arn_patterns"></a> [lambda\_source\_arn\_patterns](#input\_lambda\_source\_arn\_patterns) | Motifs d'ARN des fonctions Lambda autorisées à télécharger les images (ex. arn:aws:lambda:eu-west-3:123456789012:function:rag-*). Vide : pas de politique de dépôt (un Runtime AgentCore tire l'image avec son propre rôle, ADR-0080). | `list(string)` | `[]` | no |
 | <a name="input_max_image_count"></a> [max\_image\_count](#input\_max\_image\_count) | Nombre d'images conservées ; les plus anciennes au-delà sont supprimées automatiquement. | `number` | `10` | no |
 | <a name="input_repository_name"></a> [repository\_name](#input\_repository\_name) | Nom du dépôt d'images (unique dans le compte et la région). | `string` | n/a | yes |
 | <a name="input_untagged_expiry_days"></a> [untagged\_expiry\_days](#input\_untagged\_expiry\_days) | Délai (jours) avant suppression des images sans étiquette (couches orphelines d'une construction). | `number` | `1` | no |

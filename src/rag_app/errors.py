@@ -10,6 +10,7 @@ Une erreur de configuration (variable absente, réglage invalide) n'est donc plu
 du visiteur : avant, `ValueError` servait aux deux, et un message interne pouvait sortir en 400.
 """
 
+import urllib.error
 from dataclasses import dataclass
 
 from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError
@@ -17,6 +18,12 @@ from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnec
 
 class BadRequest(Exception):
     """Requête invalide du visiteur (400). Le message est destiné au visiteur."""
+
+
+class ToolUnavailable(Exception):
+    """Un outil de la Gateway a échoué (P8.5a). La Gateway masque la cause (« An internal error occurred ») :
+    c'est presque toujours un service amont (Bedrock pour l'embedding, S3 Vectors). Ce n'est PAS un message pour
+    le LLM : il conclurait « ce n'est pas dans la Constitution » alors que le service est en panne."""
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,9 @@ def classify_upstream(exc: BaseException) -> Unavailable | None:
                 return Unavailable("unavailable", "Le service est momentanément indisponible. Réessayez plus tard.", 30, code)
             if code == "AccessDeniedException" or PAUSED_MESSAGE in text:
                 return Unavailable("paused", "Le service est en pause. Réessayez plus tard.", 3600, code)
-        if isinstance(error, TIMEOUTS):
+        if isinstance(error, TIMEOUTS + (TimeoutError,)):  # TimeoutError : la Gateway, appelée par urllib
             return Unavailable("timeout", "Le service ne répond pas assez vite. Réessayez.", 10, type(error).__name__)
+        if isinstance(error, ToolUnavailable) or (isinstance(error, urllib.error.HTTPError) and error.code >= 500):
+            code = f"HTTP{error.code}" if isinstance(error, urllib.error.HTTPError) else "ToolError"
+            return Unavailable("unavailable", "Le service est momentanément indisponible. Réessayez plus tard.", 30, code)
     return None

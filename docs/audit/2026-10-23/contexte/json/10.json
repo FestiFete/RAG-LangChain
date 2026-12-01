@@ -1,0 +1,578 @@
+{
+  "pillar": "decoupling",
+  "title": "Decoupling",
+  "applicable": true,
+  "status": "ok",
+  "score": 82,
+  "maturity": 4,
+  "coverage": 0.9,
+  "confidence": "medium",
+  "previous_score": 73,
+  "criteria": [
+    {
+      "id": "DEC-01",
+      "statement": "Les composants communiquent par des contrats/interfaces stables, pas par leurs internes",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/layers/agent/main.tf:13-38",
+        "infra/layers/bff/main.tf:6-22",
+        "src/rag_app/gateway.py:152-154",
+        "infra/layers/gateway/main.tf:43-44",
+        "src/rag_bff/handler.py:4-13",
+        "src/rag_app/agent.py:112-116"
+      ],
+      "notes": "Contrats SSM entre couches, outils découverts par MCP, contrat public conservé par le BFF."
+    },
+    {
+      "id": "DEC-02",
+      "statement": "Découplage asynchrone là où le couplage synchrone est risqué",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_app/tracing.py:51-57",
+        "infra/layers/agent/main.tf:117",
+        "src/rag_app/runtime.py:68-80",
+        "infra/modules/observability/main.tf:13-47",
+        "infra/modules/budget-guard/main.tf:118-135"
+      ],
+      "notes": "Synchrone interactif justifié (ADR-0039) ; vidage LangFuse encadré et absent du Runtime ; mémoire facultative ; alertes et coupe-circuit asynchrones. Passe de Partial à Met."
+    },
+    {
+      "id": "DEC-03",
+      "statement": "Inversion des dépendances : le code de haut niveau dépend d'abstractions",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_app/agent.py:112",
+        "src/rag_app/handler.py:42-55",
+        "src/rag_tools/tools.py:97-102",
+        "src/rag_app/memory.py:25-30",
+        "tests/conftest.py:17",
+        "tests/conftest.py:37"
+      ],
+      "notes": "Outils, clients AWS et mémoire injectés."
+    },
+    {
+      "id": "DEC-04",
+      "statement": "Pas d'état mutable partagé ni de base partagée servant de bus d'intégration caché",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_app/ingest.py:38-61",
+        "infra/layers/agent/main.tf:79-83",
+        "infra/modules/contract-publish/main.tf:9-17"
+      ],
+      "notes": "Index : un écrivain hors ligne, lecteurs en lecture seule ; mémoire propre au Runtime ; un producteur par chemin SSM. Format implicite de l'index noté sous DEC-07 (DEC-F9)."
+    },
+    {
+      "id": "DEC-05",
+      "statement": "Configuration et secrets injectés, sans références croisées en dur",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_app/config.py:18-79",
+        "infra/layers/agent/main.tf:108-119",
+        "infra/layers/gateway/main.tf:9-12",
+        "infra/layers/agent/main.tf:91",
+        "infra/layers/agent/main.tf:103",
+        "infra/modules/frontend/main.tf:170",
+        ".github/workflows/pull-request.yml:19"
+      ],
+      "notes": "12-factor respecté, mais noms de rôles réservés, délai et compte écrits en dur (DEC-F8, DEC-F4, DEC-F5, DEC-F11)."
+    },
+    {
+      "id": "DEC-06",
+      "statement": "Isolation des pannes : la panne d'un composant ne se propage pas de façon synchrone",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_app/providers.py:13-23",
+        "src/rag_bff/handler.py:45-53",
+        "src/rag_tools/handler.py:36",
+        "src/rag_app/runtime.py:68-80",
+        "src/rag_app/gateway.py:120-121",
+        "src/rag_app/runtime.py:60-84"
+      ],
+      "notes": "Bornes à chaque saut et pannes traduites en 503, mais ni échéance de bout en bout ni coupe-circuit (DEC-F1)."
+    },
+    {
+      "id": "DEC-07",
+      "statement": "Contrats versionnés et rétrocompatibles ; les changements du producteur ne cassent pas les consommateurs",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "tests/test_bff.py:46-52",
+        "tests/test_tools.py:188-193",
+        ".github/workflows/pull-request.yml:97-103",
+        "src/rag_app/runtime.py:81-84",
+        "src/rag_tools/tools.py:16-18"
+      ],
+      "notes": "Contrat public et schéma des outils stables ; contrats SSM non versionnés, enveloppe et format d'index implicites (DEC-F3, DEC-F9, DEC-F10)."
+    },
+    {
+      "id": "DEC-08",
+      "statement": "Composants déployables indépendamment",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/layers/agent/main.tf:42-45",
+        "infra/modules/agent-runtime/main.tf:183-189",
+        "infra/modules/bff/main.tf:143-148",
+        "infra/layers/edge/main.tf:11-19",
+        "scripts/env.sh:5-7"
+      ],
+      "notes": "État par couche, image par empreinte, retour arrière par endpoint et alias, bascule par contrat."
+    },
+    {
+      "id": "DEC-09",
+      "statement": "Découplage temporel (tampon) pour les producteurs et consommateurs en rafales",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/bff/terraform.tfvars:6",
+        "src/rag_bff/handler.py:142-150",
+        "web/app.js:75-77"
+      ],
+      "notes": "Délestage et Retry-After, sans tampon ; un tampon n'est pas pertinent pour une réponse interactive (inchangé)."
+    },
+    {
+      "id": "DEC-10",
+      "statement": "Pas de dépendance d'exécution circulaire entre services",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/account/main.tf:15-18",
+        "infra/modules/agentcore-gateway/main.tf:132-156",
+        "scripts/env.sh:5"
+      ],
+      "notes": "Graphe des contrats et des appels acyclique ; confiance réciproque résolue par condition aws:PrincipalArn."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Outils découplés par MCP : découverte par tools/list, schéma à source unique, graphe dépendant de deux noms seulement",
+      "evidence": [
+        "src/rag_app/gateway.py:85-88",
+        "src/rag_app/gateway.py:107-133",
+        "src/rag_app/agent.py:112-116",
+        "infra/layers/gateway/main.tf:43-44",
+        "tests/test_tools.py:188-193"
+      ]
+    },
+    {
+      "text": "Refus Cedar rendu à l'agent, panne d'outil traduite en 503 : une panne n'est jamais prise pour une absence",
+      "evidence": [
+        "src/rag_app/gateway.py:111-121",
+        "src/rag_app/errors.py:67-71",
+        "tests/test_gateway.py:75-95"
+      ]
+    },
+    {
+      "text": "Délais et nouvelles tentatives explicites et bornés à chaque saut, testés ; BFF sans nouvelle tentative, délai dérivé",
+      "evidence": [
+        "src/rag_app/providers.py:13-23",
+        "src/rag_app/memory.py:81",
+        "src/rag_tools/handler.py:36",
+        "src/rag_bff/handler.py:45-53",
+        "infra/modules/bff/main.tf:113",
+        "tests/test_errors.py:45-48"
+      ]
+    },
+    {
+      "text": "Une panne de la mémoire n'empêche jamais de répondre",
+      "evidence": [
+        "src/rag_app/runtime.py:68-80",
+        "tests/test_runtime.py:80-85"
+      ]
+    },
+    {
+      "text": "Contrat public conservé ; enveloppe du Runtime traduite à la frontière par le BFF (anti-corruption)",
+      "evidence": [
+        "src/rag_bff/handler.py:4-13",
+        "src/rag_bff/handler.py:155-173",
+        "tests/test_bff.py:46-52",
+        "web/app.js:110-120"
+      ]
+    },
+    {
+      "text": "Interface api_component : BFF et ancienne Lambda publient le même contrat, interchangeables",
+      "evidence": [
+        "infra/layers/bff/main.tf:37-51",
+        "infra/layers/edge/main.tf:11-19",
+        "infra/layers/observability/main.tf:7-25"
+      ]
+    },
+    {
+      "text": "Contrats SSM factorisés (contract-publish/read), graphe acyclique étendu aux couches AgentCore, aucun terraform_remote_state",
+      "evidence": [
+        "infra/modules/contract-publish/main.tf:1-17",
+        "infra/modules/contract-read/main.tf:1-11",
+        "infra/layers/agent/main.tf:13-38",
+        "scripts/env.sh:5"
+      ]
+    },
+    {
+      "text": "Déployabilité indépendante et retour arrière par composant (empreinte d'image, endpoint live, alias du BFF, couche absente distinguée)",
+      "evidence": [
+        "infra/layers/agent/main.tf:42-45",
+        "infra/modules/agent-runtime/main.tf:183-189",
+        "infra/modules/bff/main.tf:143-148",
+        ".github/workflows/pull-request.yml:89-103"
+      ]
+    },
+    {
+      "text": "Coupe-circuit du compte alimenté par les contrats publiés, avec bloc check",
+      "evidence": [
+        "infra/account/main.tf:11-35"
+      ]
+    },
+    {
+      "text": "Noms d'événements de journaux verrouillés par un test",
+      "evidence": [
+        "tests/test_bff.py:100-106",
+        "infra/modules/observability/main.tf:56-62"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "DEC-F8",
+      "title": "Noms de rôles réservés d'avance : contrat implicite par convention de nommage, recopié dans 5 couches et des scripts",
+      "severity": "Medium",
+      "evidence": [
+        "infra/layers/gateway/main.tf:9-12",
+        "infra/layers/gateway/main.tf:104-106",
+        "infra/layers/agent/main.tf:90-91",
+        "infra/layers/agent/main.tf:102-103",
+        "infra/layers/bff/main.tf:27-28",
+        "infra/modules/bff/main.tf:56",
+        "infra/shared/main.tf:9",
+        "infra/shared/main.tf:12-13",
+        "infra/account/main.tf:168-173",
+        "scripts/simulate_iam.py:69-86",
+        "src/rag_app/errors.py:69"
+      ],
+      "impact": "Un renommage ne fait échouer aucun plan : à l'exécution, 403 de la Gateway classé 500 ; les sélecteurs CloudTrail peuvent conserver silencieusement les conversations 90 jours ou exclure un autre appelant. ADR-0075 demandait que la couche du Runtime lise ce nom plutôt que de le réécrire.",
+      "recommendation": "Publier le nom réservé dans le contrat de la couche qui le réserve (gateway → agent, agent → bff), le lire dans la couche qui crée le rôle, ajouter un bloc check ; dériver les motifs de shared et account d'une seule variable.",
+      "alternative": {
+        "summary": "Module de nommage partagé (sorties seulement) utilisé par toutes les couches et exporté pour les scripts",
+        "pros": [
+          "Une seule source, sans cycle de contrats",
+          "Utilisable avant la création du rôle"
+        ],
+        "cons": [
+          "Couplage de construction",
+          "Un renommage reste une application ordonnée de plusieurs couches"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "security +",
+          "maintainability +",
+          "modularity +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "security",
+        "modularity"
+      ]
+    },
+    {
+      "id": "DEC-F1",
+      "title": "Couplage synchrone en chaîne : chaque appel est borné, mais aucune échéance de bout en bout ni coupe-circuit (partiellement corrigé)",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/runtime.py:60-84",
+        "src/rag_app/runtime.py:76-78",
+        "src/rag_app/config.py:38-40",
+        "src/rag_app/gateway.py:148-149",
+        "infra/layers/agent/main.tf:116",
+        "infra/modules/bff/main.tf:113",
+        "infra/envs/dev/bff/terraform.tfvars:6"
+      ],
+      "impact": "Après l'abandon du BFF (25 s), le Runtime continue d'appeler Bedrock et enregistre en mémoire une réponse que le visiteur n'a pas reçue ; une requête lente occupe l'unique exécution du BFF.",
+      "recommendation": "Transmettre une échéance (deadline_ms) du BFF au Runtime, vérifier le temps restant avant chaque appel au modèle ou à un outil, ne pas faire remember hors délai.",
+      "alternative": {
+        "summary": "Coupe-circuit en mémoire par microVM vers Bedrock et la Gateway",
+        "pros": [
+          "Échec rapide",
+          "Coût évité"
+        ],
+        "cons": [
+          "État par microVM, peu partagé (une microVM par session)"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "reliability +",
+          "cost-optimization +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability",
+        "performance-efficiency"
+      ]
+    },
+    {
+      "id": "DEC-F3",
+      "title": "Contrats SSM non versionnés et non validés de bout en bout avant fusion (partiellement corrigé)",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/contract-publish/main.tf:2-7",
+        "infra/layers/agent/main.tf:130-138",
+        "infra/layers/bff/main.tf:12",
+        ".github/workflows/pull-request.yml:74",
+        ".pre-commit-config.yaml:49-61"
+      ],
+      "impact": "Huit couches d'environnement liées par contrat : renommer une clé casse les consommateurs après la fusion.",
+      "recommendation": "Contrôle statique de PR « clés consommées ⊆ clés produites » et règle « ajout seulement ».",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "terraform"
+      ]
+    },
+    {
+      "id": "DEC-F4",
+      "title": "Contrats implicites dupliqués hors des contrats SSM : délai, alias, limites, identifiant de session (partiellement corrigé)",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/frontend/main.tf:170",
+        "infra/modules/bff/variables.tf:34-37",
+        "infra/modules/frontend/main.tf:223",
+        "web/app.js:5",
+        "web/index.html:25",
+        "infra/layers/agent/main.tf:115",
+        "src/rag_tools/tools.py:20",
+        "src/rag_bff/handler.py:29",
+        "src/rag_app/handler.py:30",
+        "web/app.js:91",
+        "src/rag_bff/handler.py:30-32"
+      ],
+      "impact": "Incohérences silencieuses : CloudFront coupe avant le BFF, page plus stricte que l'API, session remplacée sans message.",
+      "recommendation": "Publier timeout et alias-name dans le contrat bff et les lire dans edge ; test de cohérence de la limite de caractères.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence",
+        "performance-efficiency"
+      ]
+    },
+    {
+      "id": "DEC-F5",
+      "title": "Compte et rôles écrits en dur dans la CI, contrairement à ADR-0028 (partiellement corrigé)",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/pull-request.yml:19",
+        ".github/workflows/pull-request.yml:79"
+      ],
+      "impact": "Duplication des sorties de shared ; ajouter un compte ou un environnement oblige à éditer les workflows. imports.tf retiré.",
+      "recommendation": "Rôles de CI dans des variables d'environnement GitHub, dès pull-request.yml et dans la réécriture de deploy-* à P8.14.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "terraform"
+      ]
+    },
+    {
+      "id": "DEC-F9",
+      "title": "Format de l'index S3 Vectors partagé implicitement entre l'ingestion (rag_app) et la Lambda d'outils (rag_tools)",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/store.py:79-82",
+        "src/rag_tools/tools.py:16-18",
+        "src/rag_tools/tools.py:62-73",
+        "src/rag_app/store.py:104",
+        "src/rag_tools/tools.py:79",
+        "src/rag_tools/tools.py:134-141",
+        "infra/layers/data/variables.tf:18-21",
+        "infra/layers/tools/main.tf:33",
+        "tests/test_tools.py:15-19",
+        "tests/test_tools.py:132"
+      ],
+      "impact": "Une ré-indexation au format de clé modifié donne « Aucun article » sans erreur ; un changement de modèle d'embedding permis par le contrat fait échouer search_constitution sans erreur de plan.",
+      "recommendation": "Test croisé vector_id / CONSTITUTION_KEY_PREFIX / first_alinea ; validation de embedding-model (famille Cohere) dans la couche tools, ou format de requête publié dans le contrat data.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "modularity"
+      ]
+    },
+    {
+      "id": "DEC-F10",
+      "title": "Enveloppe Runtime → BFF : contrat implicite sans schéma partagé, et relais de tout champ vers le contrat public",
+      "severity": "Low",
+      "evidence": [
+        "src/rag_app/runtime.py:81-84",
+        "src/rag_bff/handler.py:155-158",
+        "src/rag_bff/handler.py:172",
+        "tests/test_runtime.py:30-52",
+        "tests/test_bff.py:102-104"
+      ],
+      "impact": "remembered_turns est déjà public sans décision ; renommer status transformerait toutes les réponses en 500 sans qu'un test échoue.",
+      "recommendation": "Liste blanche des champs publics par route dans le BFF ; schéma d'enveloppe partagé par les deux suites de tests.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "maintainability"
+      ]
+    },
+    {
+      "id": "DEC-F11",
+      "title": "Le sélecteur api_component est dupliqué entre edge et observability, sans contrôle de cohérence, et sa valeur par défaut désigne le composant à retirer",
+      "severity": "Low",
+      "evidence": [
+        "infra/envs/dev/edge/terraform.tfvars:5",
+        "infra/envs/dev/observability/terraform.tfvars:5",
+        "infra/layers/edge/variables.tf:41-44",
+        "infra/layers/observability/variables.tf:29-32",
+        "infra/layers/edge/main.tf:65-71"
+      ],
+      "impact": "Une bascule partielle laisse les alarmes sur une fonction qui ne sert plus /api/* ; prod héritera de la valeur par défaut api.",
+      "recommendation": "Faire publier par edge api-component (ou les sorties servies) et les faire lire par observability ; revoir la valeur par défaut à P8.14.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "DEC-F6",
+      "title": "Couplages de ressources inverses entre couches (partiellement corrigé)",
+      "severity": "Info",
+      "evidence": [
+        ".github/workflows/pull-request.yml:74",
+        "infra/modules/frontend/main.tf:217-235",
+        "infra/account/main.tf:11-35",
+        "infra/account/main.tf:78-87",
+        "scripts/everything.sh:205-206"
+      ],
+      "impact": "Edge crée les permissions du BFF ; account attache le coupe-circuit aux rôles des environnements et doit être réappliquée après un env.sh up isolé.",
+      "recommendation": "Rappel ou plan de la couche account à la fin de scripts/env.sh up.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "DEC-F12",
+      "title": "La reconstruction complète ne reconstruit pas l'image de l'agent (renvoi vers la dimension 01, non compté)",
+      "severity": "Info",
+      "evidence": [
+        "scripts/everything.sh:191",
+        "infra/envs/dev/agent/terraform.tfvars:5",
+        "infra/layers/agent/main.tf:42-45",
+        "scripts/push-image.sh:14"
+      ],
+      "impact": "everything.sh up échouerait à la couche agent après un démontage complet.",
+      "recommendation": "Construire aussi les images désignées par infra/envs/*/agent/terraform.tfvars (dépôt rag-agent).",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence",
+        "maintainability"
+      ]
+    },
+    {
+      "id": "DEC-F7",
+      "title": "L'ingestion contourne l'abstraction ArticleStore (renvoi vers la dimension 09, non compté)",
+      "severity": "Info",
+      "evidence": [
+        "src/rag_app/ingest.py:38-41",
+        "src/rag_app/store.py:108-110"
+      ],
+      "impact": "Outil d'administration hors requête.",
+      "recommendation": "Voir la dimension 09.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "modularity"
+      ]
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "Publier les noms de rôles réservés dans les contrats, les lire dans la couche qui crée le rôle, bloc check ; motifs shared/account dérivés d'une variable (DEC-F8)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Échéance propagée du BFF au Runtime, vérifiée avant chaque appel au modèle ou à un outil ; pas de remember hors délai (DEC-F1)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Liste blanche des champs publics dans le BFF et schéma d'enveloppe partagé par les tests (DEC-F10)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "api-component publié par edge et lu par observability ; valeur par défaut revue à P8.14 (DEC-F11)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Test croisé du format de clé et de la requête d'embedding entre rag_app et rag_tools ; validation de embedding-model (DEC-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "timeout et alias-name dans le contrat bff, lus par edge (DEC-F4)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Contrôle de PR « clés consommées ⊆ clés produites » et règle « ajout seulement » (DEC-F3)",
+      "effort": "M"
+    },
+    {
+      "priority": "P3",
+      "text": "Rôles de CI dans des variables d'environnement GitHub (DEC-F5)",
+      "effort": "S"
+    }
+  ],
+  "differential": [
+    {
+      "id": "DEC-F1",
+      "severity": "Low",
+      "title": "Couplage synchrone non borné à Bedrock et S3 Vectors (Medium → Low)",
+      "status": "Partiellement corrigé",
+      "evidence": "src/rag_app/providers.py:13-23, src/rag_bff/handler.py:45-53, tests/test_errors.py:45-48 ; reste src/rag_app/runtime.py:60-84 (pas d'échéance)"
+    },
+    {
+      "id": "DEC-F2",
+      "severity": "Low",
+      "title": "Vidage LangFuse synchrone, sans délai ni encadrement",
+      "status": "Corrigé",
+      "evidence": "src/rag_app/tracing.py:51-57, src/rag_app/tracing.py:72, src/rag_app/config.py:73, infra/layers/agent/main.tf:117"
+    },
+    {
+      "id": "DEC-F3",
+      "severity": "Low",
+      "title": "Contrats SSM non versionnés et non validés de bout en bout",
+      "status": "Partiellement corrigé",
+      "evidence": "infra/modules/contract-publish/main.tf:2-7, infra/modules/contract-read/main.tf:1-6 ; reste .pre-commit-config.yaml:49-61"
+    },
+    {
+      "id": "DEC-F4",
+      "severity": "Low",
+      "title": "Contrats implicites dupliqués (délai, limite, journaux)",
+      "status": "Partiellement corrigé",
+      "evidence": "tests/test_bff.py:100-106, infra/modules/bff/main.tf:113 ; reste infra/modules/frontend/main.tf:170, web/app.js:5"
+    },
+    {
+      "id": "DEC-F5",
+      "severity": "Low",
+      "title": "Compte et rôles écrits en dur dans la CI",
+      "status": "Partiellement corrigé",
+      "evidence": "imports.tf retiré ; reste .github/workflows/pull-request.yml:19, .github/workflows/pull-request.yml:79"
+    },
+    {
+      "id": "DEC-F6",
+      "severity": "Info",
+      "title": "Couplages de ressources inverses, observability hors pipeline",
+      "status": "Partiellement corrigé",
+      "evidence": ".github/workflows/pull-request.yml:74 ; reste infra/modules/frontend/main.tf:217-235, infra/account/main.tf:11-35"
+    },
+    {
+      "id": "DEC-F7",
+      "severity": "Info",
+      "title": "L'ingestion contourne ArticleStore (non noté ici)",
+      "status": "Toujours ouvert",
+      "evidence": "src/rag_app/ingest.py:38-41"
+    }
+  ],
+  "notes": "Audit statique (live_aws OFF) au commit 3bddbf1d603f. Score 10,25/12,5 = 82 : seul DEC-02 passe de Partial à Met. Le total des poids de la grille est 12,5 (et non 13 comme écrit le 2026-10-21) : le score précédent recalculé serait 76 (9,5/12,5) ; previous_score garde la valeur publiée, 73. Nouveaux constats DEC-F8 à DEC-F12. Ancienne Lambda, LangFuse et deploy-*.yml examinés seulement pour statuer sur les constats précédents (retrait à P8.14). DEC-F7 et DEC-F12 renvoyés vers les dimensions 09 et 01, non comptés. Durées citées tirées des ADR, non mesurées."
+}

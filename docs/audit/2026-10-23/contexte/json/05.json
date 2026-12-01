@@ -1,0 +1,497 @@
+{
+  "pillar": "cost-optimization",
+  "title": "Optimisation des coûts",
+  "applicable": true,
+  "status": "ok",
+  "score": 87,
+  "previous_score": 89,
+  "maturity": 4,
+  "coverage": 0.9,
+  "confidence": "medium",
+  "criteria": [
+    {
+      "id": "COST-01",
+      "statement": "Modèle de tarification adapté à l'usage (serverless/à la demande vs provisionné/Savings Plans)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:17-24",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:50",
+        "infra/modules/agent-runtime/main.tf:162-175",
+        "infra/modules/bff/main.tf:102-107",
+        "infra/layers/edge/main.tf:46-55"
+      ],
+      "notes": "Runtime, Gateway, Policy, Memory à l'usage ; Lambda ARM64 sans concurrence provisionnée ; forfait CloudFront gratuit."
+    },
+    {
+      "id": "COST-02",
+      "statement": "Aucune ressource inactive/surdimensionnée ; preuves de dimensionnement",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/agent-runtime/variables.tf:58-68",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:43",
+        "infra/modules/bff/variables.tf:28-32",
+        "infra/modules/rag-tools/variables.tf:28-32"
+      ],
+      "notes": "Délai d'inactivité réduit à 300 s et Lambda à 256 Mo par raisonnement ; consommation d'une session du Runtime non mesurée (Bedrock suspendu, prévu P8.11). Voir COST-F7."
+    },
+    {
+      "id": "COST-03",
+      "statement": "Mise à zéro / arrêt automatique pour le hors-prod et les charges en rafales",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:171-175",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:50",
+        "docs/adr/0074-gateway-agentcore-mcp-devant-les-outils.md:34",
+        "docs/adr/0076-politiques-cedar-des-appels-d-outils.md:53"
+      ],
+      "notes": "Aucun coût au repos."
+    },
+    {
+      "id": "COST-04",
+      "statement": "Cycles de vie du stockage (tiering, expiration, conservation des journaux bornée)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/account/main.tf:212-226",
+        "infra/layers/agent/main.tf:79-83",
+        "infra/modules/agent-runtime/main.tf:219-241",
+        "infra/modules/bff/variables.tf:51-55",
+        "infra/modules/container-registry/main.tf:38-53",
+        "docs/adr/0085-agentcore-observability.md:34"
+      ],
+      "notes": "Piste 90 j, mémoire 7 j, journaux 14 j, ECR borné ; aws/spans 30 j fixé par X-Ray hors Terraform."
+    },
+    {
+      "id": "COST-05",
+      "statement": "Étiquettes de répartition des coûts / stratégie d'attribution",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/envs/dev/agent/providers.tf:4-12",
+        "infra/layers/agent/variables.tf:32-36"
+      ],
+      "notes": "Étiquettes cohérentes mais non activées ; Bedrock non attribuable par environnement (COST-F1)."
+    },
+    {
+      "id": "COST-06",
+      "statement": "Budgets/alertes ou détection d'anomalies de coûts",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/account/main.tf:78-87",
+        "infra/modules/budget-guard/main.tf:81-143",
+        "infra/modules/observability/main.tf:174-230",
+        "docs/adr/0085-agentcore-observability.md:21"
+      ],
+      "notes": "Budget de compte avec alertes et action automatique ; limites : COST-F2, COST-F6, COST-F7, COST-F8."
+    },
+    {
+      "id": "COST-07",
+      "statement": "Évite les fonctionnalités managées coûteuses quand une option moins chère convient (justifié)",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:48-52",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:41-43",
+        "infra/modules/agentcore-gateway/main.tf:114",
+        "infra/layers/agent/main.tf:60",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:72-73",
+        "docs/adr/0086-agentcore-evaluations.md:36"
+      ],
+      "notes": "VPC/NAT, mémoire longue, évaluation en ligne, EMF, recherche sémantique, KMS dédié écartés avec leur prix."
+    },
+    {
+      "id": "COST-08",
+      "statement": "Coûts de transfert de données pris en compte (inter-AZ/région/NAT)",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:162-165",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:49",
+        "infra/account/main.tf:295",
+        "infra/layers/edge/main.tf:46-55"
+      ],
+      "notes": "Réseau PUBLIC sans NAT, une région, CDN au forfait."
+    },
+    {
+      "id": "COST-09",
+      "statement": "Environnements éphémères/dev détruits ou planifiés",
+      "verdict": "Met",
+      "weight": 0.5,
+      "evidence": [
+        "scripts/everything.sh:1-3",
+        "scripts/everything.sh:104-107",
+        "scripts/env.sh:1-14",
+        "docs/adr/0073-interrupteur-du-deploiement-en-dev.md:11"
+      ],
+      "notes": "Destruction/reconstruction scriptées ; interrupteur DEV_DEPLOY_ENABLED."
+    },
+    {
+      "id": "COST-10",
+      "statement": "Coût de l'observabilité borné (rétention, échantillonnage)",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": [
+        "infra/account/variables.tf:36-45",
+        "infra/layers/agent/main.tf:57-63",
+        "infra/modules/agent-runtime/variables.tf:103-107",
+        "infra/account/main.tf:329-331",
+        "docs/adr/0085-agentcore-observability.md:26"
+      ],
+      "notes": "Indexation 1 %, EMF coupées, pas de copie OTLP, piste sans CloudWatch Logs."
+    },
+    {
+      "id": "COST-11",
+      "statement": "Usage efficace par unité de valeur métier (métrique indicative)",
+      "verdict": "Partial",
+      "weight": 0.5,
+      "evidence": [
+        "infra/modules/observability/main.tf:50-63",
+        "infra/modules/observability/main.tf:254-264",
+        "scripts/evaluate_agentcore.py:273",
+        "docs/roadmap-agentcore.md:106"
+      ],
+      "notes": "Tokens et coût Bedrock estimés ; coût par question de l'architecture AgentCore non mesuré (Bedrock suspendu, prévu P8.11)."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Architecture 100 % à l'usage, sans coût fixe ni NAT, après la migration AgentCore",
+      "evidence": [
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:50",
+        "infra/modules/agent-runtime/main.tf:162-165",
+        "infra/modules/bff/main.tf:102-107",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:49"
+      ]
+    },
+    {
+      "text": "Chaque brique AgentCore choisie avec son prix ; options coûteuses écartées par écrit",
+      "evidence": [
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:17-24",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:41-43",
+        "docs/adr/0085-agentcore-observability.md:72",
+        "infra/modules/agentcore-gateway/main.tf:114"
+      ]
+    },
+    {
+      "text": "Coupe-circuit de compte couvrant tous les rôles qui peuvent appeler Bedrock, verrouillé par la limite de permissions",
+      "evidence": [
+        "infra/account/main.tf:78-87",
+        "infra/modules/budget-guard/main.tf:81-143",
+        "infra/shared/main.tf:79-96"
+      ]
+    },
+    {
+      "text": "BFF économe : rejet sans réveiller le Runtime, aucune nouvelle tentative, concurrence 1 en dev ; Cedar refuse avant toute Lambda",
+      "evidence": [
+        "src/rag_bff/handler.py:45-53",
+        "src/rag_bff/handler.py:73-88",
+        "infra/envs/dev/bff/terraform.tfvars:6",
+        "docs/adr/0076-politiques-cedar-des-appels-d-outils.md:51"
+      ]
+    },
+    {
+      "text": "Stockage et journaux bornés (piste 90 j, mémoire 7 j, journaux 14 j, ECR)",
+      "evidence": [
+        "infra/account/main.tf:212-226",
+        "infra/layers/agent/main.tf:79-83",
+        "infra/modules/agent-runtime/main.tf:219-241",
+        "infra/modules/container-registry/main.tf:38-53"
+      ]
+    },
+    {
+      "text": "Observabilité et audit sobres : 1 % indexé, EMF coupées, données CloudTrail AgentCore hors chemin normal seulement",
+      "evidence": [
+        "infra/account/variables.tf:36-45",
+        "infra/layers/agent/main.tf:60-62",
+        "infra/account/main.tf:157-175",
+        "infra/account/main.tf:292-332"
+      ]
+    },
+    {
+      "text": "Environnements éphémères maîtrisés (everything.sh, env.sh, DEV_DEPLOY_ENABLED)",
+      "evidence": [
+        "scripts/everything.sh:104-107",
+        "scripts/env.sh:1-14",
+        "docs/adr/0073-interrupteur-du-deploiement-en-dev.md:11"
+      ]
+    },
+    {
+      "text": "Coût des évaluations mesuré et affiché, évaluations réservées aux releases",
+      "evidence": [
+        "scripts/evaluate_agentcore.py:197",
+        "scripts/evaluate_agentcore.py:273",
+        "docs/adr/0086-agentcore-evaluations.md:70"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "COST-F1",
+      "title": "Coût dominant (Bedrock) non attribuable par environnement ; attribution par étiquettes non activée ni codifiée",
+      "severity": "Medium",
+      "evidence": [
+        "infra/account/main.tf:78-87",
+        "infra/layers/agent/variables.tf:32-36",
+        "infra/shared/main.tf:87",
+        "infra/modules/agent-runtime/main.tf:219-223",
+        "docs/adr/0061-couche-de-compte-budget-et-coupe-circuit-pour-tous-les-environnements.md:26",
+        "docs/roadmap-production.md:70",
+        "https://docs.aws.amazon.com/wellarchitected/latest/cost-optimization-pillar/cost_monitor_usage_org_information.html",
+        "https://docs.aws.amazon.com/bedrock/latest/userguide/cost-mgmt-application-inference-profiles.html"
+      ],
+      "impact": "À P8.14, dépense Bedrock dev/prod indiscernable ; un emballement de dev coupe aussi la prod.",
+      "recommendation": "P8.11 : profils d'inférence applicatifs par environnement, aws_ce_cost_allocation_tag, budgets par environnement, documentation Owner alignée.",
+      "alternative": {
+        "summary": "Comptes dev et prod séparés (Organizations)",
+        "pros": [
+          "Attribution native et exacte",
+          "Coupe-circuits indépendants"
+        ],
+        "cons": [
+          "Organizations, Identity Center, OIDC par compte"
+        ],
+        "effort": "L",
+        "cross_pillar_impact": [
+          "security +",
+          "operational-excellence -/+"
+        ]
+      },
+      "cross_ref_pillars": [
+        "architecture"
+      ]
+    },
+    {
+      "id": "COST-F2",
+      "title": "Fenêtre de dépassement du coupe-circuit : le budget de 20 $ n'est pas un plafond strict",
+      "severity": "Medium",
+      "evidence": [
+        "docs/adr/0054-coupe-circuit-budgetaire-budgets-action-refus-de-bedrock.md:40",
+        "docs/adr/0061-couche-de-compte-budget-et-coupe-circuit-pour-tous-les-environnements.md:35",
+        "infra/modules/observability/main.tf:192-200",
+        "infra/envs/dev/bff/terraform.tfvars:6",
+        "infra/layers/edge/variables.tf:18-22"
+      ],
+      "impact": "Dépassement possible de plusieurs fois le budget pendant le délai de mise à jour de Budgets.",
+      "recommendation": "Action automatique sur l'alarme de coût (EventBridge → SSM Automation), alarme sur 1 h ; Budgets en dernier filet.",
+      "alternative": {
+        "summary": "Quota applicatif de questions par jour vérifié par le BFF (compteur DynamoDB à la demande)",
+        "pros": [
+          "Plafond strict et immédiat",
+          "Borne aussi les coûts AgentCore"
+        ],
+        "cons": [
+          "Dépendance supplémentaire sur le chemin",
+          "Code à tester"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "security +",
+          "reliability -/+"
+        ]
+      },
+      "cross_ref_pillars": [
+        "security",
+        "reliability"
+      ]
+    },
+    {
+      "id": "COST-F7",
+      "title": "Le coupe-circuit ne coupe que Bedrock : les coûts propres d'AgentCore (une microVM par session neuve) ne sont ni coupés, ni estimés, ni surveillés",
+      "severity": "Medium",
+      "evidence": [
+        "infra/modules/budget-guard/main.tf:16-28",
+        "infra/account/variables.tf:30-34",
+        "src/rag_bff/handler.py:91-94",
+        "src/rag_bff/handler.py:128-130",
+        "src/rag_app/errors.py:65-66",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:17",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:30",
+        "docs/adr/0080-l-agent-sur-agentcore-runtime.md:43",
+        "infra/modules/agent-runtime/variables.tf:58-62",
+        "infra/modules/observability/main.tf:191-230",
+        "docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:18",
+        "https://aws.amazon.com/bedrock/agentcore/pricing/"
+      ],
+      "impact": "Estimation (hypothèses 0,5 Go, 1 vCPU, ~7,7 s par session neuve, concurrence 1) : ≈ 0,45 $/h, ≈ 10 $/jour de sessions Runtime non arrêtées par le coupe-circuit ; borné par le débit et signalé par e-mail seulement.",
+      "recommendation": "Étendre le coupe-circuit au BFF (refus de bedrock-agentcore:InvokeAgentRuntime, rôle rag-<env>-bff protégé) ; mesurer une session en P8.11 et ajuster idle_session_timeout_s ; estimation AgentCore au tableau de bord et à l'alarme.",
+      "alternative": {
+        "summary": "Action automatique qui met la concurrence réservée du BFF à 0 sur alarme (ou quota applicatif, voir COST-F2)",
+        "pros": [
+          "Coupe toute la chaîne (Runtime, Gateway, Memory, Bedrock) en une opération"
+        ],
+        "cons": [
+          "Indisponibilité totale de la page",
+          "Mécanisme à tester et à réarmer"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "security +",
+          "reliability -/+"
+        ]
+      },
+      "cross_ref_pillars": [
+        "security",
+        "reliability"
+      ]
+    },
+    {
+      "id": "COST-F4",
+      "title": "Estimation du coût Bedrock : prix codés en dur et périmètre partiel",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/observability/variables.tf:55-65",
+        "infra/modules/observability/main.tf:8-9",
+        "infra/layers/agent/variables.tf:32-36"
+      ],
+      "impact": "Un changement de modèle ou de prix fausse l'alarme et le tableau de bord.",
+      "recommendation": "Publier les prix avec l'identifiant du modèle dans le contrat de la couche agent et les lire dans observability.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "COST-F5",
+      "title": "PriceClass_All codé en dur, indépendamment du forfait CloudFront",
+      "severity": "Low",
+      "evidence": [
+        "infra/layers/edge/main.tf:43",
+        "infra/layers/edge/main.tf:48-49",
+        "infra/layers/edge/variables.tf:24-33",
+        "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html"
+      ],
+      "impact": "Sans forfait, la classe de prix la plus chère resterait appliquée sans décision.",
+      "recommendation": "price_class = var.pricing_plan_tier == null ? \"PriceClass_100\" : \"PriceClass_All\".",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "COST-F6",
+      "title": "Détection d'anomalies de coûts non codifiée",
+      "severity": "Low",
+      "evidence": [
+        "docs/roadmap-agentcore.md:104",
+        "https://aws.amazon.com/aws-cost-management/aws-cost-anomaly-detection/"
+      ],
+      "impact": "Dérive d'un service autre que Bedrock (AgentCore, X-Ray, CloudTrail données) invisible jusqu'aux seuils du budget.",
+      "recommendation": "Moniteur par service et abonnement vers rag-account-budget dans la couche account (P8.11).",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "COST-F8",
+      "title": "Liste des rôles protégés figée à l'application de la couche account",
+      "severity": "Low",
+      "evidence": [
+        "infra/account/main.tf:14-25",
+        "infra/account/main.tf:27-36",
+        "infra/account/main.tf:4",
+        "scripts/env.sh:11-12",
+        "infra/shared/main.tf:9",
+        "infra/shared/main.tf:79-96",
+        "docs/adr/0085-agentcore-observability.md:21"
+      ],
+      "impact": "Un rôle Bedrock créé après la dernière application d'account (prod à P8.14) dépense hors coupe-circuit, sans erreur bloquante.",
+      "recommendation": "Publier les rôles protégés dans le contrat account et vérifier leur présence (check/precondition) dans les couches agent, tools, app ; ou réappliquer account dans env.sh up.",
+      "alternative": null,
+      "cross_ref_pillars": [
+        "operational-excellence",
+        "terraform"
+      ]
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "COST-F7 : étendre le coupe-circuit au BFF (refus d'InvokeAgentRuntime, rôle rag-<env>-bff protégé)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "COST-F2 + COST-F7 : action automatique sur alarme de coût (SSM Automation), alarme sur 1 h",
+      "effort": "M"
+    },
+    {
+      "priority": "P2",
+      "text": "P8.11 : mesurer une session du Runtime, coût par question, ajuster idle_session_timeout_s, estimation AgentCore au tableau de bord",
+      "effort": "M"
+    },
+    {
+      "priority": "P2",
+      "text": "COST-F1 : profils d'inférence applicatifs, aws_ce_cost_allocation_tag, budgets par environnement (avant P8.14)",
+      "effort": "M"
+    },
+    {
+      "priority": "P2",
+      "text": "COST-F8 : contrat des rôles protégés et vérification dans les couches qui appellent Bedrock",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "COST-F6 : moniteur d'anomalies de coûts dans la couche account",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "COST-F4 : prix du modèle publiés avec son identifiant",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "COST-F5 : classe de prix conditionnée au forfait",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Aligner la documentation (Owner, tags de coûts)",
+      "effort": "S"
+    }
+  ],
+  "differential": [
+    {
+      "id": "COST-F1",
+      "severity": "Medium",
+      "title": "Coût dominant (Bedrock) non attribuable par environnement ; attribution par étiquettes non activée ni codifiée",
+      "status": "Partiellement corrigé",
+      "evidence": "Budget et coupe-circuit en couche de compte (infra/account/main.tf:78-87, docs/adr/0061-…:14-15) ; restent : profil système eu. (infra/layers/agent/variables.tf:32-36), aucune aws_ce_cost_allocation_tag, Owner absent (docs/roadmap-production.md:70)"
+    },
+    {
+      "id": "COST-F2",
+      "severity": "Medium",
+      "title": "Fenêtre de dépassement du coupe-circuit : le budget de 20 $ n'est pas un plafond strict",
+      "status": "Toujours ouvert",
+      "evidence": "Alarme de coût en notification seule (infra/modules/observability/main.tf:192-200) ; fenêtre reconnue inchangée (docs/adr/0061-…:35)"
+    },
+    {
+      "id": "COST-F3",
+      "severity": "Low",
+      "title": "Mémoire Lambda : 80 % inutilisée, réglage empirique reporté",
+      "status": "Sans objet",
+      "evidence": "/api/* servi par le BFF (infra/envs/dev/edge/terraform.tfvars:4-5), BFF à 256 Mo (infra/modules/bff/variables.tf:28-32), rag-api retiré à P8.14 (docs/roadmap-agentcore.md:120)"
+    },
+    {
+      "id": "COST-F4",
+      "severity": "Low",
+      "title": "Estimation du coût Bedrock : prix codés en dur et périmètre limité à la génération",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/observability/variables.tf:55-65 ; infra/modules/observability/main.tf:8-9 ; infra/layers/agent/variables.tf:32-36"
+    },
+    {
+      "id": "COST-F5",
+      "severity": "Low",
+      "title": "PriceClass_All codé en dur, indépendamment du forfait CloudFront",
+      "status": "Toujours ouvert",
+      "evidence": "infra/layers/edge/main.tf:43 ; forfait optionnel infra/layers/edge/main.tf:48-49"
+    },
+    {
+      "id": "COST-F6",
+      "severity": "Low",
+      "title": "Détection d'anomalies de coûts non codifiée",
+      "status": "Toujours ouvert",
+      "evidence": "Aucune aws_ce_anomaly_* dans infra/ ; planifié P8.11 (docs/roadmap-agentcore.md:104)"
+    }
+  ],
+  "notes": "Mode statique, MCP de documentation AWS indisponible (ancrage sur les URL de l'audit précédent et celles citées par le dépôt). Tarifs AgentCore repris de docs/adr/0070:17-24 sans revérification. COST-F7 repose sur une estimation (0,5 Go, 1 vCPU, ~7,7 s par session neuve) à confirmer en P8.11. Bedrock suspendu : dépense non représentative. Non pénalisés : retrait de rag-api/app/LangFuse (P8.14), DEV_DEPLOY_ENABLED=false, couches AgentCore appliquées à la main, P8.11 FinOps à faire. Différentiel : 0 corrigé, 1 partiel, 4 ouverts, 1 sans objet ; nouveaux COST-F7 (Medium), COST-F8 (Low). Recoupements : COST-F2/F7 avec 02 (SEC-F5) et 03 ; COST-F8 avec 01 et 08."
+}

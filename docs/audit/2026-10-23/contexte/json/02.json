@@ -1,0 +1,778 @@
+{
+  "pillar": "security",
+  "title": "Sécurité",
+  "applicable": true,
+  "status": "ok",
+  "score": 71,
+  "maturity": 3,
+  "coverage": 0.85,
+  "confidence": "medium",
+  "previous_score": 75,
+  "criteria": [
+    {
+      "id": "SEC-01",
+      "statement": "IAM au moindre privilège (pas de * sans justification)",
+      "verdict": "Partial",
+      "weight": 2.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:52-132",
+        "infra/modules/agentcore-gateway/main.tf:50-73",
+        "infra/modules/bff/main.tf:62-82",
+        "infra/shared/main.tf:39-150",
+        "infra/modules/github-oidc/main.tf:175-178",
+        "infra/modules/github-oidc/main.tf:201-209",
+        "infra/modules/github-oidc/main.tf:64-67",
+        "https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_permissions_least_privileges.html"
+      ],
+      "notes": "Rôles d'exécution AgentCore exemplaires et sous limite ; le déployeur garde PowerUserAccess (SEC-F1) et peut réécrire la confiance des rôles gérés (SEC-F12) ; plan en ReadOnlyAccess (SEC-F7)."
+    },
+    {
+      "id": "SEC-02",
+      "statement": "Pas d'identifiants de longue durée ; SSM, rôles",
+      "verdict": "Met",
+      "weight": 2.0,
+      "evidence": [
+        "infra/modules/github-oidc/main.tf:13-54",
+        "infra/account/main.tf:7-9",
+        ".pre-commit-config.yaml:15-21"
+      ],
+      "notes": "OIDC à sujet immuable ; AgentCore n'utilise aucun secret (identités IAM seulement)."
+    },
+    {
+      "id": "SEC-03",
+      "statement": "Chiffrement au repos sur tous les stockages",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/account/main.tf:203-210",
+        "infra/modules/container-registry/main.tf:19-21",
+        "infra/layers/agent/main.tf:75-83"
+      ],
+      "notes": "Piste SSE-S3, ECR KMS, mémoire AgentCore sous clé AWS, état chiffré (inchangé)."
+    },
+    {
+      "id": "SEC-04",
+      "statement": "TLS imposé, pas de point d'accès en clair",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/frontend/main.tf:168-169",
+        "infra/modules/frontend/main.tf:177",
+        "infra/modules/frontend/main.tf:190",
+        "infra/account/main.tf:267-282",
+        "src/rag_app/gateway.py:60-70",
+        "infra/modules/frontend/main.tf:205-207",
+        "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesGeneral.html"
+      ],
+      "notes": "Tout en HTTPS/SigV4 ; politique TLSv1 imposée par le certificat CloudFront par défaut (SEC-F6)."
+    },
+    {
+      "id": "SEC-05",
+      "statement": "Segmentation et exposition minimale du réseau",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:162-165",
+        "infra/modules/agent-runtime/main.tf:194-217"
+      ],
+      "notes": "Pas de VPC ni de port ouvert ; Runtime en mode PUBLIC pour la sortie seulement, entrée par SigV4 et politique de ressource."
+    },
+    {
+      "id": "SEC-06",
+      "statement": "Pas d'exposition publique des données et des surfaces d'administration",
+      "verdict": "Met",
+      "weight": 2.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:194-217",
+        "infra/modules/agentcore-gateway/main.tf:138-161",
+        "infra/account/main.tf:188-201",
+        "infra/modules/frontend/main.tf:46-59"
+      ],
+      "notes": "Runtime et Gateway : Deny sauf aws:PrincipalArn prévu ; bucket de la piste privé. Blocage public au niveau du compte non vérifiable en statique."
+    },
+    {
+      "id": "SEC-07",
+      "statement": "Clés KMS gérées par le client et rotation, si pertinent",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/account/main.tf:184",
+        "infra/account/main.tf:329",
+        "infra/modules/agentcore-gateway/main.tf:125-126"
+      ],
+      "notes": "Absence de CMK motivée (coût, fichiers signés, corpus public) ; pas de clé dédiée aux SecureString (SEC-F10)."
+    },
+    {
+      "id": "SEC-08",
+      "statement": "Authentification et autorisation sur tous les points d'accès exposés",
+      "verdict": "Partial",
+      "weight": 2.0,
+      "evidence": [
+        "infra/modules/bff/main.tf:153-158",
+        "infra/modules/frontend/main.tf:219-237",
+        "infra/modules/agent-runtime/main.tf:194-217",
+        "infra/modules/agentcore-gateway/main.tf:120-123",
+        "infra/modules/agentcore-gateway/main.tf:138-161"
+      ],
+      "notes": "Chaîne interne SigV4 + politiques de ressource + Cedar ENFORCE ; façade /api/* anonyme par conception, saturable (SEC-F5) ; session portée par le seul identifiant (SEC-F14)."
+    },
+    {
+      "id": "SEC-09",
+      "statement": "Validation des entrées, protection contre les injections",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": [
+        "src/rag_bff/handler.py:73-111",
+        "src/rag_app/agent.py:56-57",
+        "src/rag_app/agent.py:144",
+        "src/rag_tools/tools.py:47-58",
+        "infra/layers/gateway/policies/get_article.cedar.tftpl",
+        "web/index.html:8-9",
+        "infra/modules/web-acl/main.tf:64-108"
+      ],
+      "notes": "Validation en couches : BFF, agent, outils, Cedar (articles existants), CSP stricte, WAF."
+    },
+    {
+      "id": "SEC-10",
+      "statement": "Contrôles de détection (CloudTrail, Config, GuardDuty, Security Hub)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/account/main.tf:292-332",
+        "https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_detect_investigate_events_app_service_logging.html"
+      ],
+      "notes": "Piste multi-régions, fichiers signés, données AgentCore hors chemin normal ; ni GuardDuty, ni Access Analyzer, ni alerte, piste neutralisable par la CI (SEC-F3)."
+    },
+    {
+      "id": "SEC-11",
+      "statement": "Gestion des vulnérabilités des dépendances et des images",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        ".pre-commit-config.yaml:68-82",
+        "docs/adr/0085-agentcore-observability.md:58-60",
+        "Dockerfile.runtime:11",
+        "Dockerfile.runtime:14",
+        ".github/dependabot.yml",
+        "infra/modules/container-registry/main.tf:13-15"
+      ],
+      "notes": "pip-audit --strict sur runtime et langfuse, une CVE acceptée et motivée (sans date de revue) ; résultats ECR ignorés (SEC-F9) ; laboratoire installé dans le job d'évaluation (SEC-F2)."
+    },
+    {
+      "id": "SEC-12",
+      "statement": "Secrets jamais journalisés ; données personnelles et masquage",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_bff/handler.py:159-161",
+        "src/rag_tools/handler.py:70-72",
+        "infra/layers/agent/main.tf:57-73",
+        "infra/account/main.tf:161-174",
+        "infra/envs/dev/agent/terraform.tfvars:8",
+        "web/index.html:59"
+      ],
+      "notes": "Journaux sans contenu, masquage hors dev, piste sans le chemin normal ; mais en dev public, le contenu reste 14 jours dans les traces, contrairement à l'avis de la page (SEC-F13)."
+    },
+    {
+      "id": "SEC-13",
+      "statement": "Authenticité des webhooks et rappels",
+      "verdict": "N/A",
+      "weight": 1.0,
+      "evidence": [
+        "src/rag_bff/handler.py:119-124"
+      ],
+      "notes": "Aucun webhook ni rappel entrant."
+    },
+    {
+      "id": "SEC-14",
+      "statement": "Sécurité de la CI/CD",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        ".github/workflows/pull-request.yml:14-15",
+        ".github/workflows/pull-request.yml:67-70",
+        "scripts/simulate_iam.py:66-98",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:83",
+        ".github/workflows/deploy-dev.yml:99",
+        ".github/workflows/pull-request.yml:43-44",
+        "https://docs.aws.amazon.com/wellarchitected/2023-10-03/framework/sec_protect_compute_validate_software_integrity.html"
+      ],
+      "notes": "OIDC, permissions minimales, actions par SHA, garde-fous simulés hors CI ; SEC-F2, SEC-F8."
+    },
+    {
+      "id": "SEC-15",
+      "statement": "Rayon d'impact contenu (rôles par service, frontières de compte et de réseau)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:45-50",
+        "infra/modules/agentcore-gateway/main.tf:43-48",
+        "infra/modules/bff/main.tf:55-60",
+        "infra/shared/main.tf:157",
+        "https://docs.aws.amazon.com/wellarchitected/2023-04-10/framework/sec_securely_operate_multi_accounts.html"
+      ],
+      "notes": "Un rôle par composant sous une limite commune ; compte unique et déployeur commun à dev et prod (SEC-F4)."
+    }
+  ],
+  "strengths": [
+    {
+      "text": "Politiques de ressource « Deny sauf aws:PrincipalArn » sur le Runtime et la Gateway (administrateur compris)",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:194-217",
+        "infra/modules/agentcore-gateway/main.tf:138-161",
+        "infra/layers/agent/main.tf:103",
+        "infra/layers/gateway/main.tf:49"
+      ]
+    },
+    {
+      "text": "Cedar en ENFORCE, refus par défaut, liste blanche d'appelants et d'articles",
+      "evidence": [
+        "infra/modules/agentcore-gateway/main.tf:97-100",
+        "infra/modules/agentcore-gateway/main.tf:120-123",
+        "infra/layers/gateway/main.tf:103-133",
+        "infra/layers/gateway/policies/get_article.cedar.tftpl"
+      ]
+    },
+    {
+      "text": "Rôles d'exécution au plus juste, protégés contre le confused deputy, tous sous la limite",
+      "evidence": [
+        "infra/modules/agent-runtime/main.tf:22-132",
+        "infra/modules/agentcore-gateway/main.tf:19-73",
+        "infra/modules/bff/main.tf:37-82",
+        "infra/modules/rag-tools/main.tf:56"
+      ]
+    },
+    {
+      "text": "Élévation de privilèges par la CI fermée et vérifiée par le simulateur d'IAM",
+      "evidence": [
+        "infra/modules/github-oidc/main.tf:224-310",
+        "scripts/simulate_iam.py:66-98"
+      ]
+    },
+    {
+      "text": "Le rôle de plan ne lit pas les conversations (journaux AgentCore, aws/spans, mémoire, X-Ray, piste)",
+      "evidence": [
+        "infra/modules/github-oidc/main.tf:88-139",
+        "infra/shared/main.tf:159-161"
+      ]
+    },
+    {
+      "text": "Piste CloudTrail multi-régions, signée, AgentCore hors chemin normal pour ne pas garder les questions",
+      "evidence": [
+        "infra/account/main.tf:152-332"
+      ]
+    },
+    {
+      "text": "Contenu des traces masqué dans le conteneur hors dev ; mémoire courte et effaçable",
+      "evidence": [
+        "infra/layers/agent/main.tf:57-83",
+        "infra/layers/agent/variables.tf:44-48",
+        "src/rag_app/memory.py:42-69",
+        "web/app.js:124-140"
+      ]
+    },
+    {
+      "text": "Validation des entrées en couches et journaux sans contenu",
+      "evidence": [
+        "src/rag_bff/handler.py:29-32",
+        "src/rag_bff/handler.py:73-111",
+        "src/rag_bff/handler.py:159-161",
+        "src/rag_tools/handler.py:70-72"
+      ]
+    },
+    {
+      "text": "Image du Runtime durcie (empreintes, groupe runtime seul, utilisateur non root), déployée par empreinte",
+      "evidence": [
+        "Dockerfile.runtime:11",
+        "Dockerfile.runtime:14",
+        "Dockerfile.runtime:43",
+        "infra/layers/agent/main.tf:42-45"
+      ]
+    },
+    {
+      "text": "Façade privée (OAC SigV4, Function URL AWS_IAM limitée à la distribution), CSP stricte",
+      "evidence": [
+        "infra/modules/frontend/main.tf:128-141",
+        "infra/modules/frontend/main.tf:219-237",
+        "infra/modules/bff/main.tf:153-158",
+        "web/index.html:8-9"
+      ]
+    },
+    {
+      "text": "Chaîne d'approvisionnement : actions par SHA, pip-audit strict sur deux ensembles avec une seule exception motivée, checkov 527/0",
+      "evidence": [
+        ".github/workflows/pull-request.yml:30-38",
+        ".pre-commit-config.yaml:68-82",
+        "docs/adr/0085-agentcore-observability.md:58-60",
+        "docs/audit/2026-10-23/contexte/checkov-summary.txt"
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "SEC-F1",
+      "title": "Le rôle de déploiement garde PowerUserAccess : lecture des conversations, Bedrock hors coupe-circuit, piste neutralisable (partiellement corrigé)",
+      "severity": "Medium",
+      "evidence": [
+        "infra/modules/github-oidc/main.tf:175-178",
+        "infra/modules/github-oidc/main.tf:199-311",
+        "infra/account/main.tf:19-25",
+        "infra/modules/budget-guard/main.tf:130-135",
+        "infra/layers/agent/main.tf:79-83",
+        "infra/modules/github-oidc/main.tf:224-310",
+        "scripts/simulate_iam.py:74-87",
+        "https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_permissions_least_privileges.html"
+      ],
+      "impact": "L'élévation vers l'administrateur est fermée, mais un job compromis peut encore lire 7 jours de mémoire et 14 jours de traces avec contenu, dépenser du Bedrock sous sa propre identité (non protégée par le coupe-circuit) et arrêter la piste sans alerte.",
+      "recommendation": "À P8.14, politique par service à la place de PowerUserAccess ; d'ici là, refus explicites (bedrock:Invoke*/Converse*, ListEvents/GetEvent, lectures des journaux de contenu, cloudtrail:StopLogging/DeleteTrail/PutEventSelectors/UpdateTrail, s3:DeleteObject* sur rag-cloudtrail-*) et cas ajoutés au simulateur.",
+      "alternative": {
+        "summary": "Sortir l'IAM et le compte de la CI ; rôles de déploiement par couche, aux droits propres.",
+        "pros": [
+          "Rayon d'impact minimal",
+          "Aucune voie vers la détection ni vers les données des visiteurs"
+        ],
+        "cons": [
+          "Plus de rôles à maintenir",
+          "IAM appliquée à la main"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "operational-excellence -",
+          "terraform +/-"
+        ]
+      },
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F3",
+      "title": "Détection incomplète : piste présente, mais ni GuardDuty, ni Access Analyzer, ni alerte, et piste neutralisable (partiellement corrigé)",
+      "severity": "Medium",
+      "evidence": [
+        "infra/account/main.tf:292-332",
+        "infra/account/main.tf:179-182",
+        "infra/account/main.tf:331",
+        "infra/bootstrap/main.tf:15",
+        "https://docs.aws.amazon.com/wellarchitected/latest/framework/sec_detect_investigate_events_app_service_logging.html"
+      ],
+      "impact": "Les appels inattendus sont gardés 90 jours, mais personne n'est prévenu : une confiance IAM externe, une compromission d'identifiants ou l'arrêt de la piste passent inaperçus.",
+      "recommendation": "IAM Access Analyzer (accès externe), GuardDuty avec règle EventBridge vers SNS, règle EventBridge sur StopLogging/DeleteTrail/UpdateAssumeRolePolicy/CreateRole/PutRolePolicy ; refuser à la CI la modification de la piste.",
+      "alternative": {
+        "summary": "Au minimum Access Analyzer et une règle EventBridge sur StopLogging/DeleteTrail.",
+        "pros": [
+          "Coût quasi nul",
+          "Simple"
+        ],
+        "cons": [
+          "Pas de détection comportementale"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "cost -",
+          "operational-excellence +"
+        ]
+      },
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F12",
+      "title": "Le motif de la limite (rag-*-runtime…) déborde la liste du coupe-circuit, et la confiance des rôles reste réécrivable par la CI sans condition",
+      "severity": "Medium",
+      "evidence": [
+        "infra/shared/main.tf:9",
+        "infra/shared/main.tf:82-96",
+        "infra/account/main.tf:19-25",
+        "infra/modules/budget-guard/main.tf:130-135",
+        "infra/shared/main.tf:12-13",
+        "infra/shared/main.tf:164",
+        "infra/modules/github-oidc/main.tf:193-194",
+        "infra/modules/github-oidc/main.tf:201-209",
+        "docs/adr/0087-securite-des-roles-et-des-conversations.md:78",
+        "scripts/simulate_iam.py:66-98"
+      ],
+      "impact": "Un job compromis peut créer rag-x-runtime (Bedrock autorisé par la limite, invisible du coupe-circuit) ou rouvrir la confiance de rag-dev-runtime vers un compte externe : porte dérobée persistante, plafonnée mais avec lecture de la mémoire des visiteurs et accès à la Gateway.",
+      "recommendation": "Noms exacts des rôles protégés dans la condition aws:PrincipalArn de la limite (une seule source avec la couche account) ; retirer iam:UpdateAssumeRolePolicy du déployeur ; ajouter les deux cas au simulateur ; Access Analyzer pour les confiances externes.",
+      "alternative": {
+        "summary": "Étiquette rag:breaker=protected exigée par la limite (aws:PrincipalTag), posée par la seule couche account, TagRole refusé à la CI sur cette clé.",
+        "pros": [
+          "Un rôle non protégé ne peut jamais appeler Bedrock, quel que soit son nom"
+        ],
+        "cons": [
+          "Mécanisme de plus à comprendre et à tester"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "cost +"
+        ]
+      },
+      "cross_ref_pillars": [
+        "cost-optimization"
+      ]
+    },
+    {
+      "id": "SEC-F13",
+      "title": "En dev, le contenu des conversations reste 14 jours dans les traces, contrairement à l'avis de la page publique",
+      "severity": "Medium",
+      "evidence": [
+        "infra/envs/dev/agent/terraform.tfvars:8",
+        "infra/layers/agent/main.tf:57-73",
+        "infra/modules/agent-runtime/variables.tf:103-107",
+        "docs/adr/0085-agentcore-observability.md:50",
+        "docs/adr/0085-agentcore-observability.md:69",
+        "web/index.html:37",
+        "web/index.html:58-59"
+      ],
+      "impact": "Les questions des visiteurs (texte libre, données personnelles possibles) restent 14 jours dans CloudWatch, hors de portée de « Nouvelle conversation » ; l'avis de confidentialité (« 7 jours au plus », « jamais le contenu ») est inexact.",
+      "recommendation": "trace_content = false sur tout environnement public ; contenu réservé à un environnement d'évaluation non exposé ou à l'agent local ; à défaut, corriger l'avis et ramener la conservation à 7 jours au plus.",
+      "alternative": {
+        "summary": "Contenu gardé seulement pour les sessions de test (préfixe de session réservé), masqué pour toutes les autres.",
+        "pros": [
+          "Évaluations sur dev toujours possibles"
+        ],
+        "cons": [
+          "Logique dans le conteneur",
+          "Risque d'erreur de configuration"
+        ],
+        "effort": "S",
+        "cross_pillar_impact": [
+          "operational-excellence -"
+        ]
+      },
+      "cross_ref_pillars": [
+        "operational-excellence"
+      ]
+    },
+    {
+      "id": "SEC-F4",
+      "title": "Un seul rôle de déploiement pour dev et prod, dans un même compte",
+      "severity": "Medium",
+      "evidence": [
+        "infra/shared/main.tf:157",
+        "infra/modules/github-oidc/main.tf:30",
+        ".github/workflows/deploy-prod.yml:32",
+        ".github/workflows/deploy-prod.yml:38",
+        "https://docs.aws.amazon.com/wellarchitected/2023-04-10/framework/sec_securely_operate_multi_accounts.html"
+      ],
+      "impact": "La seule barrière entre dev et prod est l'approbation de l'environnement GitHub prod (non vérifiable) ; SEC-F1 et SEC-F12 valent pour les deux environnements.",
+      "recommendation": "À P8.14, un rôle de déploiement par environnement (confiance environment:<env>, motifs rag-<env>-*) ; à terme, un compte dédié à la prod.",
+      "alternative": {
+        "summary": "Compte séparé pour la prod (Organizations, SCP).",
+        "pros": [
+          "Vraie frontière",
+          "SCP possibles"
+        ],
+        "cons": [
+          "Mise en place d'Organizations",
+          "Gestion accrue"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "cost +/-",
+          "operational-excellence -"
+        ]
+      },
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F5",
+      "title": "Un seul visiteur peut saturer l'API publique (concurrence 1, 30 requêtes par IP sur 5 minutes)",
+      "severity": "Medium",
+      "evidence": [
+        "infra/envs/dev/bff/terraform.tfvars:6",
+        "infra/layers/edge/variables.tf:18-22",
+        "infra/modules/web-acl/main.tf:41-62"
+      ],
+      "impact": "Une ou deux IP sous la limite WAF occupent l'unique exécution du BFF ; les autres visiteurs reçoivent des refus.",
+      "recommendation": "En prod, concurrence 3-5 avec le plafond budgétaire, limite de débit propre à /api/* dès que le palier WAF le permet, message d'attente sur 429/503.",
+      "alternative": {
+        "summary": "AWS WAF Challenge/CAPTCHA sur /api/ask.",
+        "pros": [
+          "Bloque l'automatisation simple"
+        ],
+        "cons": [
+          "Indisponible dans le forfait gratuit",
+          "Coût par défi"
+        ],
+        "effort": "M",
+        "cross_pillar_impact": [
+          "reliability +",
+          "cost -"
+        ]
+      },
+      "cross_ref_pillars": [
+        "reliability",
+        "performance-efficiency"
+      ]
+    },
+    {
+      "id": "SEC-F2",
+      "title": "Le job d'évaluation utilise le rôle de déploiement et installe le laboratoire (en sommeil)",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/deploy-dev.yml:145-150",
+        "pyproject.toml:47",
+        ".github/workflows/deploy-dev.yml:51",
+        ".github/workflows/deploy-dev.yml:15"
+      ],
+      "impact": "Un lancement manuel exécuterait encore les dépendances du laboratoire avec PowerUserAccess ; workflow suspendu et à réécrire à P8.14.",
+      "recommendation": "Dans la réécriture, rôle d'évaluation dédié (InvokeAgentRuntime sur l'endpoint, ou appel par CloudFront) et uv sync --frozen --no-default-groups --group runtime.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F6",
+      "title": "Politique TLSv1 côté visiteurs (certificat CloudFront par défaut)",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/frontend/main.tf:205-207",
+        "infra/modules/frontend/main.tf:214",
+        "https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DownloadDistValuesGeneral.html"
+      ],
+      "impact": "TLS 1.0/1.1 acceptés pour les clients anciens ; risque faible, accepté par l'ADR-0032.",
+      "recommendation": "En prod, domaine propre, certificat ACM et TLSv1.2_2021 au minimum. Aucune alternative sans domaine propre.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F7",
+      "title": "Le rôle de plan garde ReadOnlyAccess hors des conversations (partiellement corrigé)",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/github-oidc/main.tf:88-139",
+        "infra/shared/main.tf:160-161",
+        "infra/modules/github-oidc/main.tf:64-67",
+        ".github/workflows/pull-request.yml:67-86",
+        "infra/account/main.tf:7-9",
+        "infra/account/main.tf:74"
+      ],
+      "impact": "Une PR ne lit plus les conversations, mais lit encore les objets de l'état (dont l'adresse e-mail d'alerte), les journaux sans contenu et toute la configuration.",
+      "recommendation": "Refuser s3:GetObject hors du bucket d'état ; à terme, ViewOnlyAccess complété des lectures nécessaires à Terraform.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F8",
+      "title": "Intégrité de la chaîne de livraison incomplète (provenance, empreintes, protections GitHub non codifiées)",
+      "severity": "Low",
+      "evidence": [
+        ".github/workflows/deploy-dev.yml:99",
+        "scripts/push-image.sh:34",
+        ".github/workflows/pull-request.yml:43-44",
+        "https://docs.aws.amazon.com/wellarchitected/2023-10-03/framework/sec_protect_compute_validate_software_integrity.html"
+      ],
+      "impact": "Aucune attestation ne relie l'image rag-agent, poussée à la main, à son commit ; binaire terraform-docs non vérifié.",
+      "recommendation": "SHA-256 de terraform-docs ; provenance et SBOM pour l'image du Runtime (pas de contrainte Lambda), ou actions/attest-build-provenance ; ruleset GitHub.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F9",
+      "title": "Résultats de l'analyse ECR non exploités (deux dépôts)",
+      "severity": "Low",
+      "evidence": [
+        "infra/modules/container-registry/main.tf:13-15",
+        "infra/shared/main.tf:16-33"
+      ],
+      "impact": "Une CVE critique de l'image de base serait détectée puis ignorée.",
+      "recommendation": "Règle EventBridge « ECR Image Scan » CRITICAL/HIGH vers SNS, ou vérification bloquante avant l'apply de la couche agent.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F10",
+      "title": "Clés LangFuse sous aws/ssm, sans seconde barrière ni rotation (sans objet après P8.14)",
+      "severity": "Low",
+      "evidence": [
+        "infra/shared/main.tf:145-149",
+        "infra/modules/github-oidc/main.tf:69-86",
+        "infra/modules/github-oidc/main.tf:175-178"
+      ],
+      "impact": "Borné à l'ancienne Lambda ; AgentCore n'a aucun secret.",
+      "recommendation": "À P8.14, supprimer les paramètres, ReadOwnSecrets de la limite et le refus associé.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F11",
+      "title": "Incohérence documentaire sur la visibilité du dépôt (public ou privé)",
+      "severity": "Info",
+      "evidence": [
+        "infra/layers/observability/main.tf:36",
+        "docs/adr/0053-observabilite-metriques-metier-alarmes-sns-tableau-de-bord.md:17",
+        "docs/adr/0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md:9",
+        ".github/workflows/pull-request.yml:107-132"
+      ],
+      "impact": "Plusieurs atténuations supposent un dépôt privé (plans publiés en commentaire, identifiants de compte et de rôles).",
+      "recommendation": "Confirmer le statut, corriger les textes ; si public, ne publier que le résumé du plan.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "SEC-F14",
+      "title": "L'identifiant de session (x-session-id) est la seule clé de la conversation",
+      "severity": "Info",
+      "evidence": [
+        "src/rag_bff/handler.py:30-32",
+        "src/rag_bff/handler.py:91-111",
+        "src/rag_app/memory.py:20",
+        "web/app.js:85-97"
+      ],
+      "impact": "Qui connaît l'identifiant peut relire ou effacer la conversation ; identifiant aléatoire (UUID v4), gardé le temps d'un onglet : risque faible pour une démo anonyme.",
+      "recommendation": "Ne jamais journaliser ni tracer l'identifiant en clair ; garder la fenêtre courte ; couvrir ce point dans le test d'intrusion.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    }
+  ],
+  "improvements": [
+    {
+      "priority": "P1",
+      "text": "trace_content = false sur tout environnement public, ou avis corrigé et conservation ≤ 7 jours (SEC-F13)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "Noms exacts des rôles protégés dans la limite ; retirer iam:UpdateAssumeRolePolicy de la CI ; cas ajoutés au simulateur (SEC-F12)",
+      "effort": "S"
+    },
+    {
+      "priority": "P1",
+      "text": "Access Analyzer, GuardDuty, règles EventBridge sur StopLogging/DeleteTrail/UpdateAssumeRolePolicy/CreateRole vers SNS (SEC-F3)",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Refus explicites pour le déployeur puis politique par service à la place de PowerUserAccess à P8.14 (SEC-F1)",
+      "effort": "M"
+    },
+    {
+      "priority": "P2",
+      "text": "Un rôle de déploiement par environnement (SEC-F4)",
+      "effort": "M"
+    },
+    {
+      "priority": "P2",
+      "text": "scripts/simulate_iam.py lancé par la CI",
+      "effort": "S"
+    },
+    {
+      "priority": "P2",
+      "text": "Concurrence et limite de débit adaptées en prod ; message 429/503 (SEC-F5)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Évaluation CI réécrite avec un rôle dédié et une installation minimale (SEC-F2)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Alertes ECR, provenance/SBOM de l'image du Runtime, empreinte de terraform-docs, ruleset GitHub (SEC-F8, SEC-F9)",
+      "effort": "S"
+    },
+    {
+      "priority": "P3",
+      "text": "Retrait des clés LangFuse et de ReadOwnSecrets à P8.14 (SEC-F10) ; ReadOnlyAccess du plan restreint (SEC-F7) ; TLS en prod (SEC-F6) ; visibilité du dépôt (SEC-F11) ; date de revue de l'exception CVE",
+      "effort": "M"
+    }
+  ],
+  "differential": [
+    {
+      "id": "SEC-F1",
+      "severity": "Medium",
+      "title": "Le rôle de déploiement CI pouvait s'octroyer des droits équivalents administrateur (High → Medium)",
+      "status": "Partiellement corrigé",
+      "evidence": "infra/modules/github-oidc/main.tf:224-310 (limite et refus), scripts/simulate_iam.py:74-87 ; reste PowerUserAccess infra/modules/github-oidc/main.tf:175-178"
+    },
+    {
+      "id": "SEC-F2",
+      "severity": "Low",
+      "title": "Le job d'évaluation tourne avec le rôle de déploiement et installe le laboratoire (Medium → Low, en sommeil)",
+      "status": "Toujours ouvert",
+      "evidence": ".github/workflows/deploy-dev.yml:145-150 ; pyproject.toml:47 ; suspendu par .github/workflows/deploy-dev.yml:51"
+    },
+    {
+      "id": "SEC-F3",
+      "severity": "Medium",
+      "title": "Aucun contrôle de détection",
+      "status": "Partiellement corrigé",
+      "evidence": "infra/account/main.tf:292-332 (piste) ; aucune ressource GuardDuty/Security Hub/Config/Access Analyzer ni règle EventBridge dans infra/"
+    },
+    {
+      "id": "SEC-F4",
+      "severity": "Medium",
+      "title": "Dev et prod dans un même compte, un seul rôle de déploiement",
+      "status": "Toujours ouvert",
+      "evidence": "infra/shared/main.tf:157 ; infra/modules/github-oidc/main.tf:30 ; .github/workflows/deploy-prod.yml:32,38"
+    },
+    {
+      "id": "SEC-F5",
+      "severity": "Medium",
+      "title": "Un seul visiteur peut saturer l'API",
+      "status": "Toujours ouvert",
+      "evidence": "infra/envs/dev/bff/terraform.tfvars:6 ; infra/layers/edge/variables.tf:18-22"
+    },
+    {
+      "id": "SEC-F6",
+      "severity": "Low",
+      "title": "Politique TLSv1 côté visiteurs",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/frontend/main.tf:205-207, :214"
+    },
+    {
+      "id": "SEC-F7",
+      "severity": "Low",
+      "title": "ReadOnlyAccess du rôle de plan appliqué au code des PR",
+      "status": "Partiellement corrigé",
+      "evidence": "infra/modules/github-oidc/main.tf:88-139 ; reste infra/modules/github-oidc/main.tf:64-67"
+    },
+    {
+      "id": "SEC-F8",
+      "severity": "Low",
+      "title": "Intégrité de la chaîne de livraison incomplète",
+      "status": "Toujours ouvert",
+      "evidence": ".github/workflows/deploy-dev.yml:99 ; scripts/push-image.sh:34 ; .github/workflows/pull-request.yml:43-44"
+    },
+    {
+      "id": "SEC-F9",
+      "severity": "Low",
+      "title": "Résultats de l'analyse ECR non exploités",
+      "status": "Toujours ouvert",
+      "evidence": "infra/modules/container-registry/main.tf:13-15 ; infra/shared/main.tf:28-33"
+    },
+    {
+      "id": "SEC-F10",
+      "severity": "Low",
+      "title": "SecureString sous aws/ssm, sans seconde barrière ni rotation",
+      "status": "Toujours ouvert",
+      "evidence": "infra/shared/main.tf:145-149 ; infra/modules/github-oidc/main.tf:69-86 (sans objet après P8.14)"
+    },
+    {
+      "id": "SEC-F11",
+      "severity": "Info",
+      "title": "Incohérence sur la visibilité du dépôt",
+      "status": "Toujours ouvert",
+      "evidence": "infra/layers/observability/main.tf:36 contre docs/adr/0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md:9"
+    },
+    {
+      "id": "SEC-F12",
+      "severity": "Medium",
+      "title": "Le motif de la limite déborde la liste du coupe-circuit ; confiance des rôles réécrivable par la CI",
+      "status": "Nouveau",
+      "evidence": "infra/shared/main.tf:82-96 ; infra/account/main.tf:19-25 ; infra/modules/github-oidc/main.tf:201-209"
+    },
+    {
+      "id": "SEC-F13",
+      "severity": "Medium",
+      "title": "Contenu des conversations gardé 14 jours dans les traces de dev, contraire à l'avis de la page",
+      "status": "Nouveau",
+      "evidence": "infra/envs/dev/agent/terraform.tfvars:8 ; infra/modules/agent-runtime/variables.tf:103-107 ; web/index.html:37, :58-59"
+    },
+    {
+      "id": "SEC-F14",
+      "severity": "Info",
+      "title": "La session (x-session-id) est la seule clé de la conversation",
+      "status": "Nouveau",
+      "evidence": "src/rag_bff/handler.py:30-32, :91-111 ; web/app.js:85-97"
+    }
+  ],
+  "notes": "Ré-audit différentiel statique (live_aws OFF, MCP de documentation AWS indisponible : URL reprises de l'audit du 2026-10-21). Crédits 14,25 / 20,0 = 71. Le score publié le 2026-10-21 (75) divisait par 19,0 au lieu de 20,0 : recalculé, il valait 71 ; SEC-10 progresse (Missing → Partial), SEC-12 recule (Met → Partial, SEC-F13). Différentiel : 0 corrigé, 3 partiellement corrigés, 8 toujours ouverts, 0 sans objet, 3 nouveaux. Contexte respecté : Bedrock suspendu, prod vide, retraits P8.14, DEV_DEPLOY_ENABLED=false, test d'intrusion reporté. Les constats de l'ADR-0087 (simulation 28/28) sont repris comme preuves documentaires, non rejoués."
+}

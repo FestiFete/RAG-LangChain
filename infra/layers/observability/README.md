@@ -14,21 +14,24 @@ Module de couche `observability` : alarmes, notifications et tableau de bord. Ap
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.74.0 |
 
 ## Modules
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_agent"></a> [agent](#module\_agent) | ../../modules/contract-read | n/a |
 | <a name="module_api"></a> [api](#module\_api) | ../../modules/contract-read | n/a |
 | <a name="module_contract"></a> [contract](#module\_contract) | ../../modules/contract-publish | n/a |
 | <a name="module_edge"></a> [edge](#module\_edge) | ../../modules/contract-read | n/a |
+| <a name="module_gateway"></a> [gateway](#module\_gateway) | ../../modules/contract-read | n/a |
 | <a name="module_observability"></a> [observability](#module\_observability) | ../../modules/observability | n/a |
 
 ## Resources
 
 | Name | Type |
 | ---- | ---- |
+| [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_ssm_parameter.alert_email](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter) | data source |
 
 ## Inputs

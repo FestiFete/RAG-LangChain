@@ -1,0 +1,282 @@
+{
+  "pillar": "performance-efficiency",
+  "title": "Efficacité des performances (Performance Efficiency)",
+  "applicable": true,
+  "status": "ok",
+  "score": 66,
+  "maturity": 3,
+  "previous_score": 76,
+  "coverage": 0.9,
+  "confidence": "medium",
+  "criteria": [
+    {
+      "id": "PERF-01",
+      "statement": "Type de calcul adapté et correctement dimensionné (serverless, conteneurs, instances)",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": ["infra/modules/bff/main.tf:102-104", "infra/modules/rag-tools/main.tf:110-112", "Dockerfile.runtime:2-3,14-27", "docs/adr/0082-le-bff-devant-le-runtime.md:34", "https://docs.aws.amazon.com/wellarchitected/2025-02-25/framework/perf_compute_hardware_configure_and_right_size_compute_resources.html"],
+      "notes": "Serverless ARM64 adapté ; démarrage à froid par session non atténué (PERF-F7), Lambda d'outils jamais mesurée (PERF-F5)."
+    },
+    {
+      "id": "PERF-02",
+      "statement": "Base de données adaptée aux modes d'accès (SQL, NoSQL, objet, cache)",
+      "verdict": "Met",
+      "weight": 1.5,
+      "evidence": ["src/rag_tools/tools.py:107-148", "infra/layers/agent/main.tf:79-83", "src/rag_app/memory.py:25-69", "infra/modules/frontend/main.tf:175-183"],
+      "notes": "S3 Vectors lu par clé ou par similarité ; AgentCore Memory pour les échanges courts ; S3 + CloudFront pour la page."
+    },
+    {
+      "id": "PERF-03",
+      "statement": "Requêtes et index sans N+1, balayage complet ni partition chaude",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": ["src/rag_tools/tools.py:107-131", "src/rag_tools/tools.py:145-147", "src/rag_app/memory.py:32-46", "src/rag_app/memory.py:63-69"],
+      "notes": "Lecture d'article par clé et liste des clés en cache ; mais relecture complète des événements de la session à chaque question et effacement un par un (PERF-F10)."
+    },
+    {
+      "id": "PERF-04",
+      "statement": "Cache là où il est utile (CDN, application, base) avec invalidation",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": ["infra/modules/frontend/main.tf:17-19,175-183", "scripts/invalidate-web.sh:12-15", "src/rag_tools/tools.py:22,107-120", "src/rag_app/handler.py:42-55"],
+      "notes": "CDN, cache des clés à durée limitée, réutilisation par microVM ; aucun cache pour les questions d'exemple (PERF-F4)."
+    },
+    {
+      "id": "PERF-05",
+      "statement": "Traitement asynchrone ou par lots pour le travail coûteux ou en rafale",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": ["src/rag_app/ingest.py:53", "docs/adr/0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md:13-25", "docs/adr/0085-agentcore-observability.md:23"],
+      "notes": "Ingestion par lots, synchronisme justifié, export ADOT par lots ; écriture mémoire synchrone traitée en PERF-F10 (Low)."
+    },
+    {
+      "id": "PERF-06",
+      "statement": "Délais, réutilisation des connexions et tailles de charge réglés",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": ["src/rag_app/config.py:36-40", "src/rag_bff/handler.py:45-53", "src/rag_tools/handler.py:36", "src/rag_bff/handler.py:29,79-80", "src/rag_app/gateway.py:54-58,149", "infra/modules/frontend/main.tf:170"],
+      "notes": "Délais explicites partout, mais cascade incohérente (PERF-F1), littéraux (PERF-F3), connexion MCP non réutilisée (PERF-F11)."
+    },
+    {
+      "id": "PERF-07",
+      "statement": "Concurrence et parallélisme là où ils aident, sans sérialisation inutile",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": [".venv/lib/python3.13/site-packages/langgraph/prebuilt/tool_node.py:821-823", "src/rag_app/agent.py:119-121", "infra/envs/dev/tools/terraform.tfvars:4-5"],
+      "notes": "Appels d'outils parallèles et aller-retour LLM évité, mais parallélisme non borné face au plafond de 2 exécutions des outils (PERF-F9)."
+    },
+    {
+      "id": "PERF-08",
+      "statement": "Contenu et données proches des utilisateurs (périphérie, région)",
+      "verdict": "Met",
+      "weight": 0.5,
+      "evidence": ["infra/layers/agent/variables.tf:32-36", "infra/layers/agent/main.tf:48-51", "infra/layers/edge/main.tf:43", "infra/modules/frontend/main.tf:149-150"],
+      "notes": "eu-west-3, profils eu., PriceClass_All, HTTP/3, IPv6."
+    },
+    {
+      "id": "PERF-09",
+      "statement": "Objectifs de performance définis et mesurés (SLI de latence et de débit)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": ["src/rag_bff/handler.py:160-161", "src/rag_app/handler.py:184", "infra/modules/observability/main.tf:157-172,265-274", "docs/adr/0085-agentcore-observability.md:49", "https://docs.aws.amazon.com/wellarchitected/2025-02-25/framework/perf_process_culture_establish_key_performance_indicators.html"],
+      "notes": "Latence mesurée (BFF, journaux, traces) mais aucun objectif, alarme calée sur le timeout, pas de décomposition par saut (PERF-F2, PERF-F8)."
+    },
+    {
+      "id": "PERF-10",
+      "statement": "Tests de charge ou bancs d'essai",
+      "verdict": "Partial",
+      "weight": 0.5,
+      "evidence": ["docs/adr/0080-l-agent-sur-agentcore-runtime.md:27-30", "docs/adr/0082-le-bff-devant-le-runtime.md:31,34", "docs/adr/0083-la-facade-publique-sur-agentcore.md:26,28", "https://docs.aws.amazon.com/wellarchitected/latest/performance-efficiency-pillar/perf_process_culture_load_test.html"],
+      "notes": "Mesures ponctuelles (à froid, à chaud), aucun test de charge (PERF-F5)."
+    },
+    {
+      "id": "PERF-11",
+      "statement": "Utilisation des ressources surveillée (CPU, mémoire, E/S, limitations)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": ["infra/modules/observability/main.tf:84-189"],
+      "notes": "BFF suivi (durée, erreurs, limitations, invocations) ; Runtime, Gateway et Lambda d'outils non suivis (PERF-F5, PERF-F9)."
+    },
+    {
+      "id": "PERF-12",
+      "statement": "Consommation bornée (pagination, limites) contre les cas pathologiques",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": ["src/rag_bff/handler.py:29,79-80", "infra/layers/agent/main.tf:114-116", "src/rag_app/config.py:58-59,64-67", "src/rag_tools/tools.py:19-21,45-59,125", "infra/envs/dev/bff/terraform.tfvars:6", "infra/envs/dev/tools/terraform.tfvars:5", "infra/modules/web-acl/main.tf:42-53"],
+      "notes": "Corps, question, arguments d'outils, tokens, étapes, contexte relu, exécutions réservées et WAF bornés."
+    }
+  ],
+  "strengths": [
+    { "text": "BFF minimal (zip, ARM64, 256 Mo) : démarrage à froid de 321 ms, 94 Mo utilisés ; 400 en 0,2 s sans réveiller le Runtime", "evidence": ["infra/modules/bff/main.tf:7,102-104", "src/rag_bff/handler.py:73-88", "docs/adr/0082-le-bff-devant-le-runtime.md:31,34"] },
+    { "text": "Lambda d'outils de 12 Kio ; get_article lu par clé sans Bedrock, liste des clés gardée 5 min ; sur-échantillonnage conservé", "evidence": ["src/rag_tools/tools.py:22-24,107-131,143-148", "docs/adr/0072-lambda-d-outils-hors-de-l-agent.md:39"] },
+    { "text": "Délais et nouvelles tentatives explicites sur tous les clients AWS ; BFF sans nouvelle tentative, lecture = délai de la Lambda − 5 s", "evidence": ["src/rag_app/config.py:36-40", "src/rag_app/providers.py:13-23", "src/rag_tools/handler.py:36", "src/rag_bff/handler.py:45-53", "infra/modules/bff/main.tf:113"] },
+    { "text": "Graphe, clients et mémoire construits une fois par microVM ou environnement Lambda ; session chaude 0,8 s contre 4,4 s à froid", "evidence": ["src/rag_app/handler.py:42-55", "src/rag_app/runtime.py:40-44", "docs/adr/0083-la-facade-publique-sur-agentcore.md:28"] },
+    { "text": "Image du Runtime réduite à la production (slim par empreinte, groupe runtime seul, bytecode précompilé)", "evidence": ["Dockerfile.runtime:14-27,35"] },
+    { "text": "Premier appel d'outil imposé par le graphe : un aller-retour LLM économisé par question", "evidence": ["src/rag_app/agent.py:61-65,119-121"] },
+    { "text": "Contexte de conversation borné (1 h, 5 échanges) : prompt de suivi plafonné", "evidence": ["src/rag_app/config.py:58-59", "src/rag_app/memory.py:42-46"] },
+    { "text": "Traçage de bout en bout avec durées par étape (BFF actif, ADOT, Transaction Search), métriques EMF d'ADOT coupées", "evidence": ["infra/modules/bff/main.tf:117-122", "infra/layers/agent/main.tf:57-73", "docs/adr/0085-agentcore-observability.md:23,26,49,77"] },
+    { "text": "Proximité : eu-west-3, profils eu., CloudFront optimisé (compression, HTTP/3, IPv6)", "evidence": ["infra/layers/agent/variables.tf:32-36", "infra/layers/edge/main.tf:43", "infra/modules/frontend/main.tf:149-150,175-183"] },
+    { "text": "Consommation bornée de bout en bout (corps, question, arguments d'outils, tokens, étapes, réservations, WAF)", "evidence": ["src/rag_bff/handler.py:29,79-80", "src/rag_tools/tools.py:19-21,45-59", "infra/envs/dev/bff/terraform.tfvars:6", "infra/envs/dev/tools/terraform.tfvars:5", "infra/modules/web-acl/main.tf:42-53"] }
+  ],
+  "findings": [
+    {
+      "id": "PERF-F1",
+      "title": "Délais bornés par appel, mais cascade incohérente : la somme des pires cas dépasse les 25 s du BFF, et le Runtime continue après l'abandon",
+      "severity": "Medium",
+      "evidence": ["src/rag_bff/handler.py:50-51", "infra/modules/bff/main.tf:113", "src/rag_app/config.py:38-40", "src/rag_app/gateway.py:57,149", "infra/modules/rag-tools/variables.tf:34-38", "src/rag_tools/tools.py:143-147", "src/rag_app/runtime.py:68-80", "docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md:42,51"],
+      "impact": "Au-delà de 25 s, le visiteur reçoit un 503, mais le Runtime termine la question, consomme les tokens et enregistre dans la mémoire une réponse jamais vue ; une nouvelle tentative arrive dans la même session pendant que la première tourne encore.",
+      "recommendation": "Échéance par invocation dans le Runtime (vérifiée avant chaque nœud et chaque outil), délai MCP sous le budget restant, pas de remember après dépassement ; chaîne des délais documentée dans ADR-0064 et testée.",
+      "alternative": {
+        "summary": "Invocation asynchrone (statut interrogé par la page) ou réponse en flux",
+        "pros": ["Plus de couperet à 25 s", "Réponse progressive"],
+        "cons": ["Contrat HTTP et page à refaire (ADR-0039, ADR-0081)", "État supplémentaire"],
+        "effort": "L",
+        "cross_pillar_impact": ["reliability +", "cost-optimization +", "maintainability -"]
+      },
+      "cross_ref_pillars": ["reliability"]
+    },
+    {
+      "id": "PERF-F2",
+      "title": "Aucun objectif de latence ; la seule alarme est un garde-fou de timeout ; ni la CI ni les évaluations ne contrôlent la latence",
+      "severity": "Medium",
+      "evidence": ["infra/modules/observability/main.tf:157-172", "infra/modules/observability/variables.tf:28-32", "scripts/evaluate_agentcore.py:55", "evaluate.py:146", "docs/roadmap-agentcore.md:122"],
+      "impact": "La migration ajoute un démarrage à froid par session et quatre sauts réseau sans objectif pour juger l'acceptabilité ; une régression de 2 à 15 s ne déclenche rien.",
+      "recommendation": "SLO distinguant la première question d'une session et les suivantes, alarme alignée, seuil de latence dans evaluate_agentcore.py --gate, à inscrire dans le critère de fin de P8.14.",
+      "alternative": {
+        "summary": "Canari CloudWatch Synthetics posant une question par la page publique",
+        "pros": ["Parcours réel mesuré (CloudFront, WAF, BFF, Runtime)"],
+        "cons": ["Coût Bedrock et microVM", "Occupe l'unique exécution réservée du BFF"],
+        "effort": "M",
+        "cross_pillar_impact": ["operational-excellence +", "cost-optimization -"]
+      },
+      "cross_ref_pillars": ["operational-excellence"]
+    },
+    {
+      "id": "PERF-F7",
+      "title": "Le démarrage à froid du Runtime (~5 s) est payé à chaque nouvelle session, et les sessions sont courtes et nombreuses",
+      "severity": "Medium",
+      "evidence": ["infra/modules/agent-runtime/main.tf:171-175", "infra/modules/agent-runtime/variables.tf:58-68", "docs/adr/0080-l-agent-sur-agentcore-runtime.md:27,30,53", "docs/adr/0083-la-facade-publique-sur-agentcore.md:28", "src/rag_app/handler.py:42-55", "src/rag_app/gateway.py:79-88,152-154", "web/app.js:85-97,140", "src/rag_bff/handler.py:91-94"],
+      "impact": "La plupart des visiteurs posant 1 à 3 questions, la majorité des questions paient ~5 s de plus (une par question en navigation privée stricte), contre un environnement Lambda chaud partagé auparavant.",
+      "recommendation": "Décomposer le démarrage à froid par les spans ; identifiant de session en mémoire de la page si le stockage est absent ; dissocier session du Runtime et session de mémoire ; alléger l'image et différer les imports ; réévaluer l'inactivité de 300 s en P8.11.",
+      "alternative": {
+        "summary": "Préchauffage : invocation légère au chargement de la page pour construire le graphe pendant la saisie",
+        "pros": ["Démarrage à froid masqué pour la première question"],
+        "cons": ["Une microVM par page vue même sans question (coût)", "Surface d'abus à couvrir (WAF, réservation)"],
+        "effort": "M",
+        "cross_pillar_impact": ["cost-optimization -", "scalability -"]
+      },
+      "cross_ref_pillars": ["scalability", "cost-optimization"]
+    },
+    {
+      "id": "PERF-F9",
+      "title": "Plafond de 2 exécutions de la Lambda d'outils alors que ToolNode exécute en parallèle les appels d'outils d'un même tour",
+      "severity": "Medium",
+      "evidence": ["infra/envs/dev/tools/terraform.tfvars:4-5", ".venv/lib/python3.13/site-packages/langgraph/prebuilt/tool_node.py:821-823", ".venv/lib/python3.13/site-packages/langchain_core/runnables/config.py:671-674", "src/rag_app/agent.py:117,144", "src/rag_app/gateway.py:120-121", "src/rag_app/errors.py:69-71", "infra/modules/observability/main.tf:84,140-155"],
+      "impact": "Une question déclenchant 3 appels d'outils simultanés voit le troisième limité et finit en 503 entier, sans alerte pour l'exploitant (risque latent tant que Bedrock est suspendu).",
+      "recommendation": "Passer max_concurrency égal au plafond des outils dans la configuration du graphe (réglable RAG_*), ou relever reserved_concurrency des outils ; corriger le commentaire ; alarme Throttles sur la Lambda d'outils.",
+      "alternative": {
+        "summary": "Interdire les appels d'outils parallèles côté modèle (tool_choice ou consigne)",
+        "pros": ["Un outil par tour, raisonnement plus simple"],
+        "cons": ["Plus d'allers-retours modèle pour une question comparative", "Pas de garantie stricte par consigne"],
+        "effort": "S",
+        "cross_pillar_impact": ["reliability +", "cost-optimization -"]
+      },
+      "cross_ref_pillars": ["reliability", "scalability"]
+    },
+    {
+      "id": "PERF-F3",
+      "title": "Délais dupliqués en littéraux entre couches : la validation accepte des valeurs que CloudFront couperait",
+      "severity": "Low",
+      "evidence": ["infra/modules/frontend/main.tf:170", "infra/modules/bff/variables.tf:39-42", "infra/layers/observability/main.tf:46-58", "infra/layers/bff/main.tf:45-51"],
+      "impact": "Porter le BFF à 45 s laisserait CloudFront couper à 30 s (504) et l'alarme resterait à 20 s.",
+      "recommendation": "Publier le délai dans le contrat du BFF et le réutiliser pour origin_read_timeout et function_timeout_seconds, ou limiter la validation à 30 s.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "PERF-F4",
+      "title": "Pas de cache pour les questions d'exemple fixes",
+      "severity": "Low",
+      "evidence": ["web/index.html:32-34", "infra/modules/frontend/main.tf:21-23", "src/rag_app/runtime.py:60-84"],
+      "impact": "Chaque clic sur un exemple déclenche tout le parcours (souvent avec un démarrage à froid) pour une réponse quasi déterministe.",
+      "recommendation": "Réponses aux exemples pré-calculées et servies en statique, régénérées à chaque image.",
+      "alternative": null,
+      "cross_ref_pillars": ["cost-optimization", "sustainability"]
+    },
+    {
+      "id": "PERF-F5",
+      "title": "Utilisation des ressources des nouveaux composants non suivie ; dimensionnement non mesuré ; aucun test de charge",
+      "severity": "Low",
+      "evidence": ["docs/adr/0082-le-bff-devant-le-runtime.md:34", "infra/modules/rag-tools/variables.tf:28-32", "infra/modules/observability/main.tf:84,239-317", "docs/adr/0085-agentcore-observability.md:26", "docs/adr/0048-memoire-lambda-1024-mo-conservee-apres-mesure.md:17,35"],
+      "impact": "Saturation des outils, montée des sessions du Runtime ou régression de mémoire de l'image passent inaperçues.",
+      "recommendation": "Métriques et alarmes de la Lambda d'outils et du Runtime au module observability ; test de charge léger au retour de Bedrock, consigné dans un ADR.",
+      "alternative": {
+        "summary": "Lambda Insights sur les deux Lambda",
+        "pros": ["CPU et mémoire complets"],
+        "cons": ["Couche d'extension", "Coût CloudWatch"],
+        "effort": "S",
+        "cross_pillar_impact": ["cost-optimization +/-", "operational-excellence +"]
+      },
+      "cross_ref_pillars": ["operational-excellence"]
+    },
+    {
+      "id": "PERF-F8",
+      "title": "Le surcoût de latence des sauts supplémentaires n'a jamais été mesuré, et n'est ni planifié ni suivi par saut",
+      "severity": "Low",
+      "evidence": ["docs/adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md:59", "docs/adr/0074-gateway-agentcore-mcp-devant-les-outils.md:39", "docs/roadmap-agentcore.md:106,111,122", "src/rag_app/handler.py:184", "src/rag_tools/handler.py:71-72", "infra/modules/observability/main.tf:53-63", "docs/adr/0085-agentcore-observability.md:20,49"],
+      "impact": "Impossible de savoir quel saut coûte quoi ni si la nouvelle architecture tient la comparaison avec la Lambda (critère de fin de P8).",
+      "recommendation": "Mesure par saut à partir des spans (p50/p95 par nom de span, à chaud et à froid) en P8.11 ou P8.14, métriques AgentLatency et ToolLatency tirées des journaux.",
+      "alternative": null,
+      "cross_ref_pillars": ["operational-excellence"]
+    },
+    {
+      "id": "PERF-F10",
+      "title": "Relecture de la mémoire : tous les événements de la session relus à chaque question et filtrés côté client ; effacement un par un",
+      "severity": "Low",
+      "evidence": ["src/rag_app/memory.py:32-46", "src/rag_app/memory.py:63-69", "src/rag_app/runtime.py:76-80", "infra/layers/agent/main.tf:79-83", "web/app.js:85-97"],
+      "impact": "La latence et le volume lus croissent avec l'âge de la session (jusqu'à 7 jours) ; N appels pour « Nouvelle conversation » ; un aller-retour de plus par réponse.",
+      "recommendation": "Borner la lecture (une page, arrêt hors fenêtre si l'API ordonne les événements), enregistrer l'échange en tâche de fond (add_async_task), ou renouveler la session côté page après une heure d'inactivité.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "PERF-F11",
+      "title": "Client MCP sans réutilisation de connexion",
+      "severity": "Low",
+      "evidence": ["src/rag_app/gateway.py:54-58"],
+      "impact": "Une poignée de main TLS par appel d'outil sur le chemin critique, répétée pour les appels parallèles.",
+      "recommendation": "Connexion persistante (HTTPSConnection réutilisée sous verrou ou urllib3.PoolManager).",
+      "alternative": null,
+      "cross_ref_pillars": []
+    },
+    {
+      "id": "PERF-F12",
+      "title": "Coût en latence d'ADOT non mesuré, au démarrage comme par requête",
+      "severity": "Info",
+      "evidence": ["Dockerfile.runtime:45-47", "docs/adr/0085-agentcore-observability.md:56", "infra/modules/bff/main.tf:117-122"],
+      "impact": "L'instrumentation allonge le démarrage à froid d'une durée inconnue ; petit coût de calcul par span.",
+      "recommendation": "Mesurer une fois démarrage à froid et latence à chaud avec et sans opentelemetry-instrument au retour de Bedrock, consigner dans ADR-0085.",
+      "alternative": null,
+      "cross_ref_pillars": []
+    }
+  ],
+  "differential": [
+    { "id": "PERF-F1", "severity": "Medium", "title": "Délais et nouvelles tentatives du SDK non alignés sur le budget de la requête", "status": "Partiellement corrigé", "evidence": "Délais explicites : src/rag_app/config.py:36-40, src/rag_app/providers.py:13-23, src/rag_tools/handler.py:36, src/rag_bff/handler.py:45-53 ; somme des pires cas > 25 s du BFF sans échéance globale : docs/adr/0064-robustesse-de-l-api-delais-503-et-index-protege.md:42,51, src/rag_app/gateway.py:149, infra/modules/rag-tools/variables.tf:34-38" },
+    { "id": "PERF-F2", "severity": "Medium", "title": "Aucun objectif de latence ; alarme p95 calée sur le timeout ; la CI ne contrôle pas la latence", "status": "Toujours ouvert", "evidence": "infra/modules/observability/main.tf:157-172 ; scripts/evaluate_agentcore.py:55 ; evaluate.py:146" },
+    { "id": "PERF-F3", "severity": "Low", "title": "Délais dupliqués en littéraux entre couches ; validation plus large que l'origine CloudFront", "status": "Toujours ouvert", "evidence": "infra/modules/frontend/main.tf:170 ; infra/modules/bff/variables.tf:39-42 ; infra/layers/observability/main.tf:46-58" },
+    { "id": "PERF-F4", "severity": "Low", "title": "Pas de cache applicatif (questions d'exemple, embedding constant de get_article)", "status": "Partiellement corrigé", "evidence": "get_article par clé sans Bedrock : src/rag_tools/tools.py:22,107-131 ; exemples toujours sans cache : web/index.html:32-34" },
+    { "id": "PERF-F5", "severity": "Low", "title": "Mémoire et durée d'init non suivies en continu ; dimensionnement jamais mesuré ; aucun test de charge", "status": "Toujours ouvert", "evidence": "Transposé : infra/modules/rag-tools/variables.tf:28-32 ; infra/modules/observability/main.tf:84,239-317 ; docs/adr/0082-le-bff-devant-le-runtime.md:34" },
+    { "id": "PERF-F6", "severity": "Info", "title": "flush() LangFuse synchrone sur le chemin de la requête", "status": "Sans objet", "evidence": "LangFuse hors du chemin AgentCore : infra/layers/agent/main.tf:117 ; retrait en P8.14 ; délai client 2 s pour l'ancienne Lambda : src/rag_app/config.py:73" }
+  ],
+  "improvements": [
+    { "priority": "P1", "text": "Aligner max_concurrency du graphe sur le plafond de la Lambda d'outils (ou relever ce plafond), alarme Throttles sur les outils (PERF-F9)", "effort": "S" },
+    { "priority": "P1", "text": "Échéance par invocation dans le Runtime, délai MCP sous le budget restant, pas de remember après dépassement, chaîne des délais documentée (PERF-F1)", "effort": "M" },
+    { "priority": "P1", "text": "SLO de latence (première question / suivantes), alarme alignée, seuil de latence dans evaluate_agentcore.py --gate (PERF-F2)", "effort": "S" },
+    { "priority": "P2", "text": "Décomposer le démarrage à froid par les spans, session conservée en mémoire de la page, sessions Runtime et mémoire dissociées, inactivité réévaluée en P8.11 (PERF-F7, PERF-F12)", "effort": "M" },
+    { "priority": "P2", "text": "Mesure de latence par saut et métriques Runtime / outils au tableau de bord (PERF-F8, PERF-F5)", "effort": "S" },
+    { "priority": "P2", "text": "Délai du BFF publié dans son contrat et réutilisé pour CloudFront et l'alarme (PERF-F3)", "effort": "S" },
+    { "priority": "P3", "text": "Borner la relecture de la mémoire, remember en tâche de fond, connexion MCP persistante (PERF-F10, PERF-F11)", "effort": "S" },
+    { "priority": "P3", "text": "Réponses pré-calculées pour les exemples ; test de charge léger au retour de Bedrock (PERF-F4, PERF-F5)", "effort": "S" }
+  ],
+  "notes": "Mode statique (live_aws OFF), serveur MCP de documentation AWS indisponible : URL reprises de l'audit du 2026-10-21. Bedrock suspendu : aucune latence avec modèle sur le chemin AgentCore ; durées citées = questions échouant au premier appel du modèle. Comportement de la Gateway face à une limitation de la Lambda cible et d'une seconde invocation concurrente dans une session non observés (signalés comme risques). Ancienne Lambda et LangFuse (retrait P8.14) exclus de la notation. Score : 8,25 / 12,5 = 66."
+}

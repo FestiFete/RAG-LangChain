@@ -10,7 +10,7 @@ embeddings = OllamaEmbeddings(model="bge-m3")
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
     """Similarité cosinus : 1 = même direction (même sens), 0 = aucun rapport."""
-    dot = sum(x * y for x, y in zip(a, b))
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
     norm_a = math.sqrt(sum(x * x for x in a))
     norm_b = math.sqrt(sum(y * y for y in b))
     return dot / (norm_a * norm_b)
@@ -38,7 +38,7 @@ if __name__ == "__main__":
 
     print(f"Question : {question!r}\n")
     scored = sorted(
-        ((cosine_similarity(q_vec, p_vec), passage) for passage, p_vec in zip(passages, p_vecs)),
+        ((cosine_similarity(q_vec, p_vec), passage) for passage, p_vec in zip(passages, p_vecs, strict=True)),
         reverse=True,
     )
     for score, passage in scored:
@@ -56,7 +56,7 @@ if __name__ == "__main__":
 
     print(f"\nQuestion : {question!r}\n")
     scored = sorted(
-        ((cosine_similarity(q_vec, p_vec), passage) for passage, p_vec in zip(passages, p_vecs)),
+        ((cosine_similarity(q_vec, p_vec), passage) for passage, p_vec in zip(passages, p_vecs, strict=True)),
         reverse=True,
     )
     for score, passage in scored:

@@ -4,14 +4,13 @@ Aucun nom de modèle, de région ou de ressource n'est codé ailleurs : changer 
 (local, dev, prod) revient à changer des variables, jamais le code (principe « 12-factor »).
 
 Exemples :
-    RAG_MODEL_PROVIDER=bedrock RAG_LLM_MODEL=eu.anthropic.claude-haiku-5-5 \\
+    RAG_MODEL_PROVIDER=bedrock RAG_LLM_MODEL=eu.anthropic.claude-haiku-4-5-20251001-v1:0 \\
     RAG_EMBEDDING_MODEL=amazon.titan-embed-text-v2:0 python -m rag_app.ingest
 """
 
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +25,10 @@ class Settings(BaseSettings):
     # --- Modèles (ADR-0022, ADR-0034) ---
     model_provider: Literal["ollama", "bedrock"] = "ollama"
     llm_model: str = "qwen3:8b"
+    # Profil d'inférence d'APPLICATION (C1b, ADR-0094) : llm_model est alors son ARN, étiqueté pour la facturation, et
+    # llm_base_model le modèle qu'il enveloppe (ex. eu.anthropic.claude-haiku-4-5-20251001-v1:0). LangChain en déduit
+    # le fournisseur et les capacités du modèle, sans appeler GetInferenceProfile au démarrage.
+    llm_base_model: str | None = None
     embedding_model: str = "bge-m3"
     temperature: float = 0.0
     max_output_tokens: int = 800  # toujours explicite : sur Bedrock, une valeur absente réserve le maximum du modèle
@@ -46,6 +49,18 @@ class Settings(BaseSettings):
     s3_vector_bucket: str | None = None
     s3_vector_index: str = "constitution-articles"
 
+    # --- Outils de l'agent (P8.5a) : la base locale, ou la Gateway AgentCore par MCP ---
+    tools_source: Literal["local", "gateway"] = "local"
+    gateway_url: str | None = None  # /rag/<env>/gateway/gateway-url
+    # En local seulement : le rôle à endosser pour appeler la Gateway, qui refuse l'administrateur (ADR-0075).
+    # Sur le Runtime, l'identité est celle de son rôle (rag-<env>-runtime).
+    gateway_role_arn: str | None = None
+
+    # --- Mémoire courte de la conversation (P8.7, ADR-0084) : AgentCore Memory, Runtime seulement ---
+    memory_id: str | None = None  # /rag/<env>/agent/memory-id ; absent : pas de mémoire (Lambda, tests)
+    memory_window_s: int = 3600  # l'agent ne relit que la dernière heure de la session
+    memory_max_turns: int = 5  # au plus 5 échanges relus
+
     # --- Corpus ---
     pdf_path: str = "data/constitution.pdf"
 
@@ -53,20 +68,13 @@ class Settings(BaseSettings):
     retrieval_k: int = 4
     max_question_chars: int = 500
     max_graph_steps: int = 10  # garde-fou de LangGraph (recursion_limit) : borne les allers-retours agent ↔ outils
+    # Appels d'outils SIMULTANÉS d'un même tour (ToolNode les exécute en parallèle) : au plus le plafond de la Lambda
+    # d'outils par question en cours, sinon le dernier appel est refusé (429) et la question finit en 503 (PERF-F9).
+    max_tool_concurrency: int = 2
 
-    # --- Traçage LangFuse, SANS contenu (ADR-0031, ADR-0055) ---
-    langfuse_enabled: bool = False
-    langfuse_base_url: str = "https://cloud.langfuse.com"  # région UE
-    langfuse_environment: str = "local"  # « dev », « prod » : séparés dans LangFuse
-    langfuse_timeout_s: int = 2  # l'envoi des traces est sur le chemin de la réponse : il doit rester court
-    # Clés : en local, directement ; sur Lambda, NOMS de paramètres SSM SecureString (jamais la valeur dans Terraform)
-    langfuse_public_key: str | None = None
-    langfuse_secret_key: SecretStr | None = None
-    langfuse_public_key_parameter: str | None = None
-    langfuse_secret_key_parameter: str | None = None
 
 
 @lru_cache
 def get_settings() -> Settings:
-    """Réglages chargés une seule fois par processus (une fois par démarrage à froid sur Lambda)."""
+    """Réglages chargés une seule fois par processus (une fois par démarrage à froid)."""
     return Settings()

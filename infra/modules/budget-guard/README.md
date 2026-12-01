@@ -31,7 +31,7 @@ aws budgets execute-budget-action --account-id <compte> --budget-name <name>-mon
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.69.1 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.74.0 |
 
 ## Modules
 

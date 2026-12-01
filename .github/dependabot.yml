@@ -43,7 +43,7 @@ updates:
 
   # Fournisseur AWS : une seule PR pour toutes les couches et tous les modules (même version partout).
   - package-ecosystem: terraform
-    directories: [/infra/bootstrap, /infra/shared, /infra/envs/*/*, /infra/modules/*]
+    directories: [/infra/bootstrap, /infra/shared, /infra/account, /infra/envs/*/*, /infra/layers/*, /infra/modules/*]
     schedule: { interval: weekly, day: monday, time: "07:00", timezone: Europe/Paris }
     cooldown: { default-days: 7 }
     target-branch: develop

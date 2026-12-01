@@ -1,0 +1,287 @@
+{
+  "pillar": "modularity",
+  "title": "Modularité",
+  "applicable": true,
+  "status": "ok",
+  "score": 63,
+  "maturity": 3,
+  "previous_score": 65,
+  "coverage": 0.9,
+  "confidence": "high",
+  "criteria": [
+    {
+      "id": "MOD-01",
+      "statement": "Forte cohésion : une responsabilité claire par module",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": ["src/rag_tools/tools.py:1-8", "src/rag_app/memory.py:1-12", "src/rag_app/gateway.py:1-9", "src/rag_app/errors.py:1-11", "infra/modules/agent-runtime/main.tf:1-9", "src/rag_app/handler.py:28-198", "evaluate.py:26-146"],
+      "notes": "Nouveaux modules cohésifs ; handler.py est devenu un point de passage (MOD-F6, MOD-F12) ; evaluate.py mêle laboratoire et garde-fou (MOD-F3)."
+    },
+    {
+      "id": "MOD-02",
+      "statement": "Interfaces publiques claires et documentées ; éléments internes encapsulés",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": ["infra/modules/contract-read/outputs.tf:3-6", "infra/layers/bff/main.tf:37-51", "src/rag_tools/tool_schemas.json:1-34", "src/rag_app/runtime.py:1-23", "src/rag_app/chunking.py:90-94", "src/rag_tools/tools.py:76-82", "infra/layers/gateway/main.tf:10-12", "src/rag_app/__init__.py:6-11"],
+      "notes": "Contrats, schéma des outils et enveloppe documentés ; schéma des passages et noms réservés implicites (MOD-F4, MOD-F11)."
+    },
+    {
+      "id": "MOD-03",
+      "statement": "Frontières par domaine ou fonctionnalité, pas de fourre-tout technique",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": ["infra/layers/agent/main.tf:1-3", "infra/layers/gateway/main.tf:1-3", "src/rag_tools/__init__.py:1-11", "src/rag_bff/handler.py:1-15", "infra/account/main.tf:1-4", "infra/account/main.tf:78-87"],
+      "notes": "Couches par capacité, paquets par déployable, budget à la portée du compte (MOD-F7 corrigé). Le reliquat de MOD-F3 est compté en MOD-08."
+    },
+    {
+      "id": "MOD-04",
+      "statement": "Faible duplication : logique partagée factorisée (DRY)",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": ["infra/modules/contract-publish/main.tf:5-17", "infra/envs/prod/app/main.tf:5-13", "src/rag_tools/tools.py:31-42", "src/rag_app/store.py:23-39", "infra/modules/bff/main.tf:13-58", "infra/modules/rag-tools/main.tf:10-55", "infra/layers/agent/main.tf:48-50", "infra/layers/app/main.tf:67-69", "src/rag_bff/handler.py:56-88"],
+      "notes": "Duplication dev/prod supprimée (MOD-F1, MOD-F2 corrigés) ; nouvelles copies rag_app/rag_tools, modules Lambda, invariants (MOD-F13, MOD-F14, MOD-F8)."
+    },
+    {
+      "id": "MOD-05",
+      "statement": "Pas de module ou fichier « dieu » ; tailles raisonnables et ciblées",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": ["infra/account/main.tf", "infra/modules/github-oidc/main.tf", "infra/modules/observability/main.tf", "scripts/evaluate_agentcore.py", "src/rag_app/handler.py", "docs/audit/2026-10-23/contexte/inventory.md"],
+      "notes": "Plus gros fichiers : account/main.tf 347 lignes (déclaratif), github-oidc et observability 317, evaluate_agentcore.py 281, handler.py 205 ; modules de 0 à 12 ressources."
+    },
+    {
+      "id": "MOD-06",
+      "statement": "Direction des dépendances saine (abstractions stables ; pas de cycle)",
+      "verdict": "Partial",
+      "weight": 1.5,
+      "evidence": ["src/rag_app/runtime.py:30-32", "src/rag_app/gateway.py:19-21", "src/rag_app/agent.py:23-25", "src/rag_app/runtime.py:31", "src/rag_app/handler.py:153-189"],
+      "notes": "Aucun cycle ; mais l'adaptateur durable (Runtime) dépend de l'adaptateur voué au retrait (Lambda) pour le cœur answer (MOD-F12)."
+    },
+    {
+      "id": "MOD-07",
+      "statement": "Unités réutilisables vraiment réutilisables (pas de couplage global caché)",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": ["infra/modules/contract-read/main.tf:4-11", "infra/modules/agent-runtime/variables.tf:87-101", "infra/modules/github-oidc/main.tf:105-111", "src/rag_tools/tools.py:134-141", "infra/modules/frontend/main.tf:170"],
+      "notes": "Modules de contrat génériques ; restes propres au projet (MOD-F9), embedding propre à Cohere (MOD-F13), délai en dur (MOD-F8)."
+    },
+    {
+      "id": "MOD-08",
+      "statement": "Organisation cohérente et facile à parcourir dans tout le dépôt",
+      "verdict": "Partial",
+      "weight": 1.0,
+      "evidence": ["infra/layers/agent/main.tf:1-3", "src/rag_bff/handler.py:1", "evaluate.py:26", "scripts/env.sh:122", ".github/workflows/pull-request.yml:74", "scripts/call_gateway.py:24"],
+      "notes": "Arborescence claire ; garde-fou du laboratoire à la racine (MOD-F3), listes de couches recopiées (MOD-F15), imports par sys.path (MOD-F16)."
+    },
+    {
+      "id": "MOD-09",
+      "statement": "Séparation nette des préoccupations (domaine, infrastructure, E/S)",
+      "verdict": "Met",
+      "weight": 1.0,
+      "evidence": ["src/rag_app/agent.py:51-86", "src/rag_app/chunking.py:66-136", "src/rag_tools/tools.py:45-82", "src/rag_app/gateway.py:47-93", "src/rag_app/memory.py:25-69", "src/rag_app/store.py:47-124", "src/rag_app/runtime.py:60-84", "src/rag_bff/handler.py:114-173"],
+      "notes": "Domaine pur, adaptateurs d'infrastructure à clients injectés, points d'entrée E/S distincts."
+    },
+    {
+      "id": "MOD-10",
+      "statement": "Surface publique minimale (pas de fuite d'éléments internes)",
+      "verdict": "Partial",
+      "weight": 0.5,
+      "evidence": ["infra/modules/contract-read/outputs.tf:3-6", "infra/modules/agent-runtime/outputs.tf", "src/rag_app/store.py:109-111", "src/rag_app/ingest.py:35"],
+      "notes": "Sorties Terraform minimales ; propriété vectorstore et _collection toujours exposées ; aucun __all__ (MOD-F5)."
+    }
+  ],
+  "strengths": [
+    { "text": "Modèle « module de couche » appliqué à toutes les couches, AgentCore compris : racines réduites à l'identité et aux valeurs", "evidence": ["infra/envs/dev/agent/main.tf:5-15", "infra/envs/prod/app/main.tf:5-13", "infra/layers/agent/main.tf:1-3", "scripts/check_layer_identity.py:27"] },
+    { "text": "Convention de contrat SSM portée par une seule unité, en publication et en lecture", "evidence": ["infra/modules/contract-publish/main.tf:5-17", "infra/modules/contract-read/main.tf:4-11", "infra/modules/contract-read/outputs.tf:3-6"] },
+    { "text": "Contrat polymorphe : le BFF publie la même forme que l'ancienne Lambda, edge et observability basculent par une valeur validée", "evidence": ["infra/layers/bff/main.tf:37-51", "infra/layers/edge/main.tf:11-19", "infra/layers/edge/variables.tf:41-47", "infra/layers/observability/main.tf:7-25"] },
+    { "text": "Un paquet par unité déployable, chacun limité à ses dépendances (zip stdlib + boto3 ; image Runtime sans groupes locaux)", "evidence": ["src/rag_tools/__init__.py:10", "src/rag_bff/handler.py:14", "Dockerfile.runtime:20-27", "pyproject.toml:8-13"] },
+    { "text": "Source des outils injectée : le graphe ne dépend que des noms d'outils (base locale ou Gateway MCP)", "evidence": ["src/rag_app/agent.py:112-117", "src/rag_app/gateway.py:152-154", "src/rag_app/handler.py:48-54", "src/rag_app/config.py:50"] },
+    { "text": "Une seule source pour le schéma des outils, lue par Terraform et vérifiée par les tests", "evidence": ["src/rag_tools/tool_schemas.json:1-34", "infra/layers/gateway/main.tf:43-44", "tests/test_tools.py:184-199"] },
+    { "text": "Adaptateurs à clients injectés, testables sans AWS ; classement des erreurs isolé", "evidence": ["src/rag_tools/tools.py:97-103", "src/rag_app/memory.py:25-30", "src/rag_app/memory.py:72-82", "src/rag_app/errors.py:55-72"] },
+    { "text": "Ressources de portée compte dans la couche account, rôles protégés lus dans les contrats", "evidence": ["infra/account/main.tf:11-36", "infra/account/main.tf:78-87"] },
+    { "text": "Nouveaux modules Terraform cohésifs, interfaces décrites et validées ; README pour les 14 modules", "evidence": ["infra/modules/agent-runtime/variables.tf:1-107", "infra/modules/bff/variables.tf:34-41"] },
+    { "text": "Incompatibilité des groupes uv déclarée, testée et auditée des deux côtés", "evidence": ["pyproject.toml:46-49", ".github/workflows/pull-request.yml:58-61", ".pre-commit-config.yaml:70-77"] },
+    { "text": "Graphe d'imports acyclique", "evidence": ["src/rag_app/runtime.py:30-32", "src/rag_app/gateway.py:19-21", "src/rag_app/agent.py:23-25", "src/rag_app/memory.py:76-78"] }
+  ],
+  "findings": [
+    {
+      "id": "MOD-F11",
+      "title": "Les noms des rôles et des chemins sont des interfaces entre couches, sans unité qui les déclare, alors qu'ils portent des contrôles de sécurité et de confidentialité",
+      "severity": "Medium",
+      "evidence": ["infra/layers/gateway/main.tf:10-12", "infra/layers/agent/main.tf:91", "infra/layers/agent/main.tf:103", "infra/layers/bff/main.tf:28", "infra/layers/tools/main.tf:39", "infra/layers/app/main.tf:75", "infra/shared/main.tf:9-13", "infra/account/main.tf:167-174", "infra/account/main.tf:20", "infra/account/main.tf:31", "infra/layers/observability/main.tf:38", "infra/layers/app/main.tf:57-58", "scripts/simulate_iam.py:69-86", "scripts/call_bff.py:26", "scripts/evaluate_agentcore.py:239-240", "scripts/invoke_runtime.py:25", "call_api.py:34"],
+      "impact": "Renommer la fonction du BFF dans une seule couche laisse les sélecteurs CloudTrail de la couche account cesser d'exclure le chemin normal, sans erreur au plan : le contenu des conversations serait gardé 90 jours, contre la promesse d'ADR-0084. Même risque silencieux pour les motifs de la limite de permissions.",
+      "recommendation": "Module « naming » sans ressource (noms de rôles, motifs, chemins de contrat) consommé par layers/*, shared et account ; sélecteurs CloudTrail construits à partir des contrats role-name déjà lus pour le budget ; fonction Python partagée de lecture de contrat pour les scripts.",
+      "alternative": {
+        "summary": "Garder les chaînes et ajouter un contrôle pre-commit qui vérifie la cohérence entre noms réservés et noms créés.",
+        "pros": ["Aucune ressource déplacée", "Mise en place immédiate"],
+        "cons": ["La règle reste dupliquée, seule sa cohérence est contrôlée"],
+        "effort": "S",
+        "cross_pillar_impact": ["security +", "decoupling +"]
+      },
+      "cross_ref_pillars": ["security", "decoupling"]
+    },
+    {
+      "id": "MOD-F12",
+      "title": "Le cœur commun answer et la fabrique du graphe vivent dans l'adaptateur Lambda, que le Runtime importe ; le retrait prévu à P8.14 n'en tient pas compte",
+      "severity": "Medium",
+      "evidence": ["src/rag_app/runtime.py:31", "src/rag_app/handler.py:153-189", "src/rag_app/handler.py:133-150", "src/rag_app/handler.py:38-63", "src/rag_app/handler.py:28", "tests/test_runtime.py:20-22", "evaluate.py:106", "serve_web.py:18", "Dockerfile.runtime:34", "docs/roadmap-agentcore.md:120", "src/rag_bff/handler.py:56-88", "src/rag_app/handler.py:94-130"],
+      "impact": "Le principe des dépendances stables est inversé : l'adaptateur durable dépend de l'adaptateur voué au retrait, et LangFuse est accroché au chemin commun. handler.py et tracing.py ne pourront pas être supprimés à P8.14 sans extraction préalable, faite sous la pression de la bascule en prod.",
+      "recommendation": "Extraire rag_app/service.py (answer, build_graph, mise en forme des sources, point d'extension pour les callbacks de traçage) et rag_app/logs.py ; réduire handler.py et runtime.py à des adaptateurs ; inscrire l'étape dans P8.14 avant le retrait.",
+      "alternative": {
+        "summary": "À P8.14, supprimer les routes Lambda de handler.py, le renommer en service.py et retirer l'import de tracing.",
+        "pros": ["Un seul geste", "Pas de transition à maintenir"],
+        "cons": ["Couplage conservé jusque-là", "Travail concentré pendant la bascule de prod"],
+        "effort": "S",
+        "cross_pillar_impact": ["maintainability +", "architecture +"]
+      },
+      "cross_ref_pillars": ["architecture", "maintainability"]
+    },
+    {
+      "id": "MOD-F13",
+      "title": "Règles de domaine des articles recopiées entre rag_app et rag_tools, au-delà de l'échéance fixée par l'ADR-0072",
+      "severity": "Medium",
+      "evidence": ["src/rag_app/store.py:23-39", "src/rag_tools/tools.py:31-42", "src/rag_app/store.py:79-82", "src/rag_tools/tools.py:16-18", "src/rag_tools/tools.py:62-73", "src/rag_app/store.py:88-91", "src/rag_tools/tools.py:20-24", "src/rag_app/gateway.py:24", "src/rag_tools/handler.py:22", "src/rag_app/providers.py:13-23", "src/rag_tools/handler.py:36", "src/rag_app/agent.py:93-107", "src/rag_tools/tools.py:134-141", "infra/layers/data/variables.tf:18-22", "src/rag_app/ingest.py:7", "docs/adr/0072-lambda-d-outils-hors-de-l-agent.md:41", "tests/test_store.py:27", "tests/test_tools.py:14-20"],
+      "impact": "Le format de clé est le contrat entre l'ingestion (rag_app) et get_article (rag_tools), mais aucun test ne relie les deux. Modifier vector_id ou le libellé CONSTITUTION laisse passer les tests et rend get_article muet en production. Passer à Titan, ce que la couche data permet, casse search_constitution sans erreur au plan.",
+      "recommendation": "Module partagé limité à la bibliothèque standard (normalisation, candidats, vector_id et préfixe, schéma de passage, limites, délimiteur), empaqueté avec rag_tools ; test de contrat clé produite / clé reconnue ; validation d'embedding_model dans layers/data.",
+      "alternative": {
+        "summary": "Garder les copies (zip léger, ADR-0072) mais ajouter des tests de parité entre les deux implémentations.",
+        "pros": ["Une vingtaine de lignes de tests", "Empaquetage inchangé"],
+        "cons": ["La duplication demeure"],
+        "effort": "S",
+        "cross_pillar_impact": ["reliability +", "maintainability +"]
+      },
+      "cross_ref_pillars": ["reliability", "maintainability"]
+    },
+    {
+      "id": "MOD-F3",
+      "title": "Garde-fou qualité de la CI logé dans le laboratoire (partiellement corrigé) ; client SigV4 recopié trois fois",
+      "severity": "Medium",
+      "evidence": ["evaluate.py:26", "evaluate.py:28-29", "evaluate.py:106", "evaluate.py:146", ".github/workflows/deploy-dev.yml:162", ".github/workflows/deploy-prod.yml:79", "call_api.py:37-42", "scripts/call_bff.py:26-30", "scripts/evaluate_agentcore.py:89-94", "scripts/evaluate_agentcore.py:47-55", "tests/test_evaluate_agentcore.py:8-11"],
+      "impact": "Deux garde-fous, dont l'un reste lié à la configuration du laboratoire ; la réécriture de la CI à P8.14 devra trancher ; le client signé est recopié une fois de plus.",
+      "recommendation": "À la réécriture de la CI, ne garder que scripts/evaluate_agentcore.py comme porte, déplacer le calcul utile d'evaluate.py dans une unité testée, factoriser le client signé.",
+      "alternative": {
+        "summary": "Déplacer l'import du config du laboratoire dans les fonctions et résoudre eval_questions.json par rapport à __file__.",
+        "pros": ["5 lignes", "Risque nul"],
+        "cons": ["Cohésion du fichier toujours faible"],
+        "effort": "S",
+        "cross_pillar_impact": ["operational-excellence +"]
+      },
+      "cross_ref_pillars": ["maintainability", "architecture"]
+    },
+    {
+      "id": "MOD-F4",
+      "title": "Schéma des métadonnées de chunk et des passages implicite, désormais réparti sur deux paquets et le protocole MCP",
+      "severity": "Medium",
+      "evidence": ["src/rag_app/chunking.py:90-94", "src/rag_tools/tools.py:76-82", "src/rag_app/gateway.py:101-104", "src/rag_app/handler.py:106-114", "src/rag_app/store.py:81-82", "infra/layers/data/main.tf:16", "web/app.js:59-61", "tests/conftest.py:13-14", "tests/test_tools.py:23-26", "infra/modules/observability/main.tf:56-62"],
+      "impact": "Renommer une clé casse le filtre, l'affichage des sources et les citations à travers la frontière Lambda d'outils → Gateway → Runtime, sans test qui le détecte.",
+      "recommendation": "Déclarer ChunkMetadata et Passage (TypedDict, constantes, FILTERABLE_KEYS) dans l'unité partagée de MOD-F13, et tester la cohérence avec layers/data.",
+      "alternative": null,
+      "cross_ref_pillars": ["decoupling"]
+    },
+    {
+      "id": "MOD-F8",
+      "title": "Invariants partagés dupliqués au lieu d'être transmis (délais, limites, ARN Bedrock, modèle, prix)",
+      "severity": "Low",
+      "evidence": ["infra/modules/frontend/main.tf:170", "infra/modules/observability/variables.tf:28-32", "infra/modules/bff/variables.tf:34-37", "infra/layers/observability/main.tf:46-58", "infra/layers/bff/main.tf:24-35", "infra/modules/bff/main.tf:113", "infra/layers/app/main.tf:96-98", "infra/layers/agent/main.tf:114-116", "src/rag_tools/tools.py:20", "infra/layers/tools/main.tf:53", "infra/layers/app/main.tf:67-69", "infra/layers/agent/main.tf:48-50", "infra/layers/tools/main.tf:45-47", "infra/layers/app/variables.tf:33-37", "infra/layers/agent/variables.tf:32-36", "infra/modules/observability/variables.tf:55-65"],
+      "impact": "Changer le délai du BFF, une limite ou le modèle rend l'origine CloudFront, l'alarme de latence, l'estimation de coût ou la Lambda d'outils incohérentes, sans erreur au plan.",
+      "recommendation": "Transmettre timeout du contrat bff à edge et observability ; variable objet limits partagée ; module bedrock-model-arns.",
+      "alternative": null,
+      "cross_ref_pillars": ["decoupling", "performance-efficiency"]
+    },
+    {
+      "id": "MOD-F14",
+      "title": "Socle des Lambdas zip recopié entre les modules bff et rag-tools ; l'empaquetage à un seul dossier interdit le code partagé",
+      "severity": "Low",
+      "evidence": ["infra/modules/bff/main.tf:13-58", "infra/modules/rag-tools/main.tf:10-55", "infra/modules/bff/main.tf:19", "infra/modules/rag-tools/main.tf:16"],
+      "impact": "Correction du socle à faire deux fois ; impossibilité de partager un module stdlib entre paquets, cause structurelle de MOD-F13.",
+      "recommendation": "Module lambda-zip-function (paquet multi-dossiers, journaux, rôle, fonction, alias et URL optionnels) composé par bff et rag-tools.",
+      "alternative": null,
+      "cross_ref_pillars": ["terraform"]
+    },
+    {
+      "id": "MOD-F15",
+      "title": "Liste et ordre des couches déclarés à plusieurs endroits",
+      "severity": "Low",
+      "evidence": ["scripts/env.sh:122", "scripts/env.sh:136-159", "scripts/env.sh:174", ".github/workflows/pull-request.yml:74", "scripts/everything.sh:109"],
+      "impact": "8 couches par environnement sans déclaration unique : une couche ajoutée peut n'être ni planifiée ni détruite sans que rien ne le signale.",
+      "recommendation": "Déclarer l'ordre une fois, le lire depuis env.sh, vérifier ou générer la matrice de CI.",
+      "alternative": null,
+      "cross_ref_pillars": ["operational-excellence"]
+    },
+    {
+      "id": "MOD-F5",
+      "title": "Abstraction de stockage limitée à la lecture : l'ingestion la contourne et touche à des éléments internes",
+      "severity": "Low",
+      "evidence": ["src/rag_app/ingest.py:21-35", "src/rag_app/ingest.py:40-41", "src/rag_app/store.py:109-111"],
+      "impact": "Connaissance S3 Vectors répartie entre store.py et ingest.py ; l'ingestion est aussi le producteur du format de clé consommé par rag_tools.",
+      "recommendation": "Port d'écriture ArticleIndex.replace_all(chunks) dans store.py ; suppression de la propriété vectorstore.",
+      "alternative": null,
+      "cross_ref_pillars": ["decoupling"]
+    },
+    {
+      "id": "MOD-F6",
+      "title": "handler.py cumule routage, journalisation globale à l'import, singletons et outillage local (aggravé)",
+      "severity": "Low",
+      "evidence": ["src/rag_app/handler.py:32-37", "src/rag_app/handler.py:38-63", "src/rag_app/handler.py:76-91", "src/rag_app/handler.py:192-198", "src/rag_app/runtime.py:31", "src/rag_app/runtime.py:94"],
+      "impact": "Le module est le point de passage de deux adaptateurs ; importer le Runtime modifie la journalisation du processus par effet de bord.",
+      "recommendation": "Extraire rag_app/logs.py, avec MOD-F12.",
+      "alternative": null,
+      "cross_ref_pillars": ["maintainability"]
+    },
+    {
+      "id": "MOD-F9",
+      "title": "Connaissances propres au projet dans des modules réutilisables (partiellement corrigé)",
+      "severity": "Low",
+      "evidence": ["infra/modules/github-oidc/main.tf:105-111", "infra/modules/github-oidc/main.tf:145-154", "infra/modules/web-acl/main.tf:7", "infra/modules/container-registry/variables.tf:34-35"],
+      "impact": "Réutilisation hors projet ou hors partition aws impossible sans éditer les modules.",
+      "recommendation": "Variables extra_plan_read_actions, content_memory_arns, description ; validation ^arn:aws[a-z-]*:lambda:.",
+      "alternative": null,
+      "cross_ref_pillars": ["terraform"]
+    },
+    {
+      "id": "MOD-F10",
+      "title": "Documentation des paquets en retard ; image du Runtime incluant ingestion, tracing et routes Lambda",
+      "severity": "Info",
+      "evidence": ["src/rag_app/__init__.py:6-11", "src/rag_bff/__init__.py", "Dockerfile.runtime:34"],
+      "impact": "Carte du paquet trompeuse ; code inerte dans l'image.",
+      "recommendation": "Compléter les docstrings ; à P8.14, isoler ou exclure l'ingestion de l'image.",
+      "alternative": null,
+      "cross_ref_pillars": ["maintainability"]
+    },
+    {
+      "id": "MOD-F16",
+      "title": "Une distribution, trois paquets, deux ensembles de dépendances incompatibles : découpage de transition bien encadré",
+      "severity": "Info",
+      "evidence": ["pyproject.toml:56-57", "pyproject.toml:61", "pyproject.toml:46-49", "scripts/call_gateway.py:24", "scripts/list_articles.py:20", "tests/test_evaluate_agentcore.py:8-11"],
+      "impact": "Aucun défaut actuel ; chemins d'import manipulés à la main, fragiles à un déplacement.",
+      "recommendation": "À P8.14, retirer le groupe langfuse et le conflit ; envisager un espace de travail uv pour importer rag_tools, rag_bff et les scripts sans sys.path.",
+      "alternative": null,
+      "cross_ref_pillars": ["maintainability"]
+    }
+  ],
+  "improvements": [
+    { "priority": "P1", "text": "Inscrire dans P8.14, avant le retrait de l'ancienne Lambda : extraire rag_app/service.py et rag_app/logs.py, réduire handler.py et runtime.py à des adaptateurs (MOD-F12, MOD-F6)", "effort": "S" },
+    { "priority": "P1", "text": "Module naming sans ressource ; sélecteurs CloudTrail construits à partir des contrats role-name (MOD-F11)", "effort": "S" },
+    { "priority": "P1", "text": "Tests de contrat rag_app/rag_tools, puis module partagé stdlib ; validation d'embedding_model (MOD-F13)", "effort": "S" },
+    { "priority": "P2", "text": "Schéma ChunkMetadata/Passage déclaré et testé contre layers/data (MOD-F4)", "effort": "S" },
+    { "priority": "P2", "text": "Réécriture de la CI à P8.14 : une seule porte (scripts/evaluate_agentcore.py), client SigV4 factorisé (MOD-F3)", "effort": "S" },
+    { "priority": "P2", "text": "Transmettre délai, limites et modèle ; module bedrock-model-arns (MOD-F8)", "effort": "S" },
+    { "priority": "P3", "text": "Module lambda-zip-function multi-dossiers pour bff et rag-tools (MOD-F14)", "effort": "M" },
+    { "priority": "P3", "text": "Ordre des couches déclaré une fois, matrice de CI vérifiée (MOD-F15)", "effort": "S" },
+    { "priority": "P3", "text": "Port d'écriture du store ; paramètres de github-oidc, web-acl, container-registry (MOD-F5, MOD-F9)", "effort": "S" },
+    { "priority": "P3", "text": "Docstrings des paquets ; à P8.14, retrait du groupe langfuse et imports sans sys.path (MOD-F10, MOD-F16)", "effort": "S" }
+  ],
+  "differential": [
+    { "id": "MOD-F1", "severity": "Medium", "title": "Motif « contrat SSM » non factorisé", "status": "Corrigé", "evidence": ["infra/modules/contract-publish/main.tf:5-17", "infra/modules/contract-read/main.tf:4-11", "infra/layers/app/main.tf:13-39"] },
+    { "id": "MOD-F2", "severity": "Medium", "title": "Racine envs/dev/app trop épaisse", "status": "Corrigé", "evidence": ["infra/envs/dev/app/main.tf:5-13", "infra/envs/prod/app/main.tf:5-13", "infra/layers/app/main.tf:41-105"] },
+    { "id": "MOD-F3", "severity": "Medium", "title": "Garde-fou qualité de la CI logé dans le laboratoire", "status": "Partiellement corrigé", "evidence": ["scripts/evaluate_agentcore.py:47-55", "tests/test_evaluate_agentcore.py:8-11", "evaluate.py:26-29", ".github/workflows/deploy-dev.yml:162"] },
+    { "id": "MOD-F4", "severity": "Medium", "title": "Schéma des métadonnées de chunk et de sources implicite", "status": "Toujours ouvert", "evidence": ["src/rag_app/chunking.py:90-94", "src/rag_tools/tools.py:76-82", "src/rag_app/gateway.py:101-104", "src/rag_app/handler.py:106-114"] },
+    { "id": "MOD-F7", "severity": "Medium", "title": "budget-guard instancié dans une couche d'environnement", "status": "Corrigé", "evidence": ["infra/account/main.tf:78-87", "infra/modules/observability/main.tf:27", "infra/layers/observability/main.tf:60-61"] },
+    { "id": "MOD-F5", "severity": "Low", "title": "Abstraction de stockage limitée à la lecture", "status": "Toujours ouvert", "evidence": ["src/rag_app/ingest.py:21-35", "src/rag_app/ingest.py:40-41", "src/rag_app/store.py:109-111"] },
+    { "id": "MOD-F6", "severity": "Low", "title": "handler.py cumule routage, journalisation globale et outillage local", "status": "Toujours ouvert", "evidence": ["src/rag_app/handler.py:32-37", "src/rag_app/handler.py:38-63", "src/rag_app/handler.py:76-91", "src/rag_app/handler.py:192-198"] },
+    { "id": "MOD-F8", "severity": "Low", "title": "Invariants partagés dupliqués au lieu d'être transmis", "status": "Toujours ouvert", "evidence": ["infra/modules/frontend/main.tf:170", "infra/layers/observability/main.tf:46-58", "infra/layers/bff/main.tf:24-35", "infra/layers/agent/main.tf:114-116", "infra/modules/observability/variables.tf:55-65"] },
+    { "id": "MOD-F9", "severity": "Low", "title": "Connaissances propres au projet dans des modules réutilisables", "status": "Partiellement corrigé", "evidence": ["infra/modules/observability/main.tf:27", "infra/modules/github-oidc/variables.tf:54-82", "infra/modules/github-oidc/main.tf:145-154", "infra/modules/web-acl/main.tf:7", "infra/modules/container-registry/variables.tf:34-35"] },
+    { "id": "MOD-F10", "severity": "Info", "title": "Docstring du paquet en retard et image incluant l'ingestion", "status": "Toujours ouvert", "evidence": ["src/rag_app/__init__.py:6-11", "Dockerfile.runtime:34"] }
+  ],
+  "notes": "Mode statique (live_aws OFF), commit 3bddbf1d603f. Différentiel : 3 corrigés (MOD-F1, MOD-F2, MOD-F7), 2 partiellement corrigés (MOD-F3, MOD-F9), 5 toujours ouverts (MOD-F4, MOD-F5, MOD-F6, MOD-F8, MOD-F10), 0 sans objet ; 6 nouveaux (MOD-F11 à MOD-F16). Variation de score : MOD-03 passe à Met (budget au compte, couches par capacité), MOD-06 passe à Partial (Runtime dépendant de l'adaptateur Lambda, MOD-F12). Pas d'outil de graphe d'imports ni de détection de duplication : analyse par lecture. Transitoires P8.14 (couche app, rag-api, tracing.py, groupe langfuse, CI deploy-*) non comptés comme oublis ; MOD-F12 relève seulement que le plan de retrait ne prévoit pas l'extraction du cœur. Noms réservés d'avance (ADR-0075, ADR-0082) et paquets sans LangChain (ADR-0072) sont des choix délibérés ; seules leurs conséquences sont notées. Renvois : DEC (propagation des noms, schéma des journaux), SEC (contrôles fondés sur les noms), TF (fichiers de base des racines)."
+}
