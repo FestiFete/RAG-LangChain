@@ -28,8 +28,8 @@ import os
 from bedrock_agentcore.runtime import BedrockAgentCoreApp, BedrockAgentCoreContext
 
 from rag_app.config import get_settings
-from rag_app.service import answer, configure_local_logging
 from rag_app.memory import build_memory
+from rag_app.service import answer, configure_local_logging
 
 app = BedrockAgentCoreApp()
 TRACING_PREFIXES = ("OTEL_", "AGENT_OBSERVABILITY", "AWS_REDACT", "AWS_GENAI", "UNIFIED_TRACES")

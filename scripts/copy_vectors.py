@@ -17,11 +17,10 @@ sans accès à Bedrock.
 """
 
 import json
-from datetime import datetime, timezone
-from pathlib import Path
-
 import os
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
 
 import boto3
 
@@ -91,7 +90,7 @@ def export(source: str, path: str) -> int:
         print(f"❌ index {source} vide : rien à sauvegarder")
         return 1
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    backup = {"source": source, "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    backup = {"source": source, "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
               "embedding-model": src["embedding-model"], "dimension": src["dimension"],
               "vectors": [{"key": v["key"], "data": v["data"], "metadata": v.get("metadata", {})} for v in vectors]}
     Path(path).write_text(json.dumps(backup))

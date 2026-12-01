@@ -102,3 +102,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0094](0094-profils-d-inference-d-application-etiquetes.md) | Profils d'inférence d'application étiquetés, pour le coût de Bedrock | Accepté (précise ADR-0022, ADR-0037, ADR-0038, ADR-0093) | Reconstruction (C1b) |
 | [ADR-0095](0095-alarmes-agentcore.md) | Alarmes AgentCore : Runtime, Gateway, mémoire, Cedar | Accepté (précise ADR-0053, ADR-0085) | Reconstruction (C1c) |
 | [ADR-0096](0096-filtre-d-attaques-de-prompt-et-jeu-adversarial.md) | Filtre d'attaques de prompt (Bedrock Guardrails STANDARD, en détection), jeu adversarial et red team promptfoo | Accepté (précise ADR-0026, ADR-0082, ADR-0087, ADR-0093) | Reconstruction (C2) |
+| [ADR-0097](0097-harness-des-agents-de-code.md) | Harness des agents de code : CLAUDE.md, garde-fou des commandes irréversibles, lint ruff, mesure de la recherche | Accepté (précise ADR-0040, ADR-0057, ADR-0068, ADR-0069) | Reconstruction |

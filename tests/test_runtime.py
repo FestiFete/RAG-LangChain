@@ -5,11 +5,11 @@ from starlette.testclient import TestClient
 
 pytest.importorskip("bedrock_agentcore")  # groupe « runtime »
 
+from conftest import FakeChatModel, FakeStore, make_doc  # noqa: E402
+
 from rag_app import service  # noqa: E402
 from rag_app.agent import build_agent, local_tools  # noqa: E402
 from rag_app.runtime import app  # noqa: E402
-
-from conftest import FakeChatModel, FakeStore, make_doc  # noqa: E402
 
 HEADERS = {"X-Amzn-Bedrock-AgentCore-Runtime-Request-Id": "req-1", "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": "s" * 33}
 
@@ -52,9 +52,9 @@ def test_outage_is_503_with_retry_after_in_the_envelope(client, monkeypatch):
 
 
 # --- Mémoire de la conversation (P8.7) -------------------------------------------------------------------------
-from rag_app import runtime as runtime_module  # noqa: E402
-
 from test_memory import FakeMemoryClient, memory  # noqa: E402
+
+from rag_app import runtime as runtime_module  # noqa: E402
 
 SESSION_HEADERS = {**HEADERS, "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": "s" * 40}
 

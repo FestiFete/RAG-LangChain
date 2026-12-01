@@ -1,6 +1,6 @@
-from rag_app.store import candidate_numbers, normalize_article_number, sort_by_alinea
-
 from conftest import make_doc
+
+from rag_app.store import candidate_numbers, normalize_article_number, sort_by_alinea
 
 
 def test_normalize_article_number():

@@ -3,12 +3,11 @@
 import json
 
 import pytest
+from conftest import FakeChatModel
 
 from rag_app.agent import ask, build_agent
 from rag_app.errors import ToolUnavailable, classify_upstream
 from rag_app.gateway import GatewayClient, McpError, gateway_tools, short_name
-
-from conftest import FakeChatModel
 
 SCHEMAS = [
     {"name": "constitution___get_article", "description": "Texte exact d'un article.",

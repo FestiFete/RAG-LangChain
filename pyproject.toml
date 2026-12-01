@@ -30,6 +30,7 @@ lab = [
 ]
 dev = [
     "pytest>=9.1.1",
+    "ruff>=0.17.6",
 ]
 # Serveur AgentCore Runtime (/ping, /invocations) : dans l'image du Runtime seulement (Dockerfile.runtime, ADR-0079)
 runtime = [
@@ -48,6 +49,17 @@ build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-name = "rag_app"
+
+# Lint Python (harness, ADR-0097) : erreurs réelles (F, E9), pièges courants (B), syntaxe moderne (UP), ordre des
+# imports (I). Pas de formateur : le style du dépôt est dense et aligné à la main, tout reformater noierait l'historique.
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+src = ["src", "."]
+extend-exclude = ["chroma_db", "backups", "audit", "redteam"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "UP", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

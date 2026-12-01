@@ -60,8 +60,16 @@ repos:
         name: pytest (rag_app)
         entry: uv run pytest -q
         language: system
-        files: ^(src|tests)/
+        # Les capteurs du harness ont aussi leurs tests (ADR-0097) : garde-fou des commandes, mesure de la recherche.
+        files: ^((src|tests|\.claude/hooks)/|scripts/evaluate_retrieval\.py$)
         pass_filenames: false
+
+      # Lint Python (ADR-0097) : règles et exclusions dans pyproject.toml ([tool.ruff]), version figée par uv.lock.
+      - id: ruff
+        name: ruff (lint Python)
+        entry: uv run ruff check --force-exclude
+        language: system
+        types: [python]
 
       # Vulnérabilités connues des bibliothèques de PRODUCTION (celles de l'image) : l'analyse d'ECR ne couvre
       # que les paquets du système (P3.3). --strict : un paquet impossible à vérifier fait aussi échouer.

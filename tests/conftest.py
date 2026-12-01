@@ -1,10 +1,10 @@
 """Doublures de test : une base d'articles et un LLM factices (aucun appel réseau)."""
 
+import pytest
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-import pytest
 
 from rag_app.config import Settings
 

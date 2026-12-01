@@ -10,7 +10,6 @@ retire des articles, puis appliquer la couche gateway.
 
 import json
 import os
-import re
 import sys
 from pathlib import Path
 

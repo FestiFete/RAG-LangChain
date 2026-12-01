@@ -63,8 +63,6 @@ def call(session: boto3.Session, method: str, path: str, payload: dict | None = 
 def ask(session: boto3.Session, question: str) -> tuple[int, dict, float]:
     return call(session, "POST", "/api/ask", {"question": question})
 
-    return payload["statusCode"], json.loads(payload.get("body") or "{}"), time.time() - start
-
 
 if __name__ == "__main__":
     session = boto3.Session()

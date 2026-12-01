@@ -91,6 +91,6 @@ if __name__ == "__main__":
             n = len(ranks)
             hit1, hitk = sum(r == 1 for r in ranks), sum(bool(r) for r in ranks)
             mrr = sum(1 / r for r in ranks if r) / n
-            misses = [q["id"] for q, r in zip(questions, ranks) if r != 1]
+            misses = [q["id"] for q, r in zip(questions, ranks, strict=True) if r != 1]
             latency = sorted(latencies)[n // 2] * 1000  # médiane
             print(f"{name:<30} {hit1:>3}/{n} {hitk:>3}/{n} {mrr:>5.2f} {latency:>6.0f} ms   {misses}")

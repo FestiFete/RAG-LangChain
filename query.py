@@ -15,7 +15,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnablePassthrough
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
-from config import CHROMA_DIR, COLLECTION_NAME, EMBEDDING_MODEL, K, LLM_MODEL
+from config import CHROMA_DIR, COLLECTION_NAME, EMBEDDING_MODEL, LLM_MODEL, K
 
 # --- 1. Le retriever : rouvre la base Chroma et renvoie les k chunks les plus proches -----------
 vector_store = Chroma(
