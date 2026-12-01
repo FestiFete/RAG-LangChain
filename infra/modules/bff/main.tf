@@ -79,6 +79,17 @@ data "aws_iam_policy_document" "permissions" {
     actions   = ["bedrock-agentcore:InvokeAgentRuntime"]
     resources = [var.runtime_arn, "${var.runtime_arn}/runtime-endpoint/${var.runtime_qualifier}"]
   }
+
+  # Filtre d'attaques de prompt sur la question (C2, ADR-0096) : CE guardrail et, au niveau STANDARD, son profil
+  # inter-régions dans chaque région de destination.
+  dynamic "statement" {
+    for_each = var.guardrail == null ? [] : [var.guardrail]
+    content {
+      sid       = "ScreenQuestions"
+      actions   = ["bedrock:ApplyGuardrail"]
+      resources = statement.value.resource_arns
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "this" {
@@ -107,11 +118,16 @@ resource "aws_lambda_function" "this" {
   reserved_concurrent_executions = coalesce(var.reserved_concurrency, -1)
 
   environment {
-    variables = {
-      RAG_RUNTIME_ARN            = var.runtime_arn
-      RAG_RUNTIME_QUALIFIER      = var.runtime_qualifier
-      RAG_RUNTIME_READ_TIMEOUT_S = tostring(var.timeout - 5) # la Lambda répond avant d'être coupée
-    }
+    variables = merge({
+      RAG_RUNTIME_ARN       = var.runtime_arn
+      RAG_RUNTIME_QUALIFIER = var.runtime_qualifier
+      # La Lambda répond avant d'être coupée : 5 s de marge, plus les 3 s que le filtre peut prendre au pire.
+      RAG_RUNTIME_READ_TIMEOUT_S = tostring(var.timeout - 5 - (var.guardrail == null ? 0 : 3))
+      RAG_GUARDRAIL_MODE         = var.guardrail == null ? "off" : var.guardrail.mode
+      }, var.guardrail == null ? {} : {
+      RAG_GUARDRAIL_ID      = var.guardrail.id
+      RAG_GUARDRAIL_VERSION = var.guardrail.version
+    })
   }
 
   # Traçage ACTIF (P8.8, ADR-0085), indispensable : botocore transmet au Runtime l'en-tête X-Amzn-Trace-Id de la

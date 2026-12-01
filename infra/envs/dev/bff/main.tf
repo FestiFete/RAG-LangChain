@@ -8,4 +8,9 @@ module "layer" {
   project              = var.project
   environment          = var.environment
   reserved_concurrency = var.reserved_concurrency
+
+  guardrail_tiers    = var.guardrail_tiers
+  guardrail_tier     = var.guardrail_tier
+  guardrail_mode     = var.guardrail_mode
+  guardrail_strength = var.guardrail_strength
 }

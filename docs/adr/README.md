@@ -101,3 +101,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0093](0093-coupe-circuit-etendu-au-bff-et-anomalies-de-cout-du-projet.md) | Coupe-circuit étendu au BFF, et anomalies de coût du projet | Accepté (précise ADR-0054, ADR-0082, ADR-0087) | Reconstruction (C1a) |
 | [ADR-0094](0094-profils-d-inference-d-application-etiquetes.md) | Profils d'inférence d'application étiquetés, pour le coût de Bedrock | Accepté (précise ADR-0022, ADR-0037, ADR-0038, ADR-0093) | Reconstruction (C1b) |
 | [ADR-0095](0095-alarmes-agentcore.md) | Alarmes AgentCore : Runtime, Gateway, mémoire, Cedar | Accepté (précise ADR-0053, ADR-0085) | Reconstruction (C1c) |
+| [ADR-0096](0096-filtre-d-attaques-de-prompt-et-jeu-adversarial.md) | Filtre d'attaques de prompt (Bedrock Guardrails STANDARD, en détection), jeu adversarial et red team promptfoo | Accepté (précise ADR-0026, ADR-0082, ADR-0087, ADR-0093) | Reconstruction (C2) |

@@ -89,6 +89,24 @@ data "aws_iam_policy_document" "workload_boundary" {
     }
   }
 
+  # Le BFF filtre la question avec un guardrail Bedrock (C2, ADR-0096) : appliquer un guardrail du compte, et son
+  # profil inter-régions (niveau STANDARD). L'ARN d'un guardrail porte un identifiant aléatoire, pas son nom :
+  # le plafond tient donc au rôle appelant, comme pour les modèles. ApplyGuardrail n'appelle aucun modèle du compte.
+  statement {
+    sid     = "ApplyProjectGuardrails"
+    actions = ["bedrock:ApplyGuardrail"]
+    resources = [
+      "arn:aws:bedrock:*:${local.account_id}:guardrail/*",
+      "arn:aws:bedrock:*:${local.account_id}:guardrail-profile/*",
+    ]
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:PrincipalArn"
+      values   = [for env in var.environments : "arn:aws:iam::${local.account_id}:role/${var.project}-${env}-bff"]
+    }
+  }
+
   # ListVectors : la Lambda d'outils lit un article PAR CLÉ (P8.1, ADR-0072) ; lecture seule dans tous les cas.
   statement {
     sid       = "ReadProjectVectors"

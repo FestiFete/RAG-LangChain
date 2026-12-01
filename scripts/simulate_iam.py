@@ -44,6 +44,7 @@ def main() -> int:
         return f"arn:aws:iam::{account}:role/{name}"
 
     model = f"arn:aws:bedrock:{region}:{account}:inference-profile/eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    guardrail = f"arn:aws:bedrock:{region}:{account}:guardrail/x"
 
     # (titre, attendu, simulation) : « allowed », sinon un refus (implicitDeny ou explicitDeny).
     def under_boundary(principal: str, action: str, resource: str) -> str:
@@ -82,11 +83,15 @@ def main() -> int:
         ("Gateway avec tous les droits : appeler un modèle", False, lambda: under_boundary("rag-dev-gateway", "bedrock:InvokeModel", model)),
         ("Testeur avec tous les droits : appeler un modèle", False, lambda: under_boundary("rag-dev-gateway-tester", "bedrock:InvokeModel", model)),
         ("Rôle hors liste (rag-x-runtime) : appeler un modèle", False, lambda: under_boundary("rag-x-runtime", "bedrock:InvokeModel", model)),
+        # --- Le filtre d'attaques de prompt : le BFF seul applique un guardrail (C2, ADR-0096) -------------------
+        ("BFF : appliquer un guardrail à la question", True, lambda: under_boundary("rag-dev-bff", "bedrock:ApplyGuardrail", guardrail)),
+        ("Runtime avec tous les droits : appliquer un guardrail", False, lambda: under_boundary("rag-dev-runtime", "bedrock:ApplyGuardrail", guardrail)),
         ("Runtime avec tous les droits : supprimer un bucket", False, lambda: under_boundary("rag-dev-runtime", "s3:DeleteBucket", "arn:aws:s3:::rag-tfstate-x")),
         ("Runtime avec tous les droits : créer un utilisateur IAM", False, lambda: under_boundary("rag-dev-runtime", "iam:CreateUser", f"arn:aws:iam::{account}:user/x")),
         # --- Le coupe-circuit attaché : plus de modèle, plus d'appel du Runtime (ADR-0054, ADR-0093) -----------
         ("Coupe-circuit attaché : appeler un modèle", False, lambda: with_breaker("bedrock:InvokeModel", model)),
         ("Coupe-circuit attaché : appeler le Runtime (BFF)", False, lambda: with_breaker("bedrock-agentcore:InvokeAgentRuntime", runtime)),
+        ("Coupe-circuit attaché : appliquer un guardrail (BFF)", False, lambda: with_breaker("bedrock:ApplyGuardrail", guardrail)),
         # --- La CI : créer les rôles du projet, mais seulement sous la limite ---------------------------------
         ("CI : créer rag-dev-runtime AVEC la limite", True, lambda: deploy("iam:CreateRole", role("rag-dev-runtime"), iam__PermissionsBoundary=boundary_arn)),
         ("CI : créer rag-dev-runtime SANS la limite", False, lambda: deploy("iam:CreateRole", role("rag-dev-runtime"))),
