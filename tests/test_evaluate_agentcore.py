@@ -67,3 +67,27 @@ def test_gate_and_cost():
     assert not evaluate_agentcore.gate({**good, "fidelite": 0.89})
     assert not evaluate_agentcore.gate({**good, "refus": 13 / 14})  # un seul refus manqué bloque
     assert evaluate_agentcore.cost_usd({"input": 1_000_000, "output": 100_000}) == pytest.approx(3.60)
+
+
+# --- Traces manquantes : la question est reposée une fois ----------------------------------------------------
+COMPLETE = [{"name": "POST /invocations"}, {"name": "invoke_agent LangGraph"}]
+
+
+def test_complete_traces_are_used_as_they_are():
+    case = evaluate_agentcore.Case(FACT, "s1")
+    asked = []
+    spans = evaluate_agentcore.traced_session(case, lambda q, s: asked.append(s), lambda s: COMPLETE)
+    assert spans == COMPLETE and asked == [] and case.session_id == "s1"
+
+
+def test_a_session_without_traces_is_asked_again_and_the_new_answer_is_judged():
+    case = evaluate_agentcore.Case(FACT, "s1", status=200, answer="ancienne")
+    spans = evaluate_agentcore.traced_session(
+        case, lambda q, s: (200, {"answer": "nouvelle"}), lambda s: [] if s == "s1" else COMPLETE)
+    assert spans == COMPLETE and case.session_id != "s1" and case.answer == "nouvelle"
+
+
+def test_a_second_failure_leaves_the_session_unjudged():
+    case = evaluate_agentcore.Case(FACT, "s1", status=200, answer="ancienne")
+    spans = evaluate_agentcore.traced_session(case, lambda q, s: (200, {"answer": "nouvelle"}), lambda s: [])
+    assert not evaluate_agentcore.is_complete(spans) and case.session_id == "s1" and case.answer == "ancienne"
