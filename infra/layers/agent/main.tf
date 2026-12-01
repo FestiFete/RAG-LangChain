@@ -117,8 +117,10 @@ module "runtime" {
   # Avec le contenu des conversations (dev), 7 jours, comme la promesse de la page ; sans (prod), 14 (SEC-F13).
   log_retention_days = var.trace_content ? 7 : 14
   memory_arn         = aws_bedrockagentcore_memory.conversation.arn
-  # Entrée (P8.6b, ADR-0082) : le BFF seulement, dont le nom est réservé ici (layers/bff : « <prefix>-bff »).
-  allowed_invoker_arns = ["arn:aws:iam::${local.account_id}:role/${local.prefix}-bff"]
+  # Entrée (P8.6b, ADR-0082) : le BFF, dont le nom est réservé ici (layers/bff : « <prefix>-bff »). En dev
+  # seulement, le rôle de déploiement de la CI évalue la version candidate avant de basculer « live » (C3, ADR-0098).
+  allowed_invoker_arns = concat(["arn:aws:iam::${local.account_id}:role/${local.prefix}-bff"],
+  [for name in var.candidate_invoker_role_names : "arn:aws:iam::${local.account_id}:role/${name}"])
 
   # Configuration 12-factor du paquet (rag_app.config, préfixe RAG_). Pas de base vectorielle ni d'embedding :
   # les outils sont dans la Gateway (ADR-0078). Pas de LangFuse : hors de la prod AgentCore (ADR-0070).

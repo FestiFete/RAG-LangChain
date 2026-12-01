@@ -63,14 +63,14 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0055](0055-langfuse-en-production-traces-sans-contenu.md) | LangFuse en production : traces sans contenu | Accepté (précise ADR-0031) | Production (P5.4) |
 | [ADR-0056](0056-ci-github-actions-oidc-deux-roles-plan-et-deploiement.md) | CI : GitHub Actions par OIDC, deux rôles (plan et déploiement) | Accepté (précise ADR-0029) | Production (P6.1) |
 | [ADR-0057](0057-ci-workflow-des-pull-requests-pre-commit-et-plan-par-couche.md) | CI : workflow des pull requests (pre-commit et plan par couche) | Accepté (précise ADR-0029, ADR-0056) | Production (P6.2) |
-| [ADR-0058](0058-ci-deploiement-en-dev-gitops-garde-fou-qualite.md) | CI : déploiement en dev (GitOps, garde-fou qualité) | Accepté (précise ADR-0029, ADR-0045) | Production (P6.3) |
+| [ADR-0058](0058-ci-deploiement-en-dev-gitops-garde-fou-qualite.md) | CI : déploiement en dev (GitOps, garde-fou qualité) | Accepté (précise ADR-0029, ADR-0045), précisé par ADR-0098 | Production (P6.3) |
 | [ADR-0059](0059-dependances-a-jour-et-sures-dependabot-pip-audit.md) | Dépendances à jour et sûres (Dependabot, pip-audit) | Accepté (précise ADR-0045, ADR-0057, ADR-0058) | Production (P6.5) |
 | [ADR-0060](0060-limite-de-permissions-des-roles-geres-par-la-ci.md) | Limite de permissions des rôles gérés par la CI | Accepté (précise ADR-0056) | Production (P7.1a) |
 | [ADR-0061](0061-couche-de-compte-budget-et-coupe-circuit-pour-tous-les-environnements.md) | Couche de compte : budget et coupe-circuit pour tous les environnements | Accepté (précise ADR-0054, ADR-0027) | Production (P7.1b) |
 | [ADR-0062](0062-identite-des-couches-verifiee-cle-d-etat-environnement-imports.md) | Identité des couches vérifiée (clé d'état, environnement, imports) | Accepté (précise ADR-0027, ADR-0028) | Production (P7.2a) |
 | [ADR-0063](0063-modules-de-couche-et-contrats-ssm-factorises.md) | Modules de couche et contrats SSM factorisés | Accepté (précise ADR-0027) | Production (P7.2b) |
 | [ADR-0064](0064-robustesse-de-l-api-delais-503-et-index-protege.md) | Robustesse de l'API : délais bornés, 503 classés, index protégé | Accepté (précise ADR-0039, ADR-0055) | Production (P7.3) |
-| [ADR-0065](0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md) | Versions Lambda et alias `live` : évaluer avant de servir | Accepté (précise ADR-0058) | Production (P7.4) |
+| [ADR-0065](0065-versions-lambda-et-alias-live-evaluation-avant-bascule.md) | Versions Lambda et alias `live` : évaluer avant de servir | Accepté (précise ADR-0058), précisé par ADR-0098 | Production (P7.4) |
 | [ADR-0066](0066-environnement-prod-cree-par-copie-des-racines-et-des-vecteurs.md) | Environnement prod créé par copie des racines et des vecteurs | Accepté (précise ADR-0028, ADR-0062, ADR-0063) | Production (P7.5a) |
 | [ADR-0067](0067-promotion-en-prod-declenchement-manuel-depuis-main-bascule-si-vert.md) | Promotion en prod : déclenchement manuel depuis `main`, bascule si vert | Accepté (précise ADR-0029, ADR-0058, ADR-0065) | Production (P7.5b) |
 | [ADR-0068](0068-deployer-et-detruire-un-environnement-scripts-env.md) | Déployer et détruire un environnement (`scripts/env.sh`) | Accepté (précise ADR-0027, ADR-0063) | Production (P7) |
@@ -78,7 +78,7 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0070](0070-migration-vers-amazon-bedrock-agentcore-cadrage.md) | Migration vers Amazon Bedrock AgentCore : cadrage | Accepté (remplace en partie ADR-0024 ; précise ADR-0055) | Migration AgentCore (P8.0) |
 | [ADR-0071](0071-couche-absente-distinguee-d-une-erreur.md) | Une couche absente n'est pas une erreur | Accepté (précise ADR-0057, ADR-0068, ADR-0069) | Production (P7) |
 | [ADR-0072](0072-lambda-d-outils-hors-de-l-agent.md) | Une Lambda d'outils hors de l'agent, en zip, sans LangChain | Accepté (précise ADR-0070 ; corrige en partie REL-F1) | Migration AgentCore (P8.1) |
-| [ADR-0073](0073-interrupteur-du-deploiement-en-dev.md) | Un interrupteur pour le déploiement en dev (`DEV_DEPLOY_ENABLED`) | Accepté (précise ADR-0058, ADR-0068) | Migration AgentCore (P8.1) |
+| [ADR-0073](0073-interrupteur-du-deploiement-en-dev.md) | Un interrupteur pour le déploiement en dev (`DEV_DEPLOY_ENABLED`) | Accepté (précise ADR-0058, ADR-0068), précisé par ADR-0098 | Migration AgentCore (P8.1) |
 | [ADR-0074](0074-gateway-agentcore-mcp-devant-les-outils.md) | Une Gateway AgentCore (MCP, SigV4) devant la Lambda d'outils | Accepté (précise ADR-0070, ADR-0072) | Migration AgentCore (P8.2) |
 | [ADR-0075](0075-entree-de-la-gateway-reservee-au-runtime.md) | L'entrée de la Gateway réservée au Runtime (politique de ressource) | Accepté (précise ADR-0070, ADR-0074) | Migration AgentCore (P8.3) |
 | [ADR-0076](0076-politiques-cedar-des-appels-d-outils.md) | Des politiques Cedar pour chaque appel d'outil (AgentCore Policy) | Accepté (précise ADR-0070, ADR-0074, ADR-0075) | Migration AgentCore (P8.4) |
@@ -87,7 +87,7 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0079](0079-contrat-http-du-runtime.md) | Le contrat HTTP du Runtime : le SDK bedrock-agentcore, un cœur commun avec la Lambda | Accepté (précise ADR-0070, ADR-0064, ADR-0078) | Migration AgentCore (P8.5b) |
 | [ADR-0080](0080-l-agent-sur-agentcore-runtime.md) | L'agent sur AgentCore Runtime : dépôt, rôle, Runtime et endpoint « live » | Accepté (précise ADR-0070, ADR-0075, ADR-0076, ADR-0079) | Migration AgentCore (P8.5c) |
 | [ADR-0081](0081-enveloppe-des-reponses-du-runtime.md) | Le Runtime répond toujours 200 : le vrai code dans une enveloppe | Accepté (remplace en partie ADR-0079) | Migration AgentCore (P8.6a) |
-| [ADR-0082](0082-le-bff-devant-le-runtime.md) | Le BFF devant le Runtime : une Lambda mince, seul appelant accepté | Accepté (précise ADR-0070, ADR-0064, ADR-0081) | Migration AgentCore (P8.6b) |
+| [ADR-0082](0082-le-bff-devant-le-runtime.md) | Le BFF devant le Runtime : une Lambda mince, seul appelant accepté | Accepté (précise ADR-0070, ADR-0064, ADR-0081), précisé par ADR-0098 | Migration AgentCore (P8.6b) |
 | [ADR-0083](0083-la-facade-publique-sur-agentcore.md) | La façade publique sur AgentCore : /api/* sert le BFF | Accepté (précise ADR-0082, ADR-0049, ADR-0051) | Migration AgentCore (P8.6c) |
 | [ADR-0084](0084-memoire-courte-de-la-conversation.md) | La mémoire courte de la conversation : AgentCore Memory, une heure relue, 7 jours au plus | Accepté (précise ADR-0070, ADR-0083) | Migration AgentCore (P8.7) |
 | [ADR-0085](0085-agentcore-observability.md) | AgentCore Observability : traces ADOT, Transaction Search, contenu masqué en prod | Accepté (précise ADR-0070, ADR-0080, ADR-0082, ADR-0083, ADR-0061) | Migration AgentCore (P8.8) |
@@ -103,3 +103,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0095](0095-alarmes-agentcore.md) | Alarmes AgentCore : Runtime, Gateway, mémoire, Cedar | Accepté (précise ADR-0053, ADR-0085) | Reconstruction (C1c) |
 | [ADR-0096](0096-filtre-d-attaques-de-prompt-et-jeu-adversarial.md) | Filtre d'attaques de prompt (Bedrock Guardrails STANDARD, en détection), jeu adversarial et red team promptfoo | Accepté (précise ADR-0026, ADR-0082, ADR-0087, ADR-0093) | Reconstruction (C2) |
 | [ADR-0097](0097-harness-des-agents-de-code.md) | Harness des agents de code : CLAUDE.md, garde-fou des commandes irréversibles, lint ruff, mesure de la recherche | Accepté (précise ADR-0040, ADR-0057, ADR-0068, ADR-0069) | Reconstruction |
+| [ADR-0098](0098-ci-dev-agentcore-evaluation-du-candidat-avant-bascule.md) | CI dev sur AgentCore : évaluer la version candidate (endpoint DEFAULT) avant de basculer `live` | Accepté (précise ADR-0058, ADR-0065, ADR-0073, ADR-0082) | Reconstruction (C3) |

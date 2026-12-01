@@ -14,9 +14,11 @@ Usage :
     uv run python evaluate.py app          # paquet de production rag_app (variables RAG_*)
     AWS_PROFILE=rag-dev uv run python evaluate.py deployed          # le service DÉPLOYÉ, par le BFF (appels signés)
     AWS_PROFILE=rag-dev uv run python evaluate.py deployed --gate   # garde-fou : code de sortie 1 sous les seuils (P6.3)
+    RAG_EVAL_QUALIFIER=DEFAULT … evaluate.py deployed --gate       # la version candidate, sans BFF (CI, C3)
 """
 
 import json
+import os
 import re
 import sys
 import time
@@ -224,7 +226,9 @@ if __name__ == "__main__":
     elif arg == "app":
         evaluate(PIPELINES[arg](), "paquet rag_app (agent à outils)")
     elif arg == "deployed":
-        scores = evaluate(PIPELINES[arg](), "service déployé (BFF, appels signés)")
+        qualifier = os.environ.get("RAG_EVAL_QUALIFIER")  # version candidate, sans BFF (CI, C3, ADR-0098)
+        label = f"Runtime, endpoint {qualifier} (candidat)" if qualifier else "service déployé (BFF, appels signés)"
+        scores = evaluate(PIPELINES[arg](), label)
         if "--gate" in sys.argv and not gate(scores):
             sys.exit(1)  # la CI s'arrête : une régression de qualité ne passe pas
     elif arg == "v1-articles":

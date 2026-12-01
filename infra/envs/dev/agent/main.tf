@@ -12,4 +12,6 @@ module "layer" {
 
   endpoint_version = var.endpoint_version
   trace_content    = var.trace_content
+
+  candidate_invoker_role_names = var.candidate_invoker_role_names
 }

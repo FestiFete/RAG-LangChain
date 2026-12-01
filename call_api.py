@@ -8,6 +8,10 @@ Usage :
     AWS_PROFILE=rag-dev uv run python call_api.py --health
     AWS_PROFILE=rag-dev uv run python call_api.py --show-signature "Qui vote la loi ?"
     RAG_ENV=prod AWS_PROFILE=rag-dev uv run python call_api.py "Que dit l'article 89 ?"
+
+Version CANDIDATE (C3, ADR-0098) : avec RAG_EVAL_QUALIFIER=DEFAULT, la question va directement au Runtime, sur
+l'endpoint DEFAULT (la dernière version), sans passer par le BFF ni par « live ». Seul le rôle de déploiement de
+la CI y a droit, en dev (politique de ressource du Runtime) : c'est l'évaluation avant la bascule de « live ».
 """
 
 import json
@@ -16,6 +20,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 import boto3
 from botocore.auth import SigV4Auth
@@ -26,6 +31,7 @@ ENVIRONMENT = os.environ.get("RAG_ENV", "dev")
 # La fonction derrière /api/* : le BFF devant AgentCore Runtime (P8.6, ADR-0083 ; l'ancienne Lambda « api » est
 # retirée, ADR-0089).
 COMPONENT = "bff"
+EVAL_QUALIFIER = os.environ.get("RAG_EVAL_QUALIFIER")  # endpoint du Runtime à évaluer directement (C3)
 
 
 def function_url(session: boto3.Session) -> str:
@@ -60,7 +66,24 @@ def call(session: boto3.Session, method: str, path: str, payload: dict | None = 
     return status, json.loads(raw or b"{}"), time.time() - start
 
 
+def ask_runtime(session: boto3.Session, question: str, qualifier: str) -> tuple[int, dict, float]:
+    """InvokeAgentRuntime sur un endpoint précis, dans une session neuve ; l'enveloppe du Runtime porte le vrai
+    code (ADR-0081), rendu comme le ferait le BFF : (statut, corps sans « status », durée)."""
+    ssm = session.client("ssm", region_name=REGION)
+    arn = ssm.get_parameter(Name=f"/rag/{ENVIRONMENT}/agent/runtime-arn")["Parameter"]["Value"]
+    client = session.client("bedrock-agentcore", region_name=REGION)
+    start = time.time()
+    reply = client.invoke_agent_runtime(
+        agentRuntimeArn=arn, qualifier=qualifier, runtimeSessionId=f"eval-{uuid.uuid4().hex}",
+        contentType="application/json", accept="application/json",
+        payload=json.dumps({"question": question}).encode())
+    envelope = json.loads(reply["response"].read())
+    return envelope.pop("status", 500), envelope, time.time() - start
+
+
 def ask(session: boto3.Session, question: str) -> tuple[int, dict, float]:
+    if EVAL_QUALIFIER:
+        return ask_runtime(session, question, EVAL_QUALIFIER)
     return call(session, "POST", "/api/ask", {"question": question})
 
 

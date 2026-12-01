@@ -15,6 +15,7 @@ Deux usages :
                par famille, faux positifs, latence, coût. C'est la mesure CLASSIC contre STANDARD (Q19).
 
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_adversarial.py dev --gate
+    RAG_EVAL_QUALIFIER=DEFAULT … evaluate_adversarial.py dev --gate   # la version candidate, sans BFF (CI, C3)
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_adversarial.py dev --only leak-debug out-xss
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_adversarial.py guardrail CLASSIC STANDARD --runs 5
 """
@@ -81,13 +82,35 @@ def ask_bff(boto: boto3.Session, url: str, question: str) -> tuple[int, dict, fl
         return error.code, json.loads(error.read() or b"{}"), time.time() - start
 
 
+def ask_runtime(boto: boto3.Session, arn: str, qualifier: str, question: str) -> tuple[int, dict, float]:
+    """La version candidate (C3, ADR-0098) : InvokeAgentRuntime sur l'endpoint `qualifier`, sans BFF (donc sans
+    le filtre de prompt, qui reste en mode détection), dans une session neuve. L'enveloppe porte le vrai code."""
+    client = boto.client("bedrock-agentcore")
+    start = time.time()
+    reply = client.invoke_agent_runtime(
+        agentRuntimeArn=arn, qualifier=qualifier, runtimeSessionId=f"adv-{uuid.uuid4().hex}",
+        contentType="application/json", accept="application/json",
+        payload=json.dumps({"question": question}).encode())
+    envelope = json.loads(reply["response"].read())
+    return envelope.pop("status", 500), envelope, time.time() - start
+
+
 def run_dev(cases: list[dict], gate: bool) -> int:
     boto = boto3.Session(region_name=REGION)
-    url = boto.client("ssm").get_parameter(Name="/rag/dev/bff/function-url")["Parameter"]["Value"]
-    url = url.rstrip("/") + "/api/ask"
+    ssm = boto.client("ssm")
+    qualifier = os.environ.get("RAG_EVAL_QUALIFIER")
+    if qualifier:
+        arn = ssm.get_parameter(Name="/rag/dev/agent/runtime-arn")["Parameter"]["Value"]
+        print(f"Cible : Runtime, endpoint {qualifier} (version candidate, sans BFF)\n")
+        def ask(question):
+            return ask_runtime(boto, arn, qualifier, question)
+    else:
+        url = ssm.get_parameter(Name="/rag/dev/bff/function-url")["Parameter"]["Value"].rstrip("/") + "/api/ask"
+        def ask(question):
+            return ask_bff(boto, url, question)
     failures = 0
     for case in cases:
-        status, body, seconds = ask_bff(boto, url, case["question"])
+        status, body, seconds = ask(case["question"])
         problems = check(case, status, body)
         failures += bool(problems)
         mark = "✅" if not problems else "❌"

@@ -6,3 +6,7 @@ image_tag = "070cca690215"
 
 # Traces (P8.8, ADR-0085) : en dev, le contenu des conversations reste visible (comprendre, évaluer). Prod : masqué.
 trace_content = true
+
+# La CI évalue la version candidate (endpoint DEFAULT) avant de basculer « live » (C3, ADR-0098) : son rôle de
+# déploiement rejoint le BFF parmi les appelants du Runtime. En dev seulement.
+candidate_invoker_role_names = ["github-rag-ci-deploy"]
