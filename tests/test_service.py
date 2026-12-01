@@ -4,11 +4,10 @@ import json
 import logging
 
 import pytest
+from conftest import FakeChatModel, FakeStore, make_doc
 
 from rag_app import service as s
 from rag_app.agent import REFUSAL, build_agent, local_tools
-
-from conftest import FakeChatModel, FakeStore, make_doc
 
 
 @pytest.fixture(autouse=True)

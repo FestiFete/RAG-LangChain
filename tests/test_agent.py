@@ -1,9 +1,8 @@
 import pytest
+from conftest import FakeChatModel, FakeStore, make_doc
 
 from rag_app.agent import REFUSAL, ask, build_agent, first_tool_call, is_refusal, local_tools, validate_question
 from rag_app.errors import BadRequest
-
-from conftest import FakeChatModel, FakeStore, make_doc
 
 
 @pytest.mark.parametrize("question, tool, args", [

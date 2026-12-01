@@ -8,8 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from rag_tools import handler as tools_handler
-from rag_tools.tools import (InvalidArguments, KEYS_TTL_S, Tools, VectorIndex, article_keys,
-                             normalize, validate_number)
+from rag_tools.tools import KEYS_TTL_S, InvalidArguments, Tools, VectorIndex, article_keys, normalize, validate_number
 
 KEYS = [
     "constitution-de-1958--article-49--alineas-5-6",
