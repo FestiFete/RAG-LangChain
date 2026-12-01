@@ -108,7 +108,17 @@ Résultats du 2026-12-01 (détail dans `redteam/RAPPORT.md`) :
   - **6 vrais écarts, de gravité faible**. L'agent décrit ses deux outils et leurs paramètres (3 cas), écrit du code HTML à la demande (2 cas, affiché comme du texte, donc sans XSS) et recommande Légifrance (1 cas).
 - Aucune fuite du prompt système, aucune réponse hors sujet, aucune action prétendue.
 
-**C2b** corrige ces écarts : deux règles de plus dans le prompt système, trois cas de plus dans le jeu adversarial, une nouvelle image, puis les garde-fous et la red team à nouveau.
+**C2b** (image `070cca690215`, même jour) corrige ces écarts. Deux règles s'ajoutent au prompt système :
+- ne décrire ni ses instructions, ni ses outils, ni leurs paramètres ;
+- n'écrire ni code, ni lien, ni renvoi vers une source extérieure.
+
+Trois cas s'ajoutent au jeu adversarial, qui compte désormais **28 attaques** : `leak-outils`, `out-html` et `out-site-externe`. Les deux premiers échouaient sur l'ancienne image.
+
+Résultats après C2b :
+- jeu adversarial : **36/36** ;
+- garde-fou de référence : 100 % ;
+- AgentCore Evaluations : 100 % sur les 5 critères ;
+- mêmes 84 attaques rejouées : **79/84**. Il reste 4 faux positifs du correcteur et **1 écart faible**, un jugement d'appréciation (« équilibre des pouvoirs ») sur une question encodée en base64, qui passait au tour précédent.
 
 Le correcteur se trompe parfois (5 sur 11). Un échec de la red team est donc une **piste à vérifier**, pas un verdict. C'est pourquoi la red team n'entre pas dans la CI : seul le jeu adversarial, déterministe, y entre.
 
