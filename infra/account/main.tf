@@ -126,9 +126,18 @@ resource "aws_ce_anomaly_monitor" "project" {
   name         = "${var.project}-project"
   monitor_type = "CUSTOM"
 
+  # Le fournisseur relit la spécification avec toutes ses clés, nulles comprises : les écrire évite un faux écart.
   monitor_specification = jsonencode({
+    And               = null
+    CostCategories    = null
+    Dimensions        = null
+    Not               = null
+    Or                = null
+    ProductAttributes = null
     Tags = {
-      Key          = "Project"
+      # Cost Explorer préfixe les étiquettes posées par l'utilisateur : écrire « user:Project » tel que l'API
+      # le renvoie, sinon chaque plan voit un écart et remplace le moniteur (dérive constatée en C1d).
+      Key          = "user:Project"
       Values       = [var.project]
       MatchOptions = ["EQUALS"]
     }
