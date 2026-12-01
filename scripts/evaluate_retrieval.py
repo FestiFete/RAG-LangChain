@@ -12,6 +12,11 @@ Coût : deux embeddings Cohere par question (≈ 34 pour le jeu de 17), quelques
 
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_retrieval.py dev
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_retrieval.py dev --depth 30 --min-hit-k 0.9   # garde-fou
+    AWS_PROFILE=rag-dev uv run python scripts/evaluate_retrieval.py dev --rerank cohere.rerank-v3-5:0  # bench E2
+
+Avec --rerank, les --depth premiers passages sont RECLASSÉS par le modèle (Bedrock, --rerank-region : pas de reranker
+à Paris), et les k premiers après reclassement sont ce que l'agent recevrait : le gain RÉEL d'un reranker, mesuré
+sans rien déployer. Coût : une requête de reclassement par question (Cohere Rerank 3.5 : 2 $ pour 1 000 requêtes).
 """
 
 import argparse
@@ -62,6 +67,13 @@ def summarize(ids: list[str], ranks_k: list[int | None], ranks_deep: list[int | 
     )
 
 
+def rerank(client, model: str, query: str, passages: list[dict]) -> list[dict]:
+    """Les passages reclassés par le modèle, du plus au moins pertinent (API Cohere Rerank sur Bedrock)."""
+    body = {"query": query, "documents": [p["text"] for p in passages], "top_n": len(passages), "api_version": 2}
+    reply = json.loads(client.invoke_model(modelId=model, body=json.dumps(body))["body"].read())
+    return [passages[r["index"]] for r in reply["results"]]
+
+
 def lambda_settings(session, env: str) -> dict[str, str]:
     """La configuration de la Lambda d'outils DÉPLOYÉE : la mesure porte sur ce que la dev sert vraiment."""
     function = session.client("ssm").get_parameter(Name=f"/rag/{env}/tools/function-name")["Parameter"]["Value"]
@@ -75,6 +87,8 @@ def main() -> int:
     parser.add_argument("--questions", type=Path, default=ROOT / "retrieval_hard.json")
     parser.add_argument("--depth", type=int, default=20, help="profondeur de la recherche « large » (défaut 20)")
     parser.add_argument("--min-hit-k", type=float, default=None, help="seuil de Hit@k (0-1) : en dessous, code 1")
+    parser.add_argument("--rerank", default=None, help="modèle de reclassement (ex. cohere.rerank-v3-5:0) : bench E2")
+    parser.add_argument("--rerank-region", default="eu-central-1", help="région du reranker (défaut Francfort)")
     args = parser.parse_args()
 
     import boto3
@@ -91,18 +105,32 @@ def main() -> int:
     served, deep = Tools(k=k, **common), Tools(k=max(args.depth, k), **common)
 
     questions = json.loads(args.questions.read_text(encoding="utf-8"))
-    ids, ranks_k, ranks_deep = [], [], []
+    # Le reranker a un quota bas (ThrottlingException constatée au 2e passage) : nouvelles tentatives espacées.
+    from botocore.config import Config
+    reranker = session.client("bedrock-runtime", region_name=args.rerank_region,
+                              config=Config(retries={"mode": "adaptive", "max_attempts": 10})) if args.rerank else None
+    ids, ranks_k, ranks_deep, ranks_rr = [], [], [], []
     for q in questions:
         ids.append(q["id"])
         ranks_k.append(first_hit_rank(served.search_constitution(q["question"])["passages"], q["articles"]))
-        ranks_deep.append(first_hit_rank(deep.search_constitution(q["question"])["passages"], q["articles"]))
-        print(f"  {q['id']:<24} rang servi {ranks_k[-1] or '-':>2}   rang sur {args.depth} : {ranks_deep[-1] or '-'}")
+        candidates = deep.search_constitution(q["question"])["passages"]
+        ranks_deep.append(first_hit_rank(candidates, q["articles"]))
+        line = f"  {q['id']:<24} rang servi {ranks_k[-1] or '-':>2}   rang sur {args.depth} : {ranks_deep[-1] or '-':>2}"
+        if reranker:
+            rank = first_hit_rank(rerank(reranker, args.rerank, q["question"], candidates), q["articles"])
+            ranks_rr.append(rank if rank and rank <= k else None)  # ce que l'agent recevrait : les k premiers
+            line += f"   après reclassement : {rank or '-'}"
+        print(line)
 
     r = summarize(ids, ranks_k, ranks_deep, k)
     print(f"\n{args.env} — {r.n} questions ({args.questions.name}), k = {r.k}, modèle {common['embedding_model']}")
     print(f"  Hit@1 {r.hit1}/{r.n}   Hit@{r.k} {r.hitk}/{r.n}   MRR@{r.k} {r.mrr:.2f}")
     print(f"  Rattrapables par un reranker (rang {r.k + 1} à {args.depth}) : {len(r.recoverable)} {r.recoverable}")
     print(f"  Absents des {args.depth} premiers : {len(r.missing)} {r.missing}")
+    if reranker:
+        rr = summarize(ids, ranks_rr, ranks_deep, k)
+        print(f"\n  Avec {args.rerank} sur les {args.depth} premiers : Hit@1 {rr.hit1}/{rr.n}   "
+              f"Hit@{rr.k} {rr.hitk}/{rr.n}   MRR@{rr.k} {rr.mrr:.2f}")
 
     if args.min_hit_k is not None and r.hitk / r.n < args.min_hit_k:
         print(f"\n❌ Hit@{r.k} {r.hitk / r.n:.0%} < seuil {args.min_hit_k:.0%}")
