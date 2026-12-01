@@ -87,10 +87,44 @@ function renderSources(sources) {
 
 const ERRORS = {
   403: "Accès refusé. Si vous avez envoyé beaucoup de questions, patientez quelques minutes.",
-  429: "Trop de questions en peu de temps : patientez quelques minutes.",
+  429: "Beaucoup de questions en ce moment : réessayez dans une minute.",
   500: "Le service a rencontré une erreur. Réessayez plus tard.",
   503: "Le service est momentanément indisponible. Réessayez plus tard.",
 };
+
+// 429 : Lambda a refusé faute d'exécution libre (ReservedFunctionConcurrentInvocationLimitExceeded, constaté) ; la
+// fonction n'a PAS tourné, donc réessayer ne pose pas la question deux fois (ni ne la paie deux fois). Le WAF, lui,
+// bloque en 403 : ce n'est pas le même cas, et on n'y réessaie pas. Attentes croissantes, puis le message ERRORS[429].
+const BUSY_RETRIES_MS = [3_000, 6_000, 10_000];
+
+class BusyError extends Error {}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Compte à rebours dans la ligne d'état, puis retour au message précédent.
+async function waitBeforeRetry(ms) {
+  const previous = statusLine.textContent;
+  for (let left = Math.ceil(ms / 1000); left > 0; left--) {
+    statusLine.textContent = `Beaucoup de questions en ce moment : nouvel essai dans ${left} s…`;
+    await sleep(1000);
+  }
+  statusLine.textContent = previous;
+}
+
+async function askWithRetry(question) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await ask(question);
+    } catch (error) {
+      if (!(error instanceof BusyError) || attempt >= BUSY_RETRIES_MS.length) {
+        throw error;
+      }
+      await waitBeforeRetry(BUSY_RETRIES_MS[attempt]);
+    }
+  }
+}
 
 function showError(message) {
   errorBox.textContent = message;
@@ -146,6 +180,9 @@ async function ask(question) {
     payload = await response.json();
   } catch {
     // corps non JSON (page d'erreur du WAF ou de CloudFront) : on garde le statut
+  }
+  if (response.status === 429) {
+    throw new BusyError(ERRORS[429]);
   }
   if (!response.ok) {
     // 400 : message explicite de l'API (question vide, trop longue…) ; sinon, message générique
@@ -222,7 +259,7 @@ form.addEventListener("submit", async (event) => {
   statusLine.hidden = false;
   result.hidden = true;
   try {
-    const data = await ask(question);
+    const data = await askWithRetry(question);
     markWarm();
     renderAnswer(answerBox, data.answer);
     renderSources(data.sources || []);
