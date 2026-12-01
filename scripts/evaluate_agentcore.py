@@ -135,6 +135,30 @@ def wait_for_spans(logs, group: str, stream: str | None, session: str, since_ms:
     return spans
 
 
+def traced_session(case: "Case", ask, wait) -> list[dict]:
+    """Les spans complets de la session, en reposant la question UNE fois si ses traces ne sont jamais arrivées.
+
+    Le BFF est tracé par Lambda (mode actif), qui échantillonne lui-même (1 requête par seconde, puis 5 %) et dont
+    le taux ne se règle pas ; l'agent suit sa décision. Une question posée dans la même seconde qu'une autre (un
+    visiteur de la dev) peut donc ne laisser AUCUN span : constaté au deuxième deploy-prod du 2026-12-01. Une
+    nouvelle session, quelques secondes plus tard, est échantillonnée. La réponse jugée est alors la sienne.
+    """
+    spans = wait(case.session_id)
+    if is_complete(spans):
+        return spans
+    print(f"   {case.item['id']} : traces incomplètes ({len(spans)} spans), question reposée une fois", flush=True)
+    session = session_id(case.item)
+    status, body = ask(case.item["question"], session)
+    if status != 200:
+        return spans
+    retried = wait(session)
+    if is_complete(retried):
+        case.session_id, case.status = session, status
+        case.answer = body.get("answer") or body.get("error", "")
+        return retried
+    return spans
+
+
 # --- Juger ---------------------------------------------------------------------------------------------------
 def evaluations(item: dict, session: str, trace_id: str) -> list[tuple[str, dict | None]]:
     """Les évaluateurs d'une question, avec leur vérité terrain. Un refus attendu n'a pas de sources à respecter :
@@ -255,7 +279,7 @@ def main(argv: list[str]) -> int:
     for case in cases:
         if case.status != 200:  # une session en erreur n'est pas jugeable (SpanStatusErrorException, constaté)
             continue
-        spans = wait_for_spans(logs, group, stream, case.session_id, since_ms)
+        spans = traced_session(case, ask, lambda session: wait_for_spans(logs, group, stream, session, since_ms))
         if not is_complete(spans):
             case.scores["traces"] = f"incomplètes ({len(spans)} spans)"
             case.explanations["traces"] = "un lot de traces manque : session non jugée"
