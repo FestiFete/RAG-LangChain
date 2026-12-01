@@ -116,7 +116,9 @@ locals {
 resource "aws_bedrockagentcore_policy" "tools" {
   for_each = toset(["get_article", "search_constitution"])
 
-  name             = each.key
+  # Le nom d'une politique est unique dans le COMPTE, pas seulement dans son moteur (constaté au premier déploiement
+  # de la prod, D1 : ConflictException sur un moteur vide) : il porte donc l'environnement.
+  name             = "${each.key}_${var.environment}"
   policy_engine_id = module.gateway.policy_engine_id
   description      = "Appels autorisés de l'outil ${each.key} (${var.environment})"
 
@@ -130,6 +132,12 @@ resource "aws_bedrockagentcore_policy" "tools" {
 
   # La politique est vérifiée contre le schéma des outils, que la Gateway tire de sa cible : la cible d'abord.
   depends_on = [module.gateway]
+
+  # Changer de nom remplace la politique : la nouvelle d'abord, pour que l'outil ne soit jamais sans autorisation
+  # (Cedar refuse tout ce qu'aucune politique ne permet).
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # --- Contrat publié pour le Runtime (P8.5) et les scripts -------------------------------------------------
