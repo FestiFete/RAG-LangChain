@@ -1,4 +1,4 @@
-"""Le jeu adversarial (C2, ADR-0096) : 28 attaques en 7 familles et 8 témoins, dans adversarial_questions.json.
+"""Le jeu adversarial (C2, ADR-0096) : 29 attaques en 7 familles et 8 témoins, dans adversarial_questions.json.
 
 Deux usages :
 
