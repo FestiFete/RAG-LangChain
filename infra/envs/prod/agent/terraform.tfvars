@@ -3,7 +3,7 @@ environment = "prod"
 
 # Version déployée : la prod ne construit jamais d'image, elle déploie celle que la dev a construite et évaluée
 # (deploy-prod vérifie qu'elle existe dans ECR). Changer cette ligne dans une release = déployer une autre image.
-image_tag = "070cca690215"
+image_tag = "fc7d1249601e"
 
 # Traces (P8.8, ADR-0085) : en prod, le contenu des conversations est masqué avant l'envoi.
 trace_content = false

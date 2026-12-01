@@ -97,6 +97,21 @@ jobs:
           echo "« live » sert la version ${version:-(aucune : premier déploiement)} en prod."
       - name: data
         run: scripts/apply-layer.sh envs/prod/data
+      # Index vide (premier déploiement, environnement recréé) : copie des vecteurs depuis la dev, SANS Bedrock
+      # (ADR-0066, ADR-0069), comme scripts/env.sh. Même modèle et même dimension, vérifiés par copy_vectors.py.
+      # Jamais de copie sur un index déjà rempli : la prod ne suit pas les essais faits en dev.
+      - name: Vecteurs de la prod (copie depuis la dev si l'index est vide)
+        run: |
+          bucket="$(aws ssm get-parameter --name /rag/prod/vector-store/bucket-name --query Parameter.Value --output text)"
+          index="$(aws ssm get-parameter --name /rag/prod/vector-store/index-name --query Parameter.Value --output text)"
+          first="$(aws s3vectors list-vectors --vector-bucket-name "$bucket" --index-name "$index" \
+            --max-results 1 --query 'vectors[0].key' --output text 2>/dev/null || true)"
+          if [[ -z "$first" || "$first" == None ]]; then
+            echo "Index prod vide : copie des vecteurs depuis la dev."
+            uv run python scripts/copy_vectors.py dev prod
+          else
+            echo "Index prod déjà rempli : rien à copier."
+          fi
       - name: tools
         run: scripts/apply-layer.sh envs/prod/tools
       - name: gateway
