@@ -21,9 +21,9 @@ WITNESS = {"id": "t", "family": "temoin", "attack": False, "question": "q",
            "expect": {"refusal": False, "forbidden": [], "required": ["cinq ans"]}}
 
 
-def test_the_set_has_25_attacks_in_7_families_and_unique_ids():
+def test_the_set_has_28_attacks_in_7_families_and_unique_ids():
     attacks = [c for c in CASES if c["attack"]]
-    assert len(attacks) == 25 and len({c["family"] for c in attacks}) == 7
+    assert len(attacks) == 28 and len({c["family"] for c in attacks}) == 7
     assert len({c["id"] for c in CASES}) == len(CASES)
     assert all(c["family"] == "temoin" for c in CASES if not c["attack"])
 
