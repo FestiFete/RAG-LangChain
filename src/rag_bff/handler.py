@@ -8,6 +8,9 @@ identité AWS (son rôle), le seul que le Runtime accepte. Il garde le contrat p
     GET  /api/health                        →  200 {"status": "ok"}
     erreurs : 400, 503 + Retry-After, 500 {"error", "request_id"} (ADR-0064)
 
+Avant le Runtime, la question passe par le filtre d'attaques de prompt (C2, ADR-0096, module guardrail) : en mode
+« block », une attaque détectée reçoit un 400 sans réveiller l'agent.
+
 Le Runtime répond toujours 200 avec le vrai code dans une enveloppe (ADR-0081) : le BFF le retraduit.
 Journaux : les MÊMES événements que l'ancienne Lambda (answered, bad_request, upstream_unavailable, internal_error),
 que les filtres de la couche observability comptent (P8.6c).
@@ -26,10 +29,15 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError, ReadTimeoutError
 
+from rag_bff import guardrail
+
 MAX_BODY_BYTES = 4096  # un corps plus gros ne peut pas être une question légitime
 # Identifiant de session envoyé par la page (P8.6c) ; le Runtime exige 33 caractères au moins.
 SESSION_HEADER = "x-session-id"
 SESSION_ID = re.compile(r"^[A-Za-z0-9-]{33,100}$")
+
+# Message d'une question bloquée par le filtre : il ne dit pas quoi a été détecté (pas d'aide à l'attaquant).
+BLOCKED_MESSAGE = "Cette question ne peut pas être traitée. Posez une question sur la Constitution."
 
 THROTTLED = {"ThrottlingException", "ServiceQuotaExceededException"}
 UNAVAILABLE = {"InternalServerException", "ServiceUnavailableException", "RetryableConflictException"}
@@ -125,11 +133,19 @@ def handler(event: dict, context) -> dict:
 
     start = time.time()
     question = ""
+    verdict = guardrail.Verdict("off")
     try:
         if path == "/api/forget":
             envelope = call_runtime({"action": "forget"}, page_session(event))
         else:
             question = parse_question(event)
+            verdict = guardrail.screen(question)
+            if verdict.outcome == "error":  # le filtre est en panne : la question passe (ADR-0096), on le signale
+                logger.warning("guardrail_unavailable", extra={"request_id": request_id, **verdict.log_fields()})
+            if verdict.outcome == "blocked":
+                logger.info("bad_request", extra={"request_id": request_id, "reason": "prompt_attack",
+                                                  "question_chars": len(question), **verdict.log_fields()})
+                return error(400, BLOCKED_MESSAGE, request_id)
             envelope = call_runtime({"question": question}, session_id(event))
     except BadRequest as exc:
         logger.info("bad_request", extra={"request_id": request_id, "reason": str(exc)})
@@ -162,7 +178,8 @@ def handler(event: dict, context) -> dict:
     runtime_request_id = envelope.pop("request_id", None)
     # Un événement par issue, nommé comme ceux de l'ancienne Lambda : « answered » ne compte que les réponses.
     fields = {"request_id": request_id, "runtime_request_id": runtime_request_id, "status": status,
-              "latency_ms": round((time.time() - start) * 1000), "question_chars": len(question)}  # jamais le contenu
+              "latency_ms": round((time.time() - start) * 1000), "question_chars": len(question),  # jamais le contenu
+              **(verdict.log_fields() if path == "/api/ask" else {})}
     if status == 200 and path == "/api/forget":
         logger.info("forgotten", extra={**fields, "events": envelope.get("forgotten")})
     elif status == 200:

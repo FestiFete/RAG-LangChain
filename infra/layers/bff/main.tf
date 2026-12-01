@@ -21,6 +21,23 @@ module "ci" {
   keys      = ["workload-boundary-arn"]
 }
 
+# --- Filtre d'attaques de prompt sur la question (C2, ADR-0096) -------------------------------------------------
+# Un guardrail par niveau demandé : en dev, les deux, pour les comparer sur le jeu adversarial (mesure CLASSIC
+# contre STANDARD) ; le BFF n'en appelle qu'un, celui de guardrail_tier. Un guardrail inutilisé ne coûte rien.
+module "guardrail" {
+  source   = "../../modules/prompt-guardrail"
+  for_each = toset(var.guardrail_tiers)
+
+  name     = "${var.project}-${var.environment}-prompt-attack-${lower(each.key)}"
+  tier     = each.key
+  mode     = var.guardrail_mode
+  strength = var.guardrail_strength
+}
+
+locals {
+  screening = var.guardrail_tier == null ? null : module.guardrail[var.guardrail_tier]
+}
+
 module "bff" {
   source = "../../modules/bff"
 
@@ -32,6 +49,13 @@ module "bff" {
   reserved_concurrency = var.reserved_concurrency
 
   permissions_boundary_arn = module.ci.values["workload-boundary-arn"]
+
+  guardrail = local.screening == null ? null : {
+    id            = local.screening.id
+    version       = local.screening.version
+    mode          = local.screening.mode
+    resource_arns = local.screening.apply_resource_arns
+  }
 }
 
 # --- Contrat publié pour la couche edge (P8.6c) : les mêmes clés que l'ancienne Lambda (« api ») -------------

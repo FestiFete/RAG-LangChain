@@ -21,6 +21,7 @@ No providers.
 | <a name="module_bff"></a> [bff](#module\_bff) | ../../modules/bff | n/a |
 | <a name="module_ci"></a> [ci](#module\_ci) | ../../modules/contract-read | n/a |
 | <a name="module_contract"></a> [contract](#module\_contract) | ../../modules/contract-publish | n/a |
+| <a name="module_guardrail"></a> [guardrail](#module\_guardrail) | ../../modules/prompt-guardrail | n/a |
 
 ## Resources
 
@@ -31,6 +32,10 @@ No resources.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). | `string` | n/a | yes |
+| <a name="input_guardrail_mode"></a> [guardrail\_mode](#input\_guardrail\_mode) | detect : signaler sans bloquer (mesure des faux positifs) ; block : refuser la question (400). | `string` | `"detect"` | no |
+| <a name="input_guardrail_strength"></a> [guardrail\_strength](#input\_guardrail\_strength) | Sensibilité du filtre : LOW, MEDIUM ou HIGH. | `string` | `"HIGH"` | no |
+| <a name="input_guardrail_tier"></a> [guardrail\_tier](#input\_guardrail\_tier) | Niveau du guardrail que le BFF applique à la question ; null : pas de filtre. | `string` | `null` | no |
+| <a name="input_guardrail_tiers"></a> [guardrail\_tiers](#input\_guardrail\_tiers) | Niveaux de guardrail à créer (CLASSIC, STANDARD) : les deux pour les comparer, un seul ensuite. | `list(string)` | `[]` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
 | <a name="input_reserved_concurrency"></a> [reserved\_concurrency](#input\_reserved\_concurrency) | Exécutions réservées et plafonnées du BFF (questions traitées en même temps) ; null : pas de réservation. | `number` | `null` | no |
 

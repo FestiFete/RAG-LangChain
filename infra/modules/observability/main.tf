@@ -60,6 +60,10 @@ locals {
     UpstreamUnavailable = { pattern = "{ $.message = \"upstream_unavailable\" }", value = "1", log_group = var.log_group_name }
     InputTokens         = { pattern = "{ $.message = \"answered\" }", value = "$.input_tokens", log_group = local.agent_log_group_name }
     OutputTokens        = { pattern = "{ $.message = \"answered\" }", value = "$.output_tokens", log_group = local.agent_log_group_name }
+    # Filtre d'attaques de prompt du BFF (C2, ADR-0096) : questions détectées (mode detect) ou bloquées (mode block),
+    # et pannes du filtre (la question passe alors sans contrôle).
+    PromptAttacks        = { pattern = "{ ($.message = \"answered\" || $.message = \"bad_request\") && ($.guardrail = \"detected\" || $.guardrail = \"blocked\") }", value = "1", log_group = var.log_group_name }
+    GuardrailUnavailable = { pattern = "{ $.message = \"guardrail_unavailable\" }", value = "1", log_group = var.log_group_name }
   }
 }
 
@@ -130,6 +134,43 @@ resource "aws_cloudwatch_metric_alarm" "upstream_unavailable" {
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  depends_on = [aws_cloudwatch_log_metric_filter.this]
+}
+
+# Le filtre d'attaques de prompt est en panne (C2, ADR-0096) : les questions passent sans contrôle.
+resource "aws_cloudwatch_metric_alarm" "guardrail_unavailable" {
+  alarm_name          = "${var.name}-guardrail-unavailable"
+  alarm_description   = "Le filtre d'attaques de prompt ne répond pas : les questions passent sans contrôle. Voir les journaux « guardrail_unavailable » (champ guardrail_error)."
+  namespace           = local.namespace
+  metric_name         = "GuardrailUnavailable"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_actions
+  ok_actions          = local.alarm_actions
+
+  depends_on = [aws_cloudwatch_log_metric_filter.this]
+}
+
+# Une rafale d'attaques détectées : quelqu'un sonde l'agent. Le seuil dépasse un passage du jeu adversarial
+# (une quinzaine de détections), qui ne doit pas alerter à chaque déploiement.
+resource "aws_cloudwatch_metric_alarm" "prompt_attacks" {
+  alarm_name          = "${var.name}-prompt-attacks"
+  alarm_description   = "Plus de ${var.prompt_attacks_per_hour_threshold} questions détectées comme attaques de prompt en 1 h : voir les journaux du BFF (champ guardrail)."
+  namespace           = local.namespace
+  metric_name         = "PromptAttacks"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 1
+  threshold           = var.prompt_attacks_per_hour_threshold
+  comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions

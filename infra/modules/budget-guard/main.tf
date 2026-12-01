@@ -23,6 +23,7 @@ data "aws_iam_policy_document" "deny_bedrock" {
       "bedrock:InvokeModelWithResponseStream",
       "bedrock:Converse",
       "bedrock:ConverseStream",
+      "bedrock:ApplyGuardrail", # le filtre de la question (BFF, C2, ADR-0096) : facturé à chaque appel
     ]
     resources = ["*"]
   }

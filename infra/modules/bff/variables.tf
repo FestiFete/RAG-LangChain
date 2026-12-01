@@ -75,3 +75,19 @@ variable "permissions_boundary_arn" {
   description = "Limite de permissions du rôle (ADR-0060)."
   type        = string
 }
+
+variable "guardrail" {
+  description = "Filtre d'attaques de prompt appliqué à la question (C2, ADR-0096) : identifiant, version publiée, mode (detect ou block) et ressources de bedrock:ApplyGuardrail ; null : pas de filtre."
+  type = object({
+    id            = string
+    version       = string
+    mode          = string
+    resource_arns = list(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.guardrail == null || contains(["detect", "block"], try(var.guardrail.mode, ""))
+    error_message = "mode : detect ou block."
+  }
+}

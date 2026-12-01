@@ -40,6 +40,10 @@ No resources.
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). Fixé dans terraform.tfvars, jamais par défaut : une couche copiée vers un autre environnement doit le déclarer (ADR-0062). | `string` | n/a | yes |
+| <a name="input_guardrail_mode"></a> [guardrail\_mode](#input\_guardrail\_mode) | detect : signaler sans bloquer (mesure des faux positifs) ; block : refuser la question (400). | `string` | `"detect"` | no |
+| <a name="input_guardrail_strength"></a> [guardrail\_strength](#input\_guardrail\_strength) | Sensibilité du filtre : LOW, MEDIUM ou HIGH. | `string` | `"HIGH"` | no |
+| <a name="input_guardrail_tier"></a> [guardrail\_tier](#input\_guardrail\_tier) | Niveau du guardrail que le BFF applique à la question ; null : pas de filtre. | `string` | `null` | no |
+| <a name="input_guardrail_tiers"></a> [guardrail\_tiers](#input\_guardrail\_tiers) | Niveaux de guardrail à créer (CLASSIC, STANDARD) : les deux pour les comparer, un seul ensuite. | `list(string)` | `[]` | no |
 | <a name="input_project"></a> [project](#input\_project) | Nom court du projet. | `string` | `"rag"` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région AWS (ADR-0030). | `string` | `"eu-west-3"` | no |
 | <a name="input_reserved_concurrency"></a> [reserved\_concurrency](#input\_reserved\_concurrency) | Exécutions réservées et plafonnées du BFF (questions traitées en même temps). | `number` | `null` | no |

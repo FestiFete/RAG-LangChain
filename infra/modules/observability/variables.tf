@@ -87,3 +87,9 @@ variable "sessions_per_hour_threshold" {
   type        = number
   default     = 100
 }
+
+variable "prompt_attacks_per_hour_threshold" {
+  description = "Questions détectées comme attaques de prompt en 1 h au-delà desquelles on alerte (au-dessus d'un passage du jeu adversarial)."
+  type        = number
+  default     = 20
+}

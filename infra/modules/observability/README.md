@@ -49,10 +49,12 @@ No modules.
 | [aws_cloudwatch_metric_alarm.cedar_denies](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.daily_cost](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.duration_p95](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.guardrail_unavailable](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.internal_errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.invocations](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.lambda_errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.memory_errors](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.prompt_attacks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.throttles](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_cloudwatch_metric_alarm.upstream_unavailable](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_sns_topic.alerts](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/sns_topic) | resource |
@@ -77,6 +79,7 @@ No modules.
 | <a name="input_name"></a> [name](#input\_name) | Préfixe des noms (sujet SNS, alarmes, tableau de bord, espace de métriques), ex. rag-dev. | `string` | n/a | yes |
 | <a name="input_price_input_per_million_usd"></a> [price\_input\_per\_million\_usd](#input\_price\_input\_per\_million\_usd) | Prix Bedrock du modèle de génération, par million de tokens d'entrée (Haiku 4.5, eu-west-3 : 1,10 $). | `number` | `1.1` | no |
 | <a name="input_price_output_per_million_usd"></a> [price\_output\_per\_million\_usd](#input\_price\_output\_per\_million\_usd) | Prix par million de tokens de sortie (Haiku 4.5, eu-west-3 : 5,50 $). | `number` | `5.5` | no |
+| <a name="input_prompt_attacks_per_hour_threshold"></a> [prompt\_attacks\_per\_hour\_threshold](#input\_prompt\_attacks\_per\_hour\_threshold) | Questions détectées comme attaques de prompt en 1 h au-delà desquelles on alerte (au-dessus d'un passage du jeu adversarial). | `number` | `20` | no |
 | <a name="input_region"></a> [region](#input\_region) | Région de la fonction (les métriques CloudFront et WAF sont en us-east-1). | `string` | n/a | yes |
 | <a name="input_sessions_per_hour_threshold"></a> [sessions\_per\_hour\_threshold](#input\_sessions\_per\_hour\_threshold) | Sessions du Runtime par heure au-delà desquelles la dépense dérive (une microVM par session). | `number` | `100` | no |
 | <a name="input_web_acl_name"></a> [web\_acl\_name](#input\_web\_acl\_name) | Web ACL WAF (tableau de bord). | `string` | n/a | yes |

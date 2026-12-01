@@ -45,6 +45,7 @@ No modules.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_alias_name"></a> [alias\_name](#input\_alias\_name) | Alias servi par la Function URL. | `string` | `"live"` | no |
 | <a name="input_function_name"></a> [function\_name](#input\_function\_name) | Nom de la fonction Lambda (aussi nom du rôle IAM, que le Runtime accepte d'avance, et du groupe de journaux). | `string` | n/a | yes |
+| <a name="input_guardrail"></a> [guardrail](#input\_guardrail) | Filtre d'attaques de prompt appliqué à la question (C2, ADR-0096) : identifiant, version publiée, mode (detect ou block) et ressources de bedrock:ApplyGuardrail ; null : pas de filtre. | <pre>object({<br/>    id            = string<br/>    version       = string<br/>    mode          = string<br/>    resource_arns = list(string)<br/>  })</pre> | `null` | no |
 | <a name="input_log_retention_days"></a> [log\_retention\_days](#input\_log\_retention\_days) | Conservation des journaux, en jours. | `number` | `14` | no |
 | <a name="input_memory_size"></a> [memory\_size](#input\_memory\_size) | Mémoire, en Mo (aussi la part de processeur) : le BFF ne fait qu'un appel réseau. | `number` | `256` | no |
 | <a name="input_package_name"></a> [package\_name](#input\_package\_name) | Nom du paquet Python dans le zip (le gestionnaire est <package\_name>.handler.handler). | `string` | `"rag_bff"` | no |
