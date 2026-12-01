@@ -33,7 +33,8 @@ Contre la dev (identité `AWS_PROFILE=rag-dev`, session SSO) : `scripts/call_bff
    200/400/503/500 (ADR-0081, 0064). Un 4xx/5xx du conteneur deviendrait un 424 sans corps.
 3. **Un saut = une identité = un contrôle** : BFF → Runtime (politique de ressource), Runtime → Gateway (politique
    de ressource + Cedar en ENFORCE), Gateway → Lambda d'outils (ADR-0075, 0076, 0082). Ajouter un appelant touche
-   les trois.
+   les trois. Seule exception : en **dev**, le rôle de déploiement de la CI appelle aussi le Runtime, pour évaluer
+   la version candidate (endpoint DEFAULT) avant de basculer `live` (ADR-0098).
 4. **Terraform possède les ressources** : le code ne crée jamais d'index, de bucket ni de rôle
    (`create_index_if_not_exist=False`).
 5. **Modèles** : Claude Haiku 4.5 et Cohere Embed v4 par profils d'inférence d'application étiquetés

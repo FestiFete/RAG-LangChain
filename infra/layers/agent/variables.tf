@@ -46,3 +46,14 @@ variable "trace_content" {
   type        = bool
   default     = false
 }
+
+variable "candidate_invoker_role_names" {
+  description = "Rôles autorisés, en plus du BFF, à appeler le Runtime pour évaluer la version candidate (endpoint DEFAULT) avant la bascule de « live » : le rôle de déploiement de la CI, en dev seulement (C3, ADR-0098)."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = var.environment == "dev" || length(var.candidate_invoker_role_names) == 0
+    error_message = "Seule la dev accepte un autre appelant que le BFF (ADR-0098) : en prod, le BFF reste le seul."
+  }
+}

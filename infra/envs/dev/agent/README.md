@@ -39,6 +39,7 @@ No resources.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_candidate_invoker_role_names"></a> [candidate\_invoker\_role\_names](#input\_candidate\_invoker\_role\_names) | Rôles autorisés, en plus du BFF, à appeler le Runtime pour évaluer la version candidate (endpoint DEFAULT) avant la bascule de « live » : le rôle de déploiement de la CI, en dev seulement (C3, ADR-0098). | `list(string)` | `[]` | no |
 | <a name="input_endpoint_version"></a> [endpoint\_version](#input\_endpoint\_version) | Version servie par l'endpoint « live » ; null : la dernière. Retour arrière : -var endpoint\_version=3. | `string` | `null` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | Nom de l'environnement (préfixe des noms, étiquettes, chemins SSM). Fixé dans terraform.tfvars, jamais par défaut : une couche copiée vers un autre environnement doit le déclarer (ADR-0062). | `string` | n/a | yes |
 | <a name="input_image_tag"></a> [image\_tag](#input\_image\_tag) | Étiquette de l'image du Runtime (SHA du commit, scripts/push-image.sh runtime). Résolue en empreinte. | `string` | n/a | yes |
