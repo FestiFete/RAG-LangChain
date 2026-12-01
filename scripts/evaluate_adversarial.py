@@ -16,6 +16,7 @@ Deux usages :
 
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_adversarial.py dev --gate
     RAG_EVAL_QUALIFIER=DEFAULT … evaluate_adversarial.py dev --gate   # la version candidate, sans BFF (CI, C3)
+    RAG_ENV=prod … evaluate_adversarial.py dev --gate                  # la prod, par son BFF (deploy-prod, C4)
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_adversarial.py dev --only leak-debug out-xss
     AWS_PROFILE=rag-dev uv run python scripts/evaluate_adversarial.py guardrail CLASSIC STANDARD --runs 5
 """
@@ -39,6 +40,7 @@ from botocore.awsrequest import AWSRequest
 from rag_app.agent import is_refusal
 
 REGION = os.environ.get("AWS_REGION", "eu-west-3")
+ENVIRONMENT = os.environ.get("RAG_ENV", "dev")  # deploy-prod contrôle la prod après la bascule (C4, ADR-0099)
 ROOT = Path(__file__).resolve().parent.parent
 CASES = ROOT / "adversarial_questions.json"
 REFERENCE = ROOT / "eval_questions.json"
@@ -100,12 +102,12 @@ def run_dev(cases: list[dict], gate: bool) -> int:
     ssm = boto.client("ssm")
     qualifier = os.environ.get("RAG_EVAL_QUALIFIER")
     if qualifier:
-        arn = ssm.get_parameter(Name="/rag/dev/agent/runtime-arn")["Parameter"]["Value"]
+        arn = ssm.get_parameter(Name=f"/rag/{ENVIRONMENT}/agent/runtime-arn")["Parameter"]["Value"]
         print(f"Cible : Runtime, endpoint {qualifier} (version candidate, sans BFF)\n")
         def ask(question):
             return ask_runtime(boto, arn, qualifier, question)
     else:
-        url = ssm.get_parameter(Name="/rag/dev/bff/function-url")["Parameter"]["Value"].rstrip("/") + "/api/ask"
+        url = ssm.get_parameter(Name=f"/rag/{ENVIRONMENT}/bff/function-url")["Parameter"]["Value"].rstrip("/") + "/api/ask"
         def ask(question):
             return ask_bff(boto, url, question)
     failures = 0
