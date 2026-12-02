@@ -28,7 +28,7 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0020](0020-recherche-exacte-d-article-par-filtre-de-metadonnee.md) | Recherche exacte d'article par filtre de métadonnée | Accepté | Piste 1 |
 | [ADR-0021](0021-objectif-de-production-demo-publique-budget-inferieur-a-30-p.md) | Objectif de production : démo publique, budget inférieur à 30 € par mois | Accepté | Production |
 | [ADR-0022](0022-amazon-bedrock-pour-la-generation-le-juge-et-les-embeddings.md) | Amazon Bedrock pour la génération, le juge et les embeddings | Accepté | Production |
-| [ADR-0023](0023-amazon-s3-vectors-comme-base-vectorielle.md) | Amazon S3 Vectors comme base vectorielle | Accepté | Production |
+| [ADR-0023](0023-amazon-s3-vectors-comme-base-vectorielle.md) | Amazon S3 Vectors comme base vectorielle | Accepté, précisé par ADR-0101 | Production |
 | [ADR-0024](0024-aws-lambda-image-conteneur-exposee-par-une-function-url-derr.md) | AWS Lambda (image conteneur) exposée par une Function URL derrière CloudFront (OAC) | Accepté | Production |
 | [ADR-0025](0025-interface-page-statique-sur-s3-servie-par-cloudfront.md) | Interface : page statique sur S3, servie par CloudFront | Accepté | Production |
 | [ADR-0026](0026-defense-en-profondeur-contre-les-abus-et-l-emballement-des-c.md) | Défense en profondeur contre les abus et l'emballement des coûts | Accepté | Production |
@@ -42,7 +42,7 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0034](0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md) | Abstraction du fournisseur de modèles (Ollama ou Bedrock) | Accepté | Production |
 | [ADR-0035](0035-serveur-mcp-aws-manage-en-lecture-seule-point-d-acces-ue.md) | Serveur MCP AWS managé, en lecture seule, point d'accès UE | Accepté, modifié par ADR-0091 | Production (P0) |
 | [ADR-0036](0036-code-de-production-dans-un-paquet-src-rag-app-a-cote-du-laboratoire.md) | Code de production dans un paquet `src/rag_app`, à côté du laboratoire | Accepté | Production (P1) |
-| [ADR-0037](0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md) | Embeddings de production : Cohere Embed v4 via profil `eu.` | Accepté (précise ADR-0022) | Production (P1.2) |
+| [ADR-0037](0037-embeddings-de-production-cohere-embed-v4-via-profil-eu.md) | Embeddings de production : Cohere Embed v4 via profil `eu.` | Accepté (précise ADR-0022), précisé par ADR-0101 | Production (P1.2) |
 | [ADR-0038](0038-modele-de-generation-claude-haiku-4-5-via-profil-eu.md) | Modèle de génération : Claude Haiku 4.5 via profil `eu.` | Accepté (précise ADR-0022, ADR-0033) | Production (P1.3) |
 | [ADR-0039](0039-point-d-entree-lambda-gestionnaire-simple-sans-streaming.md) | Point d'entrée Lambda : gestionnaire simple, sans streaming | Accepté | Production (P1.4) |
 | [ADR-0040](0040-outillage-iac-pre-commit-tflint-checkov-gitleaks-et-mcp-terraform-hashicorp.md) | Outillage IaC : pre-commit, tflint, checkov, gitleaks et MCP Terraform de HashiCorp | Accepté, modifié par ADR-0091 | Production (P2.1) |
@@ -106,3 +106,4 @@ Format inspiré de [MADR](https://adr.github.io/madr/). Modèle : [`template.md`
 | [ADR-0098](0098-ci-dev-agentcore-evaluation-du-candidat-avant-bascule.md) | CI dev sur AgentCore : évaluer la version candidate (endpoint DEFAULT) avant de basculer `live` | Accepté (précise ADR-0058, ADR-0065, ADR-0073, ADR-0082) | Reconstruction (C3) |
 | [ADR-0099](0099-prod-agentcore-racines-et-promotion.md) | La prod sur AgentCore : racines et promotion manuelle (image servie en dev, AgentCore Evaluations, contrôle par le BFF, retour arrière) | Accepté (précise ADR-0067, ADR-0068, ADR-0085, ADR-0086, ADR-0098) | Reconstruction (C4) |
 | [ADR-0100](0100-coupe-circuit-teste-de-bout-en-bout-et-procedure-de-test.md) | Coupe-circuit testé de bout en bout, et procédure de test (un changement par application) | Accepté (précise ADR-0054, ADR-0093) | Reconstruction (C1d) |
+| [ADR-0101](0101-recherche-extraits-enrichis-reranker-ecarte.md) | Recherche : extraits enrichis adoptés (contexte pour le vecteur, texte exact pour l'agent), reranker écarté | Accepté (précise ADR-0023, ADR-0037, ADR-0097) | Reconstruction (E2) |

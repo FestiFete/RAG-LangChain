@@ -63,6 +63,9 @@ class Settings(BaseSettings):
 
     # --- Corpus ---
     pdf_path: str = "data/constitution.pdf"
+    # Extraits enrichis (E2, ADR-0101) : fichier versionné des contextes (rag_app.contexts). Défini, l'ingestion
+    # calcule le vecteur de « contexte + extrait » mais stocke le texte EXACT ; absent, le vecteur de l'extrait seul.
+    chunk_contexts: str | None = None
 
     # --- Comportement et limites (défense en profondeur, couche 4 — ADR-0026) ---
     retrieval_k: int = 4
