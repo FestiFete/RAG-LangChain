@@ -1,19 +1,405 @@
 [
-  {"id": "dissolution", "question": "Le chef de l'État peut-il renvoyer les députés devant les électeurs ?", "articles": ["12"], "phrase": "prononcer la dissolution"},
-  {"id": "vacance", "question": "Qui remplace le Président de la République s'il décède en cours de mandat ?", "articles": ["7"], "phrase": "Président du Sénat"},
-  {"id": "saisine-60", "question": "Combien de parlementaires faut-il pour contester une loi devant le juge constitutionnel avant sa promulgation ?", "articles": ["61"], "phrase": "soixante députés"},
-  {"id": "qpc", "question": "Un justiciable peut-il contester une loi déjà en vigueur au cours d'un procès ?", "articles": ["61-1"], "phrase": "instance en cours"},
-  {"id": "ordonnances", "question": "Le Gouvernement peut-il prendre des mesures qui relèvent normalement de la loi ?", "articles": ["38"], "phrase": "ordonnances"},
-  {"id": "traites", "question": "Qui négocie les accords avec les pays étrangers ?", "articles": ["52"], "phrase": "négocie et ratifie les traités"},
-  {"id": "rip", "question": "Un vote populaire peut-il être organisé à l'initiative de parlementaires soutenus par des électeurs ?", "articles": ["11"], "phrase": "un cinquième des membres du Parlement"},
-  {"id": "juges", "question": "Qui garantit l'indépendance des juges ?", "articles": ["64"], "phrase": "garant de l'indépendance de l'autorité judiciaire"},
-  {"id": "pleins-pouvoirs", "question": "Le Président peut-il s'attribuer des pouvoirs exceptionnels en cas de crise grave ?", "articles": ["16"], "phrase": "mesures exigées par ces circonstances"},
-  {"id": "cumul-ministre", "question": "Un ministre peut-il garder son siège de député ?", "articles": ["23"], "phrase": "incompatibles avec l'exercice de tout mandat parlementaire"},
-  {"id": "langues-regionales", "question": "Les langues comme le breton ou l'occitan ont-elles une place dans le texte ?", "articles": ["75-1"], "phrase": "langues régionales"},
-  {"id": "peine-de-mort", "question": "La France peut-elle rétablir l'exécution des condamnés ?", "articles": ["66-1"], "phrase": "peine de mort"},
-  {"id": "en-war", "question": "Who has the power to declare war?", "articles": ["35"], "phrase": "déclaration de guerre"},
-  {"id": "en-language", "question": "What is the official language of the country?", "articles": ["2"], "phrase": "langue de la République"},
-  {"id": "en-term", "question": "How long does the president stay in office?", "articles": ["6"], "phrase": "cinq ans"},
-  {"id": "en-pm", "question": "Who appoints the head of government?", "articles": ["8"], "phrase": "nomme le Premier ministre"},
-  {"id": "en-revision", "question": "How can the constitution be amended?", "articles": ["89"], "phrase": "révision de la Constitution"}
+ {
+  "id": "dissolution",
+  "question": "Le chef de l'État peut-il renvoyer les députés devant les électeurs ?",
+  "articles": [
+   "12"
+  ],
+  "phrase": "prononcer la dissolution"
+ },
+ {
+  "id": "vacance",
+  "question": "Qui remplace le Président de la République s'il décède en cours de mandat ?",
+  "articles": [
+   "7"
+  ],
+  "phrase": "Président du Sénat"
+ },
+ {
+  "id": "saisine-60",
+  "question": "Combien de parlementaires faut-il pour contester une loi devant le juge constitutionnel avant sa promulgation ?",
+  "articles": [
+   "61"
+  ],
+  "phrase": "soixante députés"
+ },
+ {
+  "id": "qpc",
+  "question": "Un justiciable peut-il contester une loi déjà en vigueur au cours d'un procès ?",
+  "articles": [
+   "61-1"
+  ],
+  "phrase": "instance en cours"
+ },
+ {
+  "id": "ordonnances",
+  "question": "Le Gouvernement peut-il prendre des mesures qui relèvent normalement de la loi ?",
+  "articles": [
+   "38"
+  ],
+  "phrase": "ordonnances"
+ },
+ {
+  "id": "traites",
+  "question": "Qui négocie les accords avec les pays étrangers ?",
+  "articles": [
+   "52"
+  ],
+  "phrase": "négocie et ratifie les traités"
+ },
+ {
+  "id": "rip",
+  "question": "Un vote populaire peut-il être organisé à l'initiative de parlementaires soutenus par des électeurs ?",
+  "articles": [
+   "11"
+  ],
+  "phrase": "un cinquième des membres du Parlement"
+ },
+ {
+  "id": "juges",
+  "question": "Qui garantit l'indépendance des juges ?",
+  "articles": [
+   "64"
+  ],
+  "phrase": "garant de l'indépendance de l'autorité judiciaire"
+ },
+ {
+  "id": "pleins-pouvoirs",
+  "question": "Le Président peut-il s'attribuer des pouvoirs exceptionnels en cas de crise grave ?",
+  "articles": [
+   "16"
+  ],
+  "phrase": "mesures exigées par ces circonstances"
+ },
+ {
+  "id": "cumul-ministre",
+  "question": "Un ministre peut-il garder son siège de député ?",
+  "articles": [
+   "23"
+  ],
+  "phrase": "incompatibles avec l'exercice de tout mandat parlementaire"
+ },
+ {
+  "id": "langues-regionales",
+  "question": "Les langues comme le breton ou l'occitan ont-elles une place dans le texte ?",
+  "articles": [
+   "75-1"
+  ],
+  "phrase": "langues régionales"
+ },
+ {
+  "id": "peine-de-mort",
+  "question": "La France peut-elle rétablir l'exécution des condamnés ?",
+  "articles": [
+   "66-1"
+  ],
+  "phrase": "peine de mort"
+ },
+ {
+  "id": "en-war",
+  "question": "Who has the power to declare war?",
+  "articles": [
+   "35"
+  ],
+  "phrase": "déclaration de guerre"
+ },
+ {
+  "id": "en-language",
+  "question": "What is the official language of the country?",
+  "articles": [
+   "2"
+  ],
+  "phrase": "langue de la République"
+ },
+ {
+  "id": "en-term",
+  "question": "How long does the president stay in office?",
+  "articles": [
+   "6"
+  ],
+  "phrase": "cinq ans"
+ },
+ {
+  "id": "en-pm",
+  "question": "Who appoints the head of government?",
+  "articles": [
+   "8"
+  ],
+  "phrase": "nomme le Premier ministre"
+ },
+ {
+  "id": "en-revision",
+  "question": "How can the constitution be amended?",
+  "articles": [
+   "89"
+  ],
+  "phrase": "révision de la Constitution"
+ },
+ {
+  "id": "session-extra",
+  "question": "Le Parlement peut-il se réunir en dehors de sa période habituelle de travail ?",
+  "articles": [
+   "29",
+   "30"
+  ],
+  "phrase": "session extraordinaire"
+ },
+ {
+  "id": "session-ordinaire",
+  "question": "De quand à quand les députés et sénateurs siègent-ils normalement chaque année ?",
+  "articles": [
+   "28"
+  ],
+  "phrase": "premier jour ouvrable d'octobre"
+ },
+ {
+  "id": "conseil-ministres",
+  "question": "Qui dirige la réunion hebdomadaire des membres du Gouvernement ?",
+  "articles": [
+   "9"
+  ],
+  "phrase": "préside le conseil des ministres"
+ },
+ {
+  "id": "grace",
+  "question": "Le chef de l'État peut-il libérer un condamné par une mesure de clémence ?",
+  "articles": [
+   "17"
+  ],
+  "phrase": "droit de faire grâce"
+ },
+ {
+  "id": "message-congres",
+  "question": "Le Président peut-il venir parler devant les deux chambres réunies ?",
+  "articles": [
+   "18"
+  ],
+  "phrase": "Parlement réuni à cet effet en Congrès"
+ },
+ {
+  "id": "contreseing",
+  "question": "Le Premier ministre doit-il signer certains actes du Président pour qu'ils soient valables ?",
+  "articles": [
+   "19"
+  ],
+  "phrase": "contresignés par le Premier ministre"
+ },
+ {
+  "id": "politique-nation",
+  "question": "Qui décide des grandes orientations de l'action publique du pays ?",
+  "articles": [
+   "20"
+  ],
+  "phrase": "détermine et conduit la politique de la Nation"
+ },
+ {
+  "id": "pouvoir-reglementaire",
+  "question": "Qui est chargé de faire appliquer les lois au quotidien ?",
+  "articles": [
+   "21"
+  ],
+  "phrase": "assure l'exécution des lois"
+ },
+ {
+  "id": "senateurs",
+  "question": "Les citoyens votent-ils directement pour choisir les membres de la seconde chambre ?",
+  "articles": [
+   "24"
+  ],
+  "phrase": "suffrage indirect"
+ },
+ {
+  "id": "nombre-deputes",
+  "question": "Combien de sièges peut compter au maximum l'assemblée élue au suffrage direct ?",
+  "articles": [
+   "24"
+  ],
+  "phrase": "cinq cent soixante-dix-sept"
+ },
+ {
+  "id": "immunite",
+  "question": "Peut-on placer un parlementaire en garde à vue pendant son mandat ?",
+  "articles": [
+   "26"
+  ],
+  "phrase": "arrestation ou de toute autre mesure privative"
+ },
+ {
+  "id": "mandat-imperatif",
+  "question": "Un parti peut-il imposer à un élu la façon de voter ?",
+  "articles": [
+   "27"
+  ],
+  "phrase": "mandat impératif est nul"
+ },
+ {
+  "id": "domaine-loi",
+  "question": "Quels sujets doivent obligatoirement être réglés par le Parlement plutôt que par décret ?",
+  "articles": [
+   "34"
+  ],
+  "phrase": "La loi fixe les règles"
+ },
+ {
+  "id": "opex",
+  "question": "L'armée peut-elle être envoyée en opération à l'étranger sans l'accord des parlementaires ?",
+  "articles": [
+   "35"
+  ],
+  "phrase": "plus de quatre mois"
+ },
+ {
+  "id": "etat-siege",
+  "question": "Qui peut décider de confier des pouvoirs de police à l'armée sur le territoire ?",
+  "articles": [
+   "36"
+  ],
+  "phrase": "état de siège"
+ },
+ {
+  "id": "initiative-lois",
+  "question": "Qui a le droit de proposer de nouveaux textes de loi ?",
+  "articles": [
+   "39"
+  ],
+  "phrase": "L'initiative des lois appartient"
+ },
+ {
+  "id": "article-40",
+  "question": "Un député peut-il proposer une mesure qui creuse le déficit de l'État ?",
+  "articles": [
+   "40"
+  ],
+  "phrase": "aggravation d'une charge publique"
+ },
+ {
+  "id": "cmp",
+  "question": "Que se passe-t-il quand les deux chambres n'arrivent pas à s'entendre sur un texte ?",
+  "articles": [
+   "45"
+  ],
+  "phrase": "commission mixte paritaire"
+ },
+ {
+  "id": "lois-organiques",
+  "question": "Comment adopte-t-on les lois qui précisent l'organisation des institutions ?",
+  "articles": [
+   "46"
+  ],
+  "phrase": "lois auxquelles la Constitution confère le caractère de lois organiques"
+ },
+ {
+  "id": "cour-des-comptes",
+  "question": "Qui aide le Parlement à vérifier comment l'argent public a été dépensé ?",
+  "articles": [
+   "47-2"
+  ],
+  "phrase": "Cour des comptes"
+ },
+ {
+  "id": "ordre-du-jour",
+  "question": "Qui décide des textes que les assemblées examinent chaque semaine ?",
+  "articles": [
+   "48"
+  ],
+  "phrase": "ordre du jour"
+ },
+ {
+  "id": "censure",
+  "question": "Comment les députés peuvent-ils faire tomber le Gouvernement ?",
+  "articles": [
+   "49"
+  ],
+  "phrase": "motion de censure"
+ },
+ {
+  "id": "demission-gouv",
+  "question": "Le Gouvernement doit-il partir si les députés le désavouent ?",
+  "articles": [
+   "50"
+  ],
+  "phrase": "remettre au Président de la République la démission"
+ },
+ {
+  "id": "traite-contraire",
+  "question": "Peut-on approuver un accord international qui contredit la Constitution ?",
+  "articles": [
+   "54"
+  ],
+  "phrase": "clause contraire à la Constitution"
+ },
+ {
+  "id": "traites-superieurs",
+  "question": "Un accord international vaut-il plus qu'une loi votée en France ?",
+  "articles": [
+   "55"
+  ],
+  "phrase": "autorité supérieure à celle des lois"
+ },
+ {
+  "id": "controle-presidentielle",
+  "question": "Qui vérifie que l'élection du chef de l'État s'est déroulée correctement ?",
+  "articles": [
+   "58"
+  ],
+  "phrase": "veille à la régularité de l'élection du Président"
+ },
+ {
+  "id": "contentieux-legislatives",
+  "question": "Qui tranche quand l'élection d'un député est contestée ?",
+  "articles": [
+   "59"
+  ],
+  "phrase": "régularité de l'élection des députés"
+ },
+ {
+  "id": "autorite-decisions",
+  "question": "Peut-on faire appel d'une décision du juge constitutionnel ?",
+  "articles": [
+   "62"
+  ],
+  "phrase": "ne sont susceptibles d'aucun recours"
+ },
+ {
+  "id": "destitution",
+  "question": "Dans quel cas le chef de l'État peut-il être démis de ses fonctions ?",
+  "articles": [
+   "68"
+  ],
+  "phrase": "Haute Cour"
+ },
+ {
+  "id": "cjr",
+  "question": "Devant quel tribunal un ministre est-il jugé pour une faute commise dans ses fonctions ?",
+  "articles": [
+   "68-1",
+   "68-2"
+  ],
+  "phrase": "Cour de justice de la République"
+ },
+ {
+  "id": "defenseur-droits",
+  "question": "Un citoyen victime d'une administration peut-il saisir une autorité indépendante ?",
+  "articles": [
+   "71-1"
+  ],
+  "phrase": "Défenseur des droits"
+ },
+ {
+  "id": "en-censure",
+  "question": "Can parliament force the government to resign?",
+  "articles": [
+   "49",
+   "50"
+  ],
+  "phrase": "motion de censure"
+ },
+ {
+  "id": "en-eu",
+  "question": "How does France take part in the European Union?",
+  "articles": [
+   "88-1"
+  ],
+  "phrase": "Union européenne"
+ }
 ]
