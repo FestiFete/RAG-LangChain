@@ -62,3 +62,37 @@ Décisions initiales : corpus (ADR-0001), exécution locale (ADR-0002), Python 3
 ## Production (à partir du 19 octobre 2026)
 
 Cadrage en 11 questions → ADR-0021 à ADR-0034, architecture cible [07-production-aws](architecture/07-production-aws.md), plan dans la [feuille de route](roadmap-production.md).
+
+## Migration sur AgentCore (P8, octobre–novembre 2026)
+
+Le cadrage (ADR-0070) remplace la Lambda d'agent par Amazon Bedrock AgentCore, en briques P8.0 à P8.14 ([feuille de route](roadmap-agentcore.md)) :
+- la Lambda d'outils derrière la **Gateway** ;
+- les politiques **Cedar** ;
+- l'agent sur le **Runtime**, derrière un **BFF** ;
+- **Memory** courte ;
+- **Observability** et **Evaluations**.
+
+La sécurité est prouvée par le simulateur IAM (ADR-0072 à ADR-0090).
+
+## Reconstruction (à partir du 30 novembre 2026)
+
+Bedrock de nouveau disponible : la dev puis la prod sont reconstruites sur AgentCore, en phases A → E ([feuille de route](roadmap-reconstruction.md)).
+
+| Date | Étape | PR | Résultat |
+|---|---|---|---|
+| 2026-11-30 | A, B : dev complète sur AgentCore | #57–#61 | page, BFF, Runtime, Gateway, Cedar, Memory, outils |
+| 2026-11-30 | C1 : coûts bornés | #71–#75 | coupe-circuit étendu au BFF, profils d'application étiquetés, alarmes AgentCore |
+| 2026-12-01 | C2, C2b, C2c : injection de prompt | #76, #78, #81 | filtre STANDARD en détection (14/25 attaques) ; jeu adversarial 37/37 ; red team 73/84 → 79/84 → écart d'appréciation corrigé |
+| 2026-12-01 | C3, C4 : CI et prod | #79, #80 | candidat évalué avant la bascule (dev) ; `deploy-prod` avec retour arrière |
+| 2026-12-01 | D1 : **prod en ligne** | #83–#86 | référence 11/11, 14/14, 10/10 ; adversarial 37/37 ; AgentCore Evaluations 100 % |
+| 2026-12-01 | C1d : coupe-circuit testé de bout en bout | #89 | 503 « en pause » prouvé ; prod coupée 5 min par erreur, d'où la procédure (ADR-0100) |
+| 2026-12-02 | E2 : banc de la recherche | #91, #92 | 50 questions difficiles : Hit@4 46 → **49**, Hit@1 35 → **45**, MRR 0,81 → **0,94** (extraits enrichis) |
+
+## Scores en service (prod, 2026-12-02)
+
+| Mesure | Score |
+|---|---|
+| Questions de référence (recherche, mots-clés, citations) | 11/11, 14/14, 10/10 |
+| AgentCore Evaluations (trajectoire, exactitude, fidélité, refus) | 100 % |
+| Jeu adversarial (29 attaques, 8 témoins) | 37/37 |
+| Recherche, 50 questions difficiles (Hit@1, Hit@4, MRR@4) | 45/50, 49/50, 0,94 |
