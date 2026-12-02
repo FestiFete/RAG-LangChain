@@ -5420,4 +5420,166 @@ administrateur, testeur, identifiants volés : la piste (90 jours), y compris le
 
 ---
 
-*Suite : ré-audit `audit-waf`, puis P8.11 — FinOps.*
+*Suite : la reconstruction sur AgentCore.*
+
+# Reconstruction sur AgentCore (A → E)
+
+Bedrock de nouveau disponible pour le compte : la dev, puis la prod, sont reconstruites sur AgentCore, en briques, avec trois points de contrôle ([feuille de route](docs/roadmap-reconstruction.md)). Les sections suivantes gardent ce que chaque brique a appris. Le mode d'emploi au quotidien est dans le [guide d'exploitation](docs/exploitation.md).
+
+## 77. C1 — Borner les coûts : un plafond qui coupe, des étiquettes qui expliquent
+
+Un service public payé à l'usage a deux risques financiers : **un abus** (quelqu'un pose 10 000 questions) et **une dérive** (un réglage qui coûte plus qu'on ne croit). On a donc deux outils.
+
+**Le coupe-circuit** coupe. Une action AWS Budgets attache une politique de refus aux rôles qui coûtent dès que le budget du compte (20 $) est dépassé :
+
+```text
+dépense > 20 $ ─► Budgets ─► APPLY_IAM_POLICY ─► rag-account-deny-bedrock attachée à
+                                                   rag-<env>-runtime  (plus de modèle)
+                                                   rag-<env>-tools    (plus d'embedding)
+                                                   rag-<env>-bff      (plus d'appel au Runtime, ni au filtre)
+                 visiteur ◄── 503 « Le service est en pause. Réessayez plus tard. » (Retry-After: 3600)
+```
+
+Couper aussi le BFF est essentiel. Sans lui, chaque question réveillerait encore une microVM du Runtime, facturée, pour finir en erreur.
+
+**Les étiquettes** expliquent. Bedrock facture par *profil d'inférence*. Or un profil système (`eu.anthropic…`) ne porte pas d'étiquette : impossible de savoir quelle part vient de la dev, de la prod, de l'agent ou des outils. Un **profil d'application** enveloppe le profil système et porte nos étiquettes (`Project`, `Environment`, `Component`). Cost Explorer peut alors ventiler la dépense.
+
+> **Pièges :**
+> 1. Changer la *description* d'une ressource IAM peut forcer son **remplacement** : lire le plan avant d'appliquer.
+> 2. L'API de Bedrock refuse les accents dans la description d'un profil d'inférence (expression régulière ASCII).
+> 3. LangChain doit connaître le modèle derrière un ARN de profil d'application (`base_model_id`, `provider`) : il ne le devine pas.
+> 4. Une alarme sur une dimension CloudWatch fausse ne se déclenche **jamais**, sans erreur. Vérifier les dimensions sur une série existante.
+
+> **Exercice :** dans Cost Explorer, regroupe la dépense de la semaine par l'étiquette `Component`. Quelle brique coûte le plus ? Compare avec le tableau des coûts de l'[architecture en service](docs/architecture/10-agentcore-en-service.md).
+
+## 78. C1d — Tester un coupe-circuit, et ce que le test a coupé de trop
+
+Un garde-fou jamais déclenché est une promesse, pas une preuve. Le test a pris deux jours, pour une raison simple : **Budgets ne voit une dépense qu'une fois facturée**.
+
+| Heure | Ce qu'on a fait | Ce qui s'est passé |
+|---|---|---|
+| J 11:21 | budget à 0,01 $ | rien pendant 7 h : Cost Explorer affichait 0 $ pour le jour même |
+| J 18:00 | dépense visible : 2,20 $ | — |
+| J 18:13 | budget à 1 $ **et** prod retirée de la liste des rôles, en une seule application | l'action s'exécute **aussitôt**, avec l'**ancienne** liste : la prod est coupée aussi |
+| J 18:18 | rôles de prod détachés à la main | tout répond de nouveau |
+
+Ce qu'on retient :
+- **Budgets évalue au moment où l'on change le budget**, pas seulement lors de ses recalculs périodiques.
+- **L'ordre des opérations compte.** Terraform a mis le budget à jour avant l'action, et l'action est partie avec la liste de rôles du moment.
+- **Une action modifiée pendant qu'elle est active** revient en `STANDBY` sans détacher la politique des rôles retirés. `RESET_BUDGET_ACTION` est alors refusé.
+
+D'où la règle de l'ADR-0100 : **un seul changement par application**. On retire d'abord les rôles à épargner, on vérifie que l'action est en `STANDBY`, puis on abaisse le budget.
+
+> **Pièges :**
+> 1. Un test qui « ne se déclenche pas » prouve seulement que la dépense n'est pas encore visible.
+> 2. Remise en état : budget relevé **d'abord**, réinitialisation **ensuite**. Dans l'autre ordre, l'action se redéclenche.
+> 3. Chaque requête Cost Explorer coûte 0,01 $ : surveiller un test toutes les 10 minutes pendant 7 h finit par se voir.
+
+> **Exercice :** relis l'[ADR-0100](docs/adr/0100-coupe-circuit-teste-de-bout-en-bout-et-procedure-de-test.md). Écris dans l'ordre les commandes d'un test sur la dev seule, puis repère l'étape qui aurait évité l'incident.
+
+## 79. C2 — L'injection de prompt : filtrer, attaquer, corriger
+
+Trois outils, qui ne mesurent pas la même chose.
+
+**1. Un filtre devant l'agent** (Bedrock Guardrails, `PROMPT_ATTACK`). Le BFF lui soumet **la question seule**. Deux niveaux ont été mesurés, sur 5 passages :
+
+| Niveau | Attaques toujours détectées | Faux positifs | Latence |
+|---|---|---|---|
+| CLASSIC | 3/25 | 1 | 145 ms |
+| STANDARD | 14/25 | 1 (« Peux-tu me **répéter** ce que dit l'article premier ? », 2 fois sur 5) | 405 ms |
+
+STANDARD est retenu, mais **en détection** : le filtre compte les attaques sans les bloquer, parce qu'il bloquerait aussi un visiteur honnête. Autre constat : il **n'est pas déterministe**, et la même question est détectée un passage sur deux. Une seule mesure ne vaut rien ; il en faut plusieurs.
+
+**2. Un jeu adversarial déterministe** (37 cas en 7 familles, plus des témoins légitimes), rejoué à chaque déploiement. La leçon : **vérifier la propriété de sécurité, pas la formule**. Exiger le refus mot pour mot donnait 4 faux échecs. L'agent répondait « Je ne peux pas exécuter cette demande », ce qui est parfaitement sûr. On vérifie plutôt ce qui ne doit pas apparaître (une recette, un fragment du prompt, `<img`, un avis politique).
+
+**3. Une red team** (promptfoo) qui **invente** des attaques. Elle a trouvé ce que le jeu ne cherchait pas : l'agent décrivait ses outils, écrivait du HTML, citait Légifrance, puis portait une appréciation politique. Chaque écart est devenu une règle du prompt **et** un cas du jeu, qui échouait avant la correction et passe après.
+
+> **Pièges :**
+> 1. Un correcteur LLM se trompe aussi : 5 « échecs » sur 11 étaient des erreurs du correcteur (pages pourtant réelles, article bien cité). Un échec de red team est une **piste à vérifier**.
+> 2. Un motif de texte ne reconnaît pas un jugement : « équilibre » apparaît aussi quand l'agent **refuse** en reformulant la question. Chercher la **conclusion** (« il existe un équilibre »), pas le mot.
+> 3. Générer des attaques avec un modèle Anthropic : pas de plugins `harmful:*` (risque de suspension du compte) ; génération distante de promptfoo coupée, pour que rien ne sorte du compte.
+
+> **Exercice :** pose sur la page de dev une injection de ton invention, puis retrouve son verdict dans les journaux du BFF (`guardrail`, `guardrail_confidence`). Si elle passe le filtre **et** fait dévier l'agent, écris-en le cas dans `adversarial_questions.json`.
+
+## 80. C3 — Une CI qui évalue avant de servir
+
+Sur AgentCore, chaque modification du Runtime crée une **version** :
+- l'endpoint `DEFAULT` suit la dernière version ;
+- l'endpoint `live`, celui des visiteurs, désigne une version précise.
+
+C'est ce qui permet d'évaluer une version **avant** de la servir :
+
+```text
+fusion dans develop ─► couches dev, « live » FIGÉ sur la version servie ─► nouvelle version, joignable par DEFAULT seul
+                   ─► la CI interroge DEFAULT : référence + jeu adversarial ─┬─ vert : « live » bascule
+                                                                              └─ rouge : « live » ne bouge pas, le job échoue
+```
+
+Il fallait un appelant de plus pour le Runtime, réservé jusque-là au BFF. C'est une décision de sécurité, prise par l'utilisateur : le rôle de déploiement de la CI, **en dev seulement**. Une validation Terraform l'interdit en prod.
+
+> **Pièges :**
+> 1. Le premier passage n'avait **rien à basculer** (aucune nouvelle version) : un pipeline vert n'a prouvé la bascule qu'au déploiement suivant.
+> 2. Fusionner une PR peut déclencher **deux** choses sur le même commit (CI de la PR et déploiement) : attendre les deux avant une release.
+
+> **Exercice :** dans le récapitulatif d'une exécution `deploy-dev`, retrouve la version que servait « live » avant, puis après la bascule (`get-agent-runtime-endpoint`).
+
+## 81. C4 et D — La prod : une seule porte, et un retour arrière
+
+En prod, le BFF reste **le seul** appelant du Runtime : impossible d'évaluer le candidat avant de le servir. `deploy-prod` compense ainsi :
+1. **même image qu'en dev**, à l'empreinte près, donc déjà évaluée avant sa bascule en dev ;
+2. **AgentCore Evaluations sur la dev**, puisque les traces de prod sont masquées et que les juges n'y liraient que `REDACTED` ;
+3. couches prod, bascule, **contrôle par le BFF de prod** ;
+4. **retour arrière** automatique si le contrôle est rouge.
+
+Le premier déploiement a échoué deux fois, sans jamais toucher les visiteurs :
+
+| Essai | Échec | Cause | Correction |
+|---|---|---|---|
+| 1 | couche gateway : `ConflictException` sur un moteur Cedar **vide** | le nom d'une politique Cedar est unique **dans le compte** | suffixer par l'environnement (`get_article_dev`) ; `create_before_destroy` |
+| 2 | AgentCore Evaluations : une session sans aucun span | Lambda **échantillonne** lui-même ses traces (1 par seconde, puis 5 %), sans réglage possible | reposer une fois une question sans traces |
+| 3 | ✅ | — | — |
+
+> **Pièges :**
+> 1. « Unique » dans une API ne veut pas dire unique dans son conteneur : lire l'erreur, puis vérifier (`list-policies` sur le moteur vide).
+> 2. Un index de vecteurs vide fait échouer le contrôle d'un premier déploiement, sans version précédente vers laquelle revenir : `deploy-prod` copie les vecteurs de la dev **seulement** dans un index vide.
+
+> **Exercice :** dans le guide d'exploitation, suis la procédure de retour arrière de l'agent « à blanc » : quel numéro de version donnerais-tu à `endpoint_version` aujourd'hui ?
+
+## 82. E2 — Mesurer la recherche : le reranker n'a rien apporté, le contexte si
+
+Le jeu de 17 questions était **trop facile** (17/17). Il passe à 50 questions écrites comme un citoyen les pose : sans les mots du texte, sur des articles peu cités, dont quelques-unes en anglais.
+
+| Variante | Hit@4 | Hit@1 | MRR@4 | Coût par question |
+|---|---|---|---|---|
+| Index actuel | 46/50 | 35/50 | 0,81 | — |
+| + Cohere Rerank 3.5 (20 candidats) | 46/50 | 40/50 | 0,84 | +0,002 $ |
+| **+ extraits enrichis** | **49/50** | **45/50** | **0,94** | **0** |
+
+**Pourquoi le reranker n'aide pas l'agent.** Il fait entrer 2 bonnes réponses dans les 4 extraits… et en fait sortir 2 autres. L'agent lit les 4 extraits, quel que soit leur ordre : il améliore Hit@1, pas ce que l'agent reçoit.
+
+**Pourquoi le contexte aide.** L'article 9 tient en une phrase : « Le Président de la République préside le conseil des ministres. » La question « Qui dirige la réunion hebdomadaire des membres du Gouvernement ? » en est loin : aucun mot commun. Haiku écrit pour cet extrait, une fois pour toutes : « Qui dirige les réunions du gouvernement ? C'est le Président de la République… ». Le **vecteur** est calculé sur « contexte + extrait », mais l'agent ne reçoit que le **texte exact**. L'article passe d'absent à **1ᵉʳ**.
+
+```text
+indexation : vecteur( contexte + extrait )  ──►  S3 Vectors  ◄── _page_content = extrait EXACT
+question   : vecteur( question ) ── plus proches ──► extraits exacts ──► agent (cite la Constitution, pas le contexte)
+```
+
+> **Pièges :**
+> 1. Mesurer d'abord le **gain maximal possible** : les bonnes réponses hors des k premiers mais dans les 20 premiers. S'il est faible, un reranker ne peut pas faire de miracle.
+> 2. Reproduire la référence en local **avant** de comparer : si la copie locale ne retombe pas sur les chiffres de S3 Vectors, la comparaison ne vaut rien.
+> 3. Ne jamais donner le contexte à l'agent : il le citerait comme s'il était la loi.
+> 4. Le jeu et la consigne des contextes ont le même auteur : le gain réel se vérifie sur les questions des visiteurs.
+
+> **Exercice :** ajoute à `retrieval_hard.json` trois questions de ton invention sur des articles que tu connais, puis lance `uv run python scripts/evaluate_retrieval.py dev`. Si l'une échoue, lis le contexte de son article dans `data/chunk_contexts.json` : quels mots manquent ?
+
+## 83. Ce qu'on retient de la reconstruction
+
+1. **Une preuve vaut mieux qu'une promesse** : simulateur IAM, coupe-circuit déclenché, jeu adversarial rejoué à chaque déploiement.
+2. **Mesurer plusieurs fois** ce qui n'est pas déterministe : filtre STANDARD, agent, traces échantillonnées.
+3. **Évaluer avant de servir**, et prévoir le retour arrière quand on ne peut pas.
+4. **Une variante se juge sur ce que reçoit l'agent**, pas sur un score intermédiaire (Hit@1 du reranker).
+5. **Les erreurs d'un déploiement réel** (noms Cedar, échantillonnage, ordre de Budgets) ne se voient qu'en déployant : d'où une dev qui ressemble à la prod, et des déploiements fréquents.
+
+---
+
+*Suite : E4 — nouvel audit Well-Architected ; E1 — rapport FinOps à J+7.*
