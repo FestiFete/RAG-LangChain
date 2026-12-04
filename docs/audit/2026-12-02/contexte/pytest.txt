@@ -1,0 +1,12 @@
+warning: `VIRTUAL_ENV=/Users/guillaumemirambeau/Development/AI/RAG-LangChain/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+........................................................................ [ 30%]
+........................................................................ [ 60%]
+........................................................................ [ 90%]
+.......................                                                  [100%]
+=============================== warnings summary ===============================
+tests/test_runtime.py: 11 warnings
+  /Users/guillaumemirambeau/Development/AI/RAG-LangChain/.claude/worktrees/e3-docs/.venv/lib/python3.13/site-packages/bedrock_agentcore/runtime/app.py:133: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "timestamp": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+239 passed, 11 warnings in 1.66s

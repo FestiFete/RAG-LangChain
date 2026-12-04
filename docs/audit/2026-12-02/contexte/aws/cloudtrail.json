@@ -1,0 +1,8 @@
+[
+    {
+        "nom": "rag-account",
+        "multi": true,
+        "validation": true,
+        "kms": null
+    }
+]

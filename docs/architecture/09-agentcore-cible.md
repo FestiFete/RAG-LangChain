@@ -1,6 +1,6 @@
 # Architecture cible : Amazon Bedrock AgentCore (P8)
 
-> Statut : **cible** (cadrage du 2026-10-22, [ADR-0070](../adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md)). L'architecture **en service** reste celle de [07-production-aws](07-production-aws.md) jusqu'à la bascule (P8.6).
+> Statut : **cadrage** (2026-10-22, [ADR-0070](../adr/0070-migration-vers-amazon-bedrock-agentcore-cadrage.md)). Ce qui tourne réellement est décrit dans [10 — AgentCore en service](10-agentcore-en-service.md).
 
 ## Vue d'ensemble
 

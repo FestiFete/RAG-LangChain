@@ -1,0 +1,50 @@
+[
+    {
+        "nom": "github-rag-ci-deploy",
+        "limite": null
+    },
+    {
+        "nom": "github-rag-ci-plan",
+        "limite": null
+    },
+    {
+        "nom": "rag-account-budgets-action",
+        "limite": null
+    },
+    {
+        "nom": "rag-dev-bff",
+        "limite": null
+    },
+    {
+        "nom": "rag-dev-gateway",
+        "limite": null
+    },
+    {
+        "nom": "rag-dev-gateway-tester",
+        "limite": null
+    },
+    {
+        "nom": "rag-dev-runtime",
+        "limite": null
+    },
+    {
+        "nom": "rag-dev-tools",
+        "limite": null
+    },
+    {
+        "nom": "rag-prod-bff",
+        "limite": null
+    },
+    {
+        "nom": "rag-prod-gateway",
+        "limite": null
+    },
+    {
+        "nom": "rag-prod-runtime",
+        "limite": null
+    },
+    {
+        "nom": "rag-prod-tools",
+        "limite": null
+    }
+]

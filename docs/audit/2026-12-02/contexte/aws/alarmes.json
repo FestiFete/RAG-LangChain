@@ -1,0 +1,142 @@
+[
+    {
+        "nom": "rag-dev-agentcore-sessions-high",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-agentcore-system-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-agentcore-throttles",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-bedrock-cost-daily",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-cedar-deny",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-guardrail-unavailable",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-internal-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-lambda-duration-p95",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-lambda-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-lambda-invocations-high",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-lambda-throttles",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-memory-system-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-prompt-attacks",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-dev-upstream-unavailable",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-agentcore-sessions-high",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-agentcore-system-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-agentcore-throttles",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-bedrock-cost-daily",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-cedar-deny",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-guardrail-unavailable",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-internal-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-lambda-duration-p95",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-lambda-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-lambda-invocations-high",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-lambda-throttles",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-memory-system-errors",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-prompt-attacks",
+        "etat": "OK",
+        "actions": 1
+    },
+    {
+        "nom": "rag-prod-upstream-unavailable",
+        "etat": "OK",
+        "actions": 1
+    }
+]

@@ -1,0 +1,1 @@
+checkov terraform : 470 réussis, 0 en échec, 93 ignorés (avec justification checkov:skip)

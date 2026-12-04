@@ -1,6 +1,8 @@
 # Production — Architecture cible sur AWS
 
-Statut : **cible** (à construire, phases P0 à P7 de la [feuille de route](../roadmap-production.md)).
+> Statut : **historique**. Cette première production (Lambda d'agent, LangFuse) a été retirée (ADR-0089) ; ce qui tourne aujourd'hui est décrit dans [10 — AgentCore en service](10-agentcore-en-service.md).
+
+Statut d'origine : cible des phases P0 à P7 de la [feuille de route](../roadmap-production.md), construite puis remplacée.
 ADR : [0021](../adr/0021-objectif-de-production-demo-publique-budget-inferieur-a-30-p.md) à [0034](../adr/0034-abstraction-du-fournisseur-de-modeles-ollama-ou-bedrock.md)
 
 ## Vue d'ensemble des composants

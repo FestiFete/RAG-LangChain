@@ -1,0 +1,18 @@
+[
+    {
+        "nom": "rag-dev-embedding",
+        "statut": "ACTIVE"
+    },
+    {
+        "nom": "rag-dev-llm",
+        "statut": "ACTIVE"
+    },
+    {
+        "nom": "rag-prod-embedding",
+        "statut": "ACTIVE"
+    },
+    {
+        "nom": "rag-prod-llm",
+        "statut": "ACTIVE"
+    }
+]

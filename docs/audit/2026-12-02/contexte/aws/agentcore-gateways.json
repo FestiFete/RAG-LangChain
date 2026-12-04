@@ -1,0 +1,10 @@
+[
+    {
+        "nom": "rag-dev-gateway",
+        "statut": "READY"
+    },
+    {
+        "nom": "rag-prod-gateway",
+        "statut": "READY"
+    }
+]

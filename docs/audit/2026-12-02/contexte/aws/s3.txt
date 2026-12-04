@@ -1,0 +1,4 @@
+rag-cloudtrail-069295248429-eu-west-3 | chiffrement=AES256 | blocage_public=True	True	True	True | versionnage=None
+rag-dev-web-069295248429 | chiffrement=AES256 | blocage_public=True	True	True	True | versionnage=None
+rag-prod-web-069295248429 | chiffrement=AES256 | blocage_public=True	True	True	True | versionnage=None
+rag-tfstate-069295248429-eu-west-3 | chiffrement=AES256 | blocage_public=True	True	True	True | versionnage=Enabled
