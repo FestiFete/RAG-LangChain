@@ -1,0 +1,8 @@
+[
+    {
+        "nom": "rag-agent",
+        "scan": true,
+        "immuable": "IMMUTABLE",
+        "chiffrement": "KMS"
+    }
+]

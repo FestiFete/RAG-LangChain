@@ -1,0 +1,318 @@
+[
+    {
+        "nom": "/rag/account/budget-action-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/account/budget-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/account/budget-topic-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/account/trail-bucket",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/agent/endpoint-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/agent/endpoint-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/agent/log-group",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/agent/memory-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/agent/runtime-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/agent/runtime-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/agent/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/bff/function-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/bff/function-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/bff/function-url",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/bff/log-group",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/bff/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/edge/bucket-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/edge/distribution-domain",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/edge/distribution-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/edge/web-acl-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/edge/distribution-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/gateway/gateway-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/gateway/gateway-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/gateway/gateway-url",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/gateway/policy-engine-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/gateway/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/gateway/tester-role-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/observability/alerts-topic-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/observability/dashboard-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/tools/function-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/tools/function-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/tools/log-group",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/tools/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/vector-store/bucket-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/vector-store/dimension",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/vector-store/embedding-model",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/vector-store/index-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/dev/vector-store/index-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/agent/endpoint-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/agent/runtime-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/agent/endpoint-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/agent/log-group",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/agent/memory-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/agent/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/agent/runtime-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/bff/function-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/bff/function-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/bff/function-url",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/bff/log-group",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/bff/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/edge/bucket-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/edge/distribution-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/edge/distribution-domain",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/edge/distribution-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/edge/web-acl-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/gateway/gateway-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/gateway/gateway-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/gateway/gateway-url",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/gateway/policy-engine-id",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/gateway/tester-role-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/gateway/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/observability/alerts-topic-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/observability/dashboard-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/tools/function-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/tools/function-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/tools/log-group",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/tools/role-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/vector-store/dimension",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/vector-store/embedding-model",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/vector-store/index-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/vector-store/bucket-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/prod/vector-store/index-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/shared/agent-registry/repository-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/shared/agent-registry/repository-name",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/shared/agent-registry/repository-url",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/shared/alert-email",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/shared/ci/deploy-role-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/shared/ci/plan-role-arn",
+        "type": "String"
+    },
+    {
+        "nom": "/rag/shared/ci/workload-boundary-arn",
+        "type": "String"
+    }
+]

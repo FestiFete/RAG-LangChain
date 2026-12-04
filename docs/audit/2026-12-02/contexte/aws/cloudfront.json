@@ -1,0 +1,16 @@
+[
+    {
+        "id": "EL8GH7AWSP95D",
+        "domaine": "d25vdd63fn4v7i.cloudfront.net",
+        "waf": "arn:aws:wafv2:us-east-1:069295248429:global/webacl/rag-dev-web/aa7eb715-09ab-4b60-bd21-2494b1add9ae",
+        "protocoles": "redirect-to-https",
+        "tls": "TLSv1"
+    },
+    {
+        "id": "E2EAI4K160VBL2",
+        "domaine": "d3bftw4ar2ufdc.cloudfront.net",
+        "waf": "arn:aws:wafv2:us-east-1:069295248429:global/webacl/rag-prod-web/a66e057d-d395-4f2c-b392-546a621c2b1a",
+        "protocoles": "redirect-to-https",
+        "tls": "TLSv1"
+    }
+]

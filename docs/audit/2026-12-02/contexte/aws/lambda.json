@@ -1,0 +1,34 @@
+[
+    {
+        "nom": "rag-dev-tools",
+        "runtime": "python3.13",
+        "arch": "arm64",
+        "memoire": 256,
+        "delai": 30,
+        "trace": "PassThrough"
+    },
+    {
+        "nom": "rag-prod-bff",
+        "runtime": "python3.13",
+        "arch": "arm64",
+        "memoire": 256,
+        "delai": 30,
+        "trace": "Active"
+    },
+    {
+        "nom": "rag-prod-tools",
+        "runtime": "python3.13",
+        "arch": "arm64",
+        "memoire": 256,
+        "delai": 30,
+        "trace": "PassThrough"
+    },
+    {
+        "nom": "rag-dev-bff",
+        "runtime": "python3.13",
+        "arch": "arm64",
+        "memoire": 256,
+        "delai": 30,
+        "trace": "Active"
+    }
+]

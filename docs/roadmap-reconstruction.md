@@ -19,8 +19,8 @@ Plan validé le 2026-11-30, après une séance de questions (décisions Q1 à Q3
 | ③ | Point de contrôle avant de partager l'adresse | ✅ validé | — |
 | après ③ | Nouvel essai de la page sur 429 ; évaluation robuste aux traces manquantes | ✅ | #87, #88, release #90 |
 | **E2** | Banc de la recherche : 50 questions difficiles ; reranker écarté, extraits enrichis adoptés | ✅ | #91, #92 ; ADR-0101 |
-| **E3** | Documentation complète | 🔄 | cette brique |
-| **E4** | Nouvel audit Well-Architected (`audit-waf`) | ⏳ | — |
+| **E3** | Documentation complète : README, architecture en service, guide d'exploitation, journal §77–§83 | ✅ | #93 |
+| **E4** | Nouvel audit Well-Architected : **80/100** (76 en octobre), maturité 4, aucun constat Critical ni High ([synthèse](audit/2026-12-02/README.md)) | ✅ | #93 |
 | **E1** | Rapport FinOps à J+7 (FinOps Agent, console us-east-1) | ⏳ vers le 2026-12-08 | — |
 
 ## Ce qui a été appris en chemin

@@ -76,7 +76,7 @@ flowchart LR
 - **Par question** : environ 0,002 à 0,004 $ (Haiku, Runtime, embedding, filtre à 0,00015 $).
 - **Au repos** : quasi nul. Tout est facturé à l'usage, et la mémoire du Runtime ne compte que pendant les 300 s d'inactivité d'une session.
 - **Par release prod** : environ 0,30 $ (AgentCore Evaluations, plus 50 questions de contrôle).
-- **Le 1ᵉʳ décembre 2026**, journée de reconstruction, red team et 4 évaluations : 2,20 $ en tout.
+- **Le 1ᵉʳ décembre 2026**, journée exceptionnelle (premier déploiement de la prod, red team, 4 AgentCore Evaluations, centaines de questions de test) : **8,88 $** au total, dont Haiku 3,74 $, AgentCore 3,10 $ (juges compris), TVA 1,81 $, reranker 0,19 $ (banc E2). Le 2 décembre : 0,47 $.
 
 ## Couches Terraform
 

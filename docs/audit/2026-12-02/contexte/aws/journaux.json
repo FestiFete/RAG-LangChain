@@ -1,0 +1,47 @@
+[
+    {
+        "nom": "/aws/bedrock-agentcore/runtimes/rag_dev_agent-54r0ap7m2A-DEFAULT",
+        "retention": 7,
+        "kms": null
+    },
+    {
+        "nom": "/aws/bedrock-agentcore/runtimes/rag_dev_agent-54r0ap7m2A-live",
+        "retention": 7,
+        "kms": null
+    },
+    {
+        "nom": "/aws/bedrock-agentcore/runtimes/rag_prod_agent-u1iLISFDcJ-DEFAULT",
+        "retention": 14,
+        "kms": null
+    },
+    {
+        "nom": "/aws/bedrock-agentcore/runtimes/rag_prod_agent-u1iLISFDcJ-live",
+        "retention": 14,
+        "kms": null
+    },
+    {
+        "nom": "/aws/lambda/rag-dev-bff",
+        "retention": 14,
+        "kms": null
+    },
+    {
+        "nom": "/aws/lambda/rag-dev-tools",
+        "retention": 14,
+        "kms": null
+    },
+    {
+        "nom": "/aws/lambda/rag-prod-bff",
+        "retention": 14,
+        "kms": null
+    },
+    {
+        "nom": "/aws/lambda/rag-prod-tools",
+        "retention": 14,
+        "kms": null
+    },
+    {
+        "nom": "aws/spans",
+        "retention": 7,
+        "kms": null
+    }
+]

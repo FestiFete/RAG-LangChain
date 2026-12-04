@@ -1,0 +1,12 @@
+[
+    {
+        "nom": "rag_prod_agent",
+        "statut": "READY",
+        "version": "1"
+    },
+    {
+        "nom": "rag_dev_agent",
+        "statut": "READY",
+        "version": "4"
+    }
+]

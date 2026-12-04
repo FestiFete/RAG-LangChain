@@ -1,0 +1,10 @@
+terraform  Terraform v1.16.6
+tflint     TFLint version 0.64.0
+checkov    3.3.20
+trivy      absent
+tfsec      absent
+aws        aws-cli/2.38.1 Python/3.15.0 Darwin/27.2.0 source/arm64
+gh         gh version 2.103.3 (2026-10-26)
+uv         uv 0.13.0 (Homebrew 2026-10-09 aarch64-apple-darwin)
+ruff       ruff 0.17.6
+node       v26.12.0

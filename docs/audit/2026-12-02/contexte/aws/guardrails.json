@@ -1,0 +1,17 @@
+[
+    {
+        "nom": "rag-dev-prompt-attack-standard",
+        "version": "DRAFT",
+        "statut": "READY"
+    },
+    {
+        "nom": "rag-dev-prompt-attack-classic",
+        "version": "DRAFT",
+        "statut": "READY"
+    },
+    {
+        "nom": "rag-prod-prompt-attack-standard",
+        "version": "DRAFT",
+        "statut": "READY"
+    }
+]
