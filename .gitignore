@@ -38,3 +38,13 @@ crash.log
 # Worktrees des agents de code (un par branche, CLAUDE.md) et réglages Claude Code personnels
 /.claude/worktrees/
 /.claude/settings.local.json
+
+# Espace d'apprentissage personnel (compétence « teach ») : notes, mission, leçons. Le dépôt est public : ces
+# fichiers restent sur le poste et ne sont jamais publiés.
+/MISSION.md
+/NOTES.md
+/RESOURCES.md
+/assets/
+/lessons/
+/learning-records/
+/reference/
